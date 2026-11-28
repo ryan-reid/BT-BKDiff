@@ -1,11 +1,15 @@
 {% set sections = page.sections | selectattr("comparison_rows", "defined") | list %}
 {% set reference_sections = page.sections | rejectattr("comparison_rows", "defined") | list %}
 {% set result_noun = t("affixes.noun_automagic" if page.slug == "automagic" else "affixes.noun_affixes") %}
+{% set gk = "references.group." ~ page.slug|replace("-", "_") %}
+{% set title_key = "references.group.affixes_cards.title" if page.title == "Affix Cards" else (gk ~ ".title") %}
+{% set page_title = t_or(title_key, page.title) %}
+{% set page_desc = t_or(gk ~ ".desc", page.description) %}
 
 <section class="hero">
   <span class="hero-eyebrow">{{ t("items.eyebrow") }}</span>
-  <h1>{{ page.title }}</h1>
-  <p class="hero-copy">{{ page.description }}</p>
+  <h1>{{ page_title }}</h1>
+  <p class="hero-copy">{{ page_desc }}</p>
   {% if page.slug == "affixes" %}
   {% include "affix_view_toggle.html" %}
   {% endif %}
@@ -22,7 +26,7 @@
 </section>
 
 <div class="index-layout">
-  <aside class="filters" aria-label="{{ t('affixes.filters_aria', title=page.title) }}">
+  <aside class="filters" aria-label="{{ t('affixes.filters_aria', title=page_title) }}">
     <details class="item-filter-panel" open>
       <summary>{{ t("affixes.filter_heading", noun=result_noun) }}</summary>
       <div class="item-filter-controls">
@@ -61,7 +65,7 @@
     </details>
   </aside>
 
-  <section class="affix-results" aria-label="{{ t('affixes.results_aria', title=page.title) }}">
+  <section class="affix-results" aria-label="{{ t('affixes.results_aria', title=page_title) }}">
     <p id="item-empty-message" class="muted" hidden>{{ t("affixes.empty", noun=result_noun) }}</p>
     <div id="item-index-root" style="display:grid;gap:32px">
       {% with item_entries = affix_cards %}

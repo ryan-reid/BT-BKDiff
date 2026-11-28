@@ -19,8 +19,8 @@
     {% set group_anchor = group.anchor|default((group.category_key|default(group.category))|slugify) %}
     <a class="guide-card" href="#{{ group_anchor }}" data-search="{{ group.category }} {{ group.summary }}">
       <span class="guide-card-kicker">{{ t("common.entries_count", count=group.members|length) }}</span>
-      <h2>{{ group.category }}</h2>
-      <p>{{ group.summary }}</p>
+      <h2>{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
+      <p>{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
     </a>
     {% endfor %}
   </div>
@@ -32,8 +32,8 @@
       <div class="group-heading">
         <div>
           <p class="group-kicker">{{ t("common.items_count", count=group.members|length) }}</p>
-          <h2 class="group-title">{{ group.category }}</h2>
-          <p class="group-summary">{{ group.summary }}</p>
+          <h2 class="group-title">{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
+          <p class="group-summary">{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
         </div>
         <div class="group-counts">
           <strong>{{ group.members|length }}</strong>

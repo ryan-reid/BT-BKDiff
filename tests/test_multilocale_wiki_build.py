@@ -23,6 +23,7 @@ class _AssetAndTagParser(html.parser.HTMLParser):
         self.html_lang: str = ""
         self.body_attrs: Dict[str, str] = {}
         self.asset_urls: List[str] = []
+        self.stamped_ids: List[str] = []
 
     def handle_starttag(self, tag: str, attrs: List[tuple[str, str | None]]) -> None:
         attr_map = {k: (v or "") for k, v in attrs}
@@ -35,6 +36,13 @@ class _AssetAndTagParser(html.parser.HTMLParser):
                 self.asset_urls.append(attr_map["href"])
         elif tag in ("script", "img") and attr_map.get("src"):
             self.asset_urls.append(attr_map["src"])
+        for tid_attr in ("data-t", "data-th"):
+            if attr_map.get(tid_attr):
+                self.stamped_ids.append(attr_map[tid_attr])
+        if attr_map.get("data-ta"):
+            for pair in attr_map["data-ta"].split(","):
+                if ":" in pair:
+                    self.stamped_ids.append(pair.split(":", 1)[1])
 
 
 def _write_tsv(directory: str, filename: str, headers: List[str], rows: List[Dict[str, str]]) -> None:
@@ -218,6 +226,9 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             ["enUS", "koKR", "deDE"],
             generate_wiki.parse_locales("enUS", " enUS, koKR , deDE, kokr "),
         )
+        all_locales = generate_wiki.parse_locales("enUS", "all")
+        self.assertEqual(13, len(all_locales))
+        self.assertEqual("enUS", all_locales[0])
 
     def test_direct_repo_multilocale_build_without_item_db_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -290,33 +301,35 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             for stale in stale_paths:
                 self.assertFalse(stale.exists(), f"Expected stale path pruned: {stale}")
 
-            # Shared assets live only at the root, never duplicated under secondary locales or compare-bt.
+            # Canonical single site: shared assets & locale packs live once at root, no duplicated locale trees.
+            self.assertFalse(Path(out_dir, "koKR").exists())
+            self.assertFalse(Path(out_dir, "deDE").exists())
             self.assertTrue(Path(out_dir, "assets", "site.css").is_file())
+            self.assertTrue(Path(out_dir, "assets", "i18n.js").is_file())
             self.assertTrue(Path(out_dir, "assets", "site.js").is_file())
             self.assertTrue(Path(out_dir, "assets", "history.js").is_file())
+            self.assertTrue(Path(out_dir, "assets", "locales", "manifest.json").is_file())
+            self.assertTrue(Path(out_dir, "assets", "locales", "enUS.json").is_file())
+            self.assertTrue(Path(out_dir, "assets", "locales", "koKR.json").is_file())
             self.assertFalse(Path(out_dir, "compare-bt", "assets").exists())
-            self.assertFalse(Path(out_dir, "koKR", "assets").exists())
-            self.assertFalse(Path(out_dir, "koKR", "compare-bt", "assets").exists())
 
-            # Locale metadata & asset roots per published subtree.
+            # Locale metadata & asset roots on canonical Retail + compare-bt trees.
             en_home = _parse_html_file(Path(out_dir, "index.html"))
-            ko_home = _parse_html_file(Path(out_dir, "koKR", "index.html"))
-            ko_items = _parse_html_file(Path(out_dir, "koKR", "items", "index.html"))
-            ko_bt_home = _parse_html_file(Path(out_dir, "koKR", "compare-bt", "index.html"))
-            ko_bt_items = _parse_html_file(Path(out_dir, "koKR", "compare-bt", "items", "index.html"))
+            en_items = _parse_html_file(Path(out_dir, "items", "index.html"))
+            bt_home = _parse_html_file(Path(out_dir, "compare-bt", "index.html"))
+            bt_items = _parse_html_file(Path(out_dir, "compare-bt", "items", "index.html"))
 
             self.assertEqual("en", en_home.html_lang)
             self.assertEqual("enUS", en_home.body_attrs.get("data-locale"))
             self.assertEqual("", en_home.body_attrs.get("data-asset-root"))
+            self.assertEqual("../", en_items.body_attrs.get("data-asset-root"))
+            self.assertEqual("../", bt_home.body_attrs.get("data-asset-root"))
+            self.assertEqual("../../", bt_items.body_attrs.get("data-asset-root"))
 
-            self.assertEqual("ko", ko_home.html_lang)
-            self.assertEqual("koKR", ko_home.body_attrs.get("data-locale"))
-            self.assertEqual("../", ko_home.body_attrs.get("data-asset-root"))
-            self.assertEqual("../../", ko_items.body_attrs.get("data-asset-root"))
-            self.assertEqual("../../", ko_bt_home.body_attrs.get("data-asset-root"))
-            self.assertEqual("../../../", ko_bt_items.body_attrs.get("data-asset-root"))
+            en_pack = json.loads(Path(out_dir, "assets", "locales", "enUS.json").read_text(encoding="utf-8"))
+            ko_pack = json.loads(Path(out_dir, "assets", "locales", "koKR.json").read_text(encoding="utf-8"))
 
-            # Verify every local asset reference on every generated HTML page resolves to an existing file.
+            # Verify every local asset URL and stamped translation ID resolves cleanly on every HTML page.
             out_root = Path(out_dir)
             html_files = [p for p in out_root.rglob("*.html") if "reports" not in p.relative_to(out_root).parts]
             self.assertGreater(len(html_files), 0)
@@ -331,17 +344,14 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                         resolved.is_file(),
                         f"Broken asset reference '{raw_url}' in {html_file} -> {resolved}",
                     )
+                for tid in parsed.stamped_ids:
+                    self.assertIn(tid, en_pack["s"], f"Dangling translation ID '{tid}' in {html_file}")
 
-            # Verify isolated locale item payloads between primary enUS and secondary koKR.
-            en_items_index = json.loads(Path(out_dir, "data", "items-index.json").read_text(encoding="utf-8"))
-            ko_items_index = json.loads(Path(out_dir, "koKR", "data", "items-index.json").read_text(encoding="utf-8"))
-            ko_bt_items_index = json.loads(
-                Path(out_dir, "koKR", "compare-bt", "data", "items-index.json").read_text(encoding="utf-8")
-            )
-            self.assertIn("Test Unique", {entry["title"] for entry in en_items_index})
-            self.assertIn("테스트 고유", {entry["title"] for entry in ko_items_index})
-            self.assertIn("테스트 고유", {entry["title"] for entry in ko_bt_items_index})
-            self.assertIn("수수께끼", {entry["title"] for entry in ko_bt_items_index})
+            # Verify localized strings inside static koKR locale pack.
+            ko_values = set(ko_pack["s"].values())
+            for expected_ko in ("테스트 고유", "산더의 부츠", "수수께끼", "산더의 어리석음"):
+                self.assertIn(expected_ko, ko_values)
+            self.assertIn("areas.sparkly_chest", ko_pack["ui"])
 
     def test_history_comparison_locale_isolation(self):
         with tempfile.TemporaryDirectory() as tmp:

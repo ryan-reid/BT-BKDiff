@@ -34,7 +34,18 @@ def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _affix_tier_match(old, new) -> int:
-    if old["settings"] == new["settings"] and old["properties"] == new["properties"]:
+    if (
+        "property_signatures" in old
+        and "property_signatures" in new
+        and "setting_signatures" in old
+        and "setting_signatures" in new
+    ):
+        if (
+            old["property_signatures"] == new["property_signatures"]
+            and old["setting_signatures"] == new["setting_signatures"]
+        ):
+            return 100
+    elif old["settings"] == new["settings"] and old["properties"] == new["properties"]:
         return 100
 
     before, after = old["identity"], new["identity"]
@@ -58,19 +69,72 @@ def _affix_tier_match(old, new) -> int:
 
 
 def affix_card_contexts(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def _visible_settings(roll):
+        entries = roll.get("setting_entries")
+        if entries:
+            return [text for key, text in entries if key not in {"group", "version"}]
+        return [
+            setting for setting in roll.get("settings", ())
+            if not setting.startswith(("Group ", "Version "))
+        ]
+
+    def _visible_setting_sigs(roll):
+        raw = roll.get("setting_signatures")
+        if not raw:
+            return None
+        return [tuple(sig) for sig in raw if sig and sig[0] not in {"group", "version"}]
+
+    def _align_rows(old_values, new_values, old_sigs, new_sigs, match_key_fn):
+        old_keys = [match_key_fn(sig) for sig in old_sigs]
+        new_keys = [match_key_fn(sig) for sig in new_sigs]
+        rows = []
+        for _, old_start, old_end, new_start, new_end in SequenceMatcher(None, old_keys, new_keys).get_opcodes():
+            for (o_txt, o_sig), (n_txt, n_sig) in zip_longest(
+                zip(old_values[old_start:old_end], old_sigs[old_start:old_end]),
+                zip(new_values[new_start:new_end], new_sigs[new_start:new_end]),
+                fillvalue=("", ()),
+            ):
+                if o_txt and n_txt:
+                    status = "same" if o_sig == n_sig else "changed"
+                elif n_txt:
+                    status = "added"
+                elif o_txt:
+                    status = "removed"
+                else:
+                    status = "same"
+                rows.append({"old": o_txt, "new": n_txt, "status": status})
+        return rows
+
     def comparison_rows(old_roll, new_roll, field):
         old_values, new_values = old_roll.get(field, ()), new_roll.get(field, ())
         if field == "settings":
-            def visible_settings(roll):
-                entries = roll.get("setting_entries")
-                if entries:
-                    return [text for key, text in entries if key not in {"group", "version"}]
-                return [
-                    setting for setting in roll.get("settings", ())
-                    if not setting.startswith(("Group ", "Version "))
-                ]
+            old_values, new_values = _visible_settings(old_roll), _visible_settings(new_roll)
+            old_sigs = _visible_setting_sigs(old_roll) if old_roll else []
+            new_sigs = _visible_setting_sigs(new_roll) if new_roll else []
+            if (
+                (old_roll.get("setting_signatures") is not None or new_roll.get("setting_signatures") is not None)
+                and (not old_roll or (old_sigs is not None and len(old_sigs) == len(old_values)))
+                and (not new_roll or (new_sigs is not None and len(new_sigs) == len(new_values)))
+            ):
+                return _align_rows(old_values, new_values, old_sigs or [], new_sigs or [], lambda sig: sig)
+        elif field == "properties":
+            old_raw_sigs = old_roll.get("property_signatures")
+            new_raw_sigs = new_roll.get("property_signatures")
+            old_sigs = [tuple(sig) for sig in old_raw_sigs] if old_raw_sigs is not None else []
+            new_sigs = [tuple(sig) for sig in new_raw_sigs] if new_raw_sigs is not None else []
+            if (
+                (old_raw_sigs is not None or new_raw_sigs is not None)
+                and (not old_roll or (old_raw_sigs is not None and len(old_sigs) == len(old_values)))
+                and (not new_roll or (new_raw_sigs is not None and len(new_sigs) == len(new_values)))
+            ):
+                return _align_rows(
+                    old_values,
+                    new_values,
+                    old_sigs,
+                    new_sigs,
+                    lambda sig: (sig[0], "") if sig[0] in {"dmg-pois", "dmg-cold"} else (sig[0], sig[1] if len(sig) > 1 else ""),
+                )
 
-            old_values, new_values = visible_settings(old_roll), visible_settings(new_roll)
         rows = []
         for _, old_start, old_end, new_start, new_end in SequenceMatcher(None, old_values, new_values).get_opcodes():
             for old, new in zip_longest(old_values[old_start:old_end], new_values[new_start:new_end], fillvalue=""):
@@ -305,6 +369,22 @@ def rune_property_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple[str, str, 
     return values
 
 
+def _rune_property_signature_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple[str, str, int], Tuple[Any, ...]]:
+    occurrences: Dict[Tuple[str, str], int] = {}
+    signatures: Dict[Tuple[str, str, int], Tuple[Any, ...]] = {}
+    for rune_entry in entry.get("rune_properties", []):
+        for prop in rune_entry.get("properties", []):
+            code = str(prop.get("code", "")).strip() or "unknown"
+            param = str(prop.get("param", "")).strip()
+            text = str(prop.get("resolved_text", "")).strip()
+            if not text:
+                continue
+            base_key = (code, param)
+            occurrences[base_key] = occurrences.get(base_key, 0) + 1
+            signatures[(code, param, occurrences[base_key])] = _property_signature(prop)
+    return signatures
+
+
 def comparison_property_label(
     old_value: str, new_value: str, code: str, occurrence: int
 ) -> str:
@@ -380,7 +460,16 @@ def comparison_stat_row_entries(
     new_base_text = get_val(entry, "base_item")
     old_type_text = get_val(old_entry, "item_type")
     new_type_text = get_val(entry, "item_type")
-    type_same = True if base_same is True else (old_type_text == new_type_text if old_entry else None)
+    new_type_code = str(entry.get("item_type_code", "")).strip().lower()
+    old_type_code = str((old_entry or {}).get("item_type_code", "")).strip().lower()
+    if base_same is True:
+        type_same = True
+    elif old_entry and new_type_code and old_type_code:
+        type_same = (new_type_code == old_type_code)
+    elif old_entry:
+        type_same = (old_type_text == new_type_text)
+    else:
+        type_same = None
 
     fields: List[Dict[str, str]] = [
         row_entry("base_item", "Base Item", old_base_text, new_base_text, canonical_same=base_same),
@@ -414,25 +503,47 @@ def runeword_compare_rows(
 ) -> List[Dict[str, str]]:
     old_props = property_occurrence_map(old_entry or {})
     new_props = property_occurrence_map(entry)
+    old_sigs = _property_signature_occurrence_map(old_entry or {})
+    new_sigs = _property_signature_occurrence_map(entry)
     keys = list(new_props.keys()) + [k for k in old_props if k not in new_props]
 
-    def _status(old_v: str, new_v: str) -> str:
+    def _status(
+        old_v: str,
+        new_v: str,
+        old_sig: Optional[Tuple[Any, ...]] = None,
+        new_sig: Optional[Tuple[Any, ...]] = None,
+    ) -> str:
         if old_v and new_v:
+            if old_sig is not None and new_sig is not None:
+                inner_old = old_sig[1] if len(old_sig) == 2 and isinstance(old_sig[1], tuple) else old_sig
+                inner_new = new_sig[1] if len(new_sig) == 2 and isinstance(new_sig[1], tuple) else new_sig
+                if inner_old and inner_new and inner_old[0] == "struct" and inner_new[0] == "struct":
+                    return "changed" if old_sig != new_sig else "same"
             return "changed" if old_v != new_v else "same"
         return "added" if new_v else "removed" if old_v else "same"
 
     rows: List[Dict[str, str]] = [
-        {"old": old_props.get(k, ""), "new": new_props.get(k, ""), "status": _status(old_props.get(k, ""), new_props.get(k, ""))}
+        {
+            "old": old_props.get(k, ""),
+            "new": new_props.get(k, ""),
+            "status": _status(old_props.get(k, ""), new_props.get(k, ""), old_sigs.get(k), new_sigs.get(k)),
+        }
         for k in keys
     ]
 
     old_rune = rune_property_occurrence_map(old_entry or {})
     new_rune = rune_property_occurrence_map(entry)
+    old_rune_sigs = _rune_property_signature_occurrence_map(old_entry or {})
+    new_rune_sigs = _rune_property_signature_occurrence_map(entry)
     if old_rune or new_rune:
         rows.append({"old": "", "new": "", "status": "separator"})
         rune_keys = list(new_rune.keys()) + [k for k in old_rune if k not in new_rune]
         rows.extend(
-            {"old": old_rune.get(k, ""), "new": new_rune.get(k, ""), "status": _status(old_rune.get(k, ""), new_rune.get(k, ""))}
+            {
+                "old": old_rune.get(k, ""),
+                "new": new_rune.get(k, ""),
+                "status": _status(old_rune.get(k, ""), new_rune.get(k, ""), old_rune_sigs.get(k), new_rune_sigs.get(k)),
+            }
             for k in rune_keys
         )
     return rows

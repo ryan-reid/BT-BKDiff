@@ -103,8 +103,8 @@
   <div class="card-grid two-up">
     {% for report in reports %}
     <a class="link-card" href="{{ report.href }}">
-      <h3>{{ report.title }}</h3>
-      <p>{{ report.summary }}</p>
+      <h3>{{ t_or("reports.source." ~ report.source_dir ~ ".title", report.title) }}</h3>
+      <p>{{ t_or("reports.source." ~ report.source_dir ~ ".summary", report.summary) }}</p>
       <span class="link-card-cta">{{ t("home.open_report") }}</span>
     </a>
     {% endfor %}

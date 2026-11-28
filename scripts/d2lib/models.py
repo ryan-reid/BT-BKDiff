@@ -22,7 +22,7 @@ class PartialSetBonusDTO(TypedDict):
     count: int
     properties: List[PropertyDTO]
 
-class AnalyzedItemDTO(TypedDict):
+class _AnalyzedItemDTORequired(TypedDict):
     id: str
     display_name: str
     base_item: str
@@ -33,7 +33,13 @@ class AnalyzedItemDTO(TypedDict):
     set_name: Optional[str]
     raw_row: Dict[str, str]
 
-class RunewordDTO(TypedDict):
+
+class AnalyzedItemDTO(_AnalyzedItemDTORequired, total=False):
+    item_type_code: str
+    canonical_name: str
+
+
+class _RunewordDTORequired(TypedDict):
     id: str
     name: str
     runes: List[str]
@@ -42,6 +48,10 @@ class RunewordDTO(TypedDict):
     properties: List[PropertyDTO]
     rune_properties: List[Dict[str, Any]]
     raw_row: Dict[str, str]
+
+
+class RunewordDTO(_RunewordDTORequired, total=False):
+    canonical_name: str
 
 class ExcelDiffRowDTO(TypedDict):
     bk_new: Any
@@ -146,6 +156,7 @@ class BaseItemDTO(_BaseItemDTORequired, total=False):
     loot_category_key: str
     class_restriction_code: str
     staffmod_class_code: str
+    canonical_name: str
 
 
 class _BaseItemFamilyDTORequired(TypedDict):
@@ -183,6 +194,7 @@ class _MonsterDTORequired(TypedDict):
 class MonsterDTO(_MonsterDTORequired, total=False):
     immunity_labels_hell: List[str]
     immunity_details_hell: List[Dict[str, str]]
+    canonical_name: str
 
 class MonsterActGroupDTO(TypedDict):
     act: str
@@ -209,6 +221,7 @@ class MiscItemDTO(_MiscItemDTORequired, total=False):
     category_key: str
     socket_effects_by_slot: Dict[str, List[str]]
     socket_slot_labels: Dict[str, str]
+    canonical_name: str
 
 
 class _MiscGroupDTORequired(TypedDict):

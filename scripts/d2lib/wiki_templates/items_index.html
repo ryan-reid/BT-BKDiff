@@ -31,7 +31,7 @@
       <select id="item-group-filter" class="filter-select" style="width:100%">
         <option value="all">{{ t("items.all_groups") }}</option>
         {% for group in item_groups %}
-        <option value="{{ group.code }}">{{ group.name }}</option>
+        <option value="{{ group.code }}">{{ t_or('item_group.' ~ group.code, group.name) }}</option>
         {% endfor %}
       </select>
     </div>
@@ -40,7 +40,7 @@
       <select id="item-type-filter" class="filter-select" style="width:100%">
         <option value="all">{{ t("items.all_types") }}</option>
         {% for group in item_groups %}
-        <optgroup label="{{ group.name }}" data-group-code="{{ group.code }}">
+        <optgroup label="{{ t_or('item_group.' ~ group.code, group.name) }}" data-group-code="{{ group.code }}">
           {% for item_type in group.types %}
           <option value="{{ item_type.code }}">{{ item_type.label }}</option>
           {% endfor %}

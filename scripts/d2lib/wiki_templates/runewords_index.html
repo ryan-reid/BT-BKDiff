@@ -24,7 +24,7 @@
       <select id="runeword-base-filter" class="filter-select">
         <option value="all">{{ t("runewords.all_bases") }}</option>
         {% for base in base_options %}
-        <option value="{{ base.code }}">{{ base.label }}</option>
+        <option value="{{ base.code }}">{{ t_or('itemtype.' ~ base.code, base.label) }}</option>
         {% endfor %}
       </select>
     </label>

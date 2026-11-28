@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 from d2lib.repository import (
     D2RepositoryProtocol,
     get_class_name_maps,
+    resolve_canonical_string,
     resolve_difficulty_name,
     resolve_localized_string,
 )
@@ -22,6 +23,8 @@ class AffixTier(NamedTuple):
     property_details: Tuple[Dict[str, Any], ...] = ()
     excludes: Optional[Dict[str, str]] = None
     setting_entries: Tuple[Tuple[str, str], ...] = ()
+    property_signatures: Tuple[Tuple[str, str, str, str], ...] = ()
+    setting_signatures: Tuple[Tuple[str, str], ...] = ()
 
 
 REFERENCE_GROUPS = [
@@ -182,16 +185,23 @@ class ReferenceAnalyzerService:
         return pages
 
     def _compare_affixes(self, table: str, baseline: ReferenceAnalyzerService) -> List[Dict[str, Any]]:
+        def _tier_signature(tier: AffixTier) -> Tuple[Any, Any]:
+            if tier.property_signatures or tier.setting_signatures:
+                return (tier.property_signatures, tier.setting_signatures)
+            return tier[:2]
+
         def display_tiers(tiers: List[AffixTier], shared: Counter) -> List[Dict[str, Any]]:
             remaining = shared.copy()
             result = []
             for tier in tiers:
-                signature = (tier.properties, tier.settings)
+                signature = _tier_signature(tier)
                 result.append({
                     "properties": tier.properties, "settings": tier.settings, "identity": tier.identity,
                     "item_types": tier.item_types,
                     "excludes": dict(tier.excludes or {}),
                     "setting_entries": list(tier.setting_entries),
+                    "property_signatures": [list(sig) for sig in tier.property_signatures],
+                    "setting_signatures": [list(sig) for sig in tier.setting_signatures],
                     "spawnable": tier.spawnable,
                     "can_roll_on_rares": tier.can_roll_on_rares,
                     "changed": remaining[signature] <= 0,
@@ -203,30 +213,39 @@ class ReferenceAnalyzerService:
         class_names = {**baseline.class_names, **self.class_names}
         current = self.affix_groups(table, item_types, class_names=class_names)
         old = baseline.affix_groups(table, item_types, class_names=class_names)
-        rows = []
+        rows: List[Tuple[Tuple[str, str], Dict[str, Any]]] = []
         for key in sorted(old.keys() | current.keys()):
             label, new_tiers = current.get(key, ("", []))
             old_label, old_tiers = old.get(key, ("", []))
             # A name can have multiple tiers and the source tables lack a stable
-            # tier ID. Compare their contents as a multiset, independent of order.
-            shared = Counter(tier[:2] for tier in old_tiers) & Counter(tier[:2] for tier in new_tiers)
+            # tier ID. Compare canonical signatures as a multiset, independent of order.
+            shared = Counter(_tier_signature(tier) for tier in old_tiers) & Counter(_tier_signature(tier) for tier in new_tiers)
             status = (
                 "Added" if not old_tiers else "Removed" if not new_tiers
                 else "Unchanged" if len(old_tiers) == len(new_tiers) == shared.total()
                 else "Changed"
             )
+            display_label = label or old_label
+            canon_label = (
+                resolve_canonical_string(self.repo, key)
+                or resolve_canonical_string(baseline.repo, key)
+                or display_label
+            )
 
-            rows.append({
-                "label": label or old_label,
-                "status": status,
-                "old": display_tiers(old_tiers, shared),
-                "new": display_tiers(new_tiers, shared),
-                "search_text": " ".join([
-                    label, old_label, key, status,
-                    *(part for tier in old_tiers + new_tiers for part in (*tier.properties, *tier.settings)),
-                ]),
-            })
-        return sorted(rows, key=lambda row: row["label"].casefold())
+            rows.append((
+                (canon_label.casefold(), key),
+                {
+                    "label": display_label,
+                    "status": status,
+                    "old": display_tiers(old_tiers, shared),
+                    "new": display_tiers(new_tiers, shared),
+                    "search_text": " ".join([
+                        label, old_label, key, status,
+                        *(part for tier in old_tiers + new_tiers for part in (*tier.properties, *tier.settings)),
+                    ]),
+                },
+            ))
+        return [row for _, row in sorted(rows, key=lambda pair: pair[0])]
 
     def _item_type_names(self) -> Dict[str, str]:
         from d2lib.services.item_types import ItemTypeTaxonomy, is_loot_filter_shorthand
@@ -272,17 +291,31 @@ class ReferenceAnalyzerService:
         groups: Dict[str, Tuple[str, List[AffixTier]]] = {}
         for row in self.repo.get_excel_table(table):
             name = row.get("Name", "")
-            property_details = self._properties(row, "mod")
-            properties = tuple(sorted(prop["text"] for prop in property_details))
+
+            def _prop_canon_key(prop: Dict[str, Any]) -> Tuple[str, str, str, str]:
+                c_code = str(prop.get("canonical_code") or prop.get("code") or "").strip().casefold()
+                p_raw = prop.get("parameter_key")
+                if p_raw in (None, ""):
+                    p_raw = prop.get("param", "")
+                p_key = str(p_raw or "").strip().casefold()
+                min_v = str(prop.get("min_val", "") or "").strip()
+                max_v = str(prop.get("max_val", "") or "").strip()
+                return (c_code, p_key, min_v, max_v)
+
+            property_details = sorted(self._properties(row, "mod"), key=_prop_canon_key)
+            properties = tuple(prop["text"] for prop in property_details)
+            property_signatures = tuple(_prop_canon_key(prop) for prop in property_details)
             if not name or not properties:
                 continue
 
             settings: List[str] = []
             setting_entries: List[Tuple[str, str]] = []
+            setting_signatures: List[Tuple[str, str]] = []
 
-            def add_setting(entry_key: str, text_value: str) -> None:
+            def add_setting(entry_key: str, text_value: str, canon_value: str) -> None:
                 settings.append(text_value)
                 setting_entries.append((entry_key, text_value))
+                setting_signatures.append((entry_key, canon_value))
 
             identity = {field: row.get(field, "") for field in (
                 "version", "group", "level", "levelreq", "class", "spawnable",
@@ -299,31 +332,38 @@ class ReferenceAnalyzerService:
                 else:
                     excludes_labels = names
                 if names:
-                    add_setting(prefix, f"{label} · {', '.join(names.values())}")
+                    add_setting(prefix, f"{label} · {', '.join(names.values())}", ",".join(codes))
             spawn = row.get("spawnable", "")
             spawn_label = {"1": "Spawnable", "0": "Disabled", "": "Disabled"}.get(spawn, f"Spawn flag {spawn}")
-            if spawn == "1" and row.get("frequency") in ("", "0"):
+            spawn_canon = "spawnable"
+            if spawn != "1":
+                spawn_canon = f"disabled:{spawn}"
+            elif row.get("frequency") in ("", "0"):
                 spawn_label = "Disabled (zero weight)"
-            add_setting("spawnable", spawn_label)
+                spawn_canon = "disabled_zero_weight"
+            add_setting("spawnable", spawn_label, spawn_canon)
             spawnable = spawn_label == "Spawnable"
             can_roll_on_rares = spawnable and row.get("rare") == "1"
             if spawnable:
-                add_setting("rare", "Can roll on rares" if can_roll_on_rares else "No rare rolls")
+                add_setting("rare", "Can roll on rares" if can_roll_on_rares else "No rare rolls", "1" if can_roll_on_rares else "0")
             for field, label in (
                 ("level", "Affix level"), ("maxlevel", "Max affix level"), ("levelreq", "Required level"),
                 ("class", "Class"), ("classlevelreq", "Class required level"), ("frequency", "Weight"),
                 ("group", "Group"), ("version", "Version"),
             ):
                 if row.get(field):
+                    raw_val = row[field].strip()
                     display_value = (
-                        resolved_classes.get(row[field].strip().casefold(), row[field])
+                        resolved_classes.get(raw_val.casefold(), row[field])
                         if field == "class" else row[field]
                     )
-                    add_setting(field, f"{label} {display_value}")
+                    canon_value = raw_val.casefold() if field == "class" else raw_val
+                    add_setting(field, f"{label} {display_value}", canon_value)
             _, tiers = groups.setdefault(name.casefold(), (self.repo.get_string(name) or name, []))
             tiers.append(AffixTier(
                 properties, tuple(settings), identity, type_labels, spawnable, can_roll_on_rares,
                 tuple(property_details), excludes_labels, tuple(setting_entries),
+                property_signatures, tuple(setting_signatures),
             ))
         return groups
 

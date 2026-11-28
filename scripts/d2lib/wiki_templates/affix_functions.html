@@ -1,14 +1,15 @@
 {% extends "base.html" %}
 
-{% block title %}{{ page.title }} | {{ new_label }}{% endblock %}
+{% block title %}{{ t_or("references.group." ~ page.slug|replace("-", "_") ~ ".title", page.title) }} | {{ new_label }}{% endblock %}
 {% block nav_references %} class="is-active"{% endblock %}
 {% block nav_affixes %} class="is-active" aria-current="page"{% endblock %}
 {% block comparison_bar %}{% endblock %}
 
 {% block content %}
+{% set gk = "references.group." ~ page.slug|replace("-", "_") %}
 <section class="hero">
-  <h1>{{ page.title }}</h1>
-  <p class="hero-copy">{{ page.description }}</p>
+  <h1>{{ t_or(gk ~ ".title", page.title) }}</h1>
+  <p class="hero-copy">{{ t_or(gk ~ ".desc", page.description) }}</p>
   {% include "affix_view_toggle.html" %}
 </section>
 

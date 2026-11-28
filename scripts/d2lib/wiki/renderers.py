@@ -23,6 +23,11 @@ _TOKEN_RE = re.compile(r"\d+(?:[.\-]\d+)*%?|[^\W\d_]+|\s+|.", re.UNICODE)
 _HIGHLIGHT_CACHE: dict[tuple[str, str, str], Markup] = {}
 
 
+def clear_highlight_cache() -> None:
+    """Release cached comparison highlight Markup across sequential locale builds."""
+    _HIGHLIGHT_CACHE.clear()
+
+
 def highlight_comparison(value: str, other: str, side: str) -> Markup:
     text, baseline = str(value or ""), str(other or "")
     if not text:
@@ -57,6 +62,7 @@ class WikiRenderer:
         self.environment.filters["comparison_highlight"] = highlight_comparison
         default_translator = WikiTranslator("enUS")
         self.environment.globals["t"] = default_translator.t
+        self.environment.globals["t_or"] = default_translator.t_or
         self.environment.globals["t_stat"] = default_translator.stat_label
         self.environment.globals["new_label"] = "BKDiablo"
         self.environment.globals["old_label"] = "Retail"
@@ -96,6 +102,7 @@ class HtmlWikiRenderer:
             locale=locale,
             html_lang=site.get("html_lang", "en"),
             t=translator.t,
+            t_or=translator.t_or,
             t_stat=translator.stat_label,
             wiki_i18n_json=translator.js_json(site["new_label"], site["old_label"]),
             **page["payload"],

@@ -27,6 +27,8 @@ LOCALE_DISPLAY_NAMES: Dict[str, str] = {
     "zhTW": "繁體中文",
 }
 
+ALL_D2R_LOCALES: Tuple[str, ...] = tuple(LOCALE_DISPLAY_NAMES.keys())
+
 # Mapping of wiki UI key -> (D2R string table key, strip trailing ": %d..." suffix).
 D2_UI_STRING_KEYS: Dict[str, Tuple[str, bool]] = {
     "stat.str_req": ("ItemStats1e", True),
@@ -190,10 +192,6 @@ class WikiTranslator:
                 self.strings[str(key)] = str(value)
             return
 
-        if self.locale != "enUS":
-            locale_overrides = _load_locale_file(self.locales_dir, self.locale)
-            self.strings.update(locale_overrides)
-
         if repo is not None:
             for ui_key, (d2_key, strip_suffix) in D2_UI_STRING_KEYS.items():
                 # Keep canonical enUS catalog overrides (e.g. compact "Def"/"Req Lvl") intact.
@@ -207,8 +205,22 @@ class WikiTranslator:
                 if localized:
                     self.strings[ui_key] = localized
 
+        if self.locale != "enUS":
+            locale_overrides = _load_locale_file(self.locales_dir, self.locale)
+            self.strings.update(locale_overrides)
+
     def t(self, key: str, **kwargs: Any) -> str:
         template = self.strings.get(key) or self.fallback_strings.get(key) or key
+        if not kwargs:
+            return template
+        return template.format_map(_SafeFormatDict(kwargs))
+
+    def t_or(self, key: str, fallback: str, **kwargs: Any) -> str:
+        en_canonical = self.fallback_strings.get(key)
+        if self.locale == "enUS" or (en_canonical is not None and fallback != en_canonical):
+            template = fallback
+        else:
+            template = self.strings.get(key) or en_canonical or fallback
         if not kwargs:
             return template
         return template.format_map(_SafeFormatDict(kwargs))

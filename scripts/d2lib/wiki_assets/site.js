@@ -14,6 +14,9 @@ const _WIKI_I18N = (() => {
 })();
 
 function tUi(key, fallback, vars) {
+  if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
+    return window.WikiI18n.tUi(key, fallback, vars);
+  }
   let template = Object.prototype.hasOwnProperty.call(_WIKI_I18N, key) && _WIKI_I18N[key]
     ? String(_WIKI_I18N[key])
     : String(fallback);
@@ -399,6 +402,14 @@ function wireStaticSearch() {
 
   filterControls.forEach((control) => control.addEventListener("change", updateSearch));
   searchInput.addEventListener("input", updateSearch);
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("wiki:localechange", () => {
+      if (emptyMessage) {
+        emptyMessage.textContent = tUi("search.no_matching_entries", "No matching entries.");
+      }
+      applySearch();
+    });
+  }
   applySearch();
 }
 
@@ -469,16 +480,26 @@ function wireRunewordFilters() {
     button.setAttribute("aria-pressed", selected ? "true" : "false");
   }
 
-  parseRuneQueries(initialRunes).forEach((query) => {
-    const button = runeButtons.find((candidate) => {
-      const code = normalizeText(candidate.dataset.runeCode || "");
-      const terms = normalizeText(candidate.dataset.runeTerms || "").split("|").filter(Boolean);
-      return code === query || terms.includes(query);
-    });
-    if (button) {
-      setRuneSelected(button, true);
+  const unmatchedInitialRunes = new Set(parseRuneQueries(initialRunes));
+
+  function applyInitialRuneQueries() {
+    if (!unmatchedInitialRunes.size) {
+      return;
     }
-  });
+    Array.from(unmatchedInitialRunes).forEach((query) => {
+      const button = runeButtons.find((candidate) => {
+        const code = normalizeText(candidate.dataset.runeCode || "");
+        const terms = normalizeText(candidate.dataset.runeTerms || "").split("|").filter(Boolean);
+        return code === query || terms.includes(query);
+      });
+      if (button) {
+        setRuneSelected(button, true);
+        unmatchedInitialRunes.delete(query);
+      }
+    });
+  }
+
+  applyInitialRuneQueries();
 
   function applyFilters() {
     const query = normalizeText(searchInput ? searchInput.value : "");
@@ -534,6 +555,13 @@ function wireRunewordFilters() {
       applyFilters();
     });
   }
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("wiki:localechange", () => {
+      emptyMessage.textContent = tUi("runewords.no_matches", "No runewords match the current filters.");
+      applyInitialRuneQueries();
+      applyFilters();
+    });
+  }
 
   applyFilters();
 }
@@ -578,7 +606,13 @@ function wireMastSearch() {
       return;
     }
     if (query) {
-      window.location.href = `${document.body.dataset.siteRoot || ""}items/?q=${encodeURIComponent(query)}`;
+      const targetUrl = new URL(`${document.body.dataset.siteRoot || ""}items/`, window.location.href);
+      targetUrl.searchParams.set("q", query);
+      const curLang = new URLSearchParams(window.location.search).get("lang");
+      if (curLang) {
+        targetUrl.searchParams.set("lang", curLang);
+      }
+      window.location.href = targetUrl.href;
     }
   });
 }
@@ -727,6 +761,9 @@ function wireBaseFilters() {
       control.addEventListener("input", applyFilters);
       control.addEventListener("change", applyFilters);
     });
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("wiki:localechange", applyFilters);
+  }
 
   applyInitialQueryFilters();
   applyFilters();
@@ -740,9 +777,61 @@ async function wireAreaIndex() {
     return;
   }
 
-  const immunityMeta = parseImmunityMeta(toolbar);
+  let immunityMeta = parseImmunityMeta(toolbar);
   const response = await fetch(toolbar.dataset.areaIndexUrl, { cache: "no-store" });
   const areas = await response.json();
+  const i18nStr = (tid, fallback) => (
+    typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.str === "function"
+      ? window.WikiI18n.str(tid, fallback)
+      : fallback
+  );
+
+  for (const area of areas) {
+    area._orig = {
+      display_name: area.display_name || "",
+      act: area.act || "",
+      search_text: area.search_text || "",
+      immunity_labels: area.immunity_labels ? { ...area.immunity_labels } : {},
+      immunity_descriptions: area.immunity_descriptions ? { ...area.immunity_descriptions } : {},
+      monster_names: (area.monster_pool || []).map((m) => m.name || ""),
+    };
+  }
+
+  function localizeAreas() {
+    for (const area of areas) {
+      const orig = area._orig;
+      area.display_name = i18nStr(area.display_name_tid, orig.display_name);
+      area.act = i18nStr(area.act_tid, orig.act);
+      if (area.immunity_labels && area.immunity_labels_tid) {
+        Object.keys(orig.immunity_labels).forEach((code) => {
+          area.immunity_labels[code] = i18nStr(area.immunity_labels_tid[code], orig.immunity_labels[code]);
+        });
+      } else if (orig.immunity_labels) {
+        area.immunity_labels = { ...orig.immunity_labels };
+      }
+      if (area.immunity_descriptions && area.immunity_descriptions_tid) {
+        Object.keys(orig.immunity_descriptions).forEach((code) => {
+          area.immunity_descriptions[code] = i18nStr(
+            area.immunity_descriptions_tid[code],
+            orig.immunity_descriptions[code],
+          );
+        });
+      } else if (orig.immunity_descriptions) {
+        area.immunity_descriptions = { ...orig.immunity_descriptions };
+      }
+      const localizedMonsters = [];
+      (area.monster_pool || []).forEach((monster, idx) => {
+        const name = i18nStr(monster.name_tid, orig.monster_names[idx] ?? monster.name ?? "");
+        monster.name = name;
+        if (name) {
+          localizedMonsters.push(name);
+        }
+      });
+      area.search_text = [orig.search_text, area.display_name, area.act, ...localizedMonsters]
+        .filter(Boolean)
+        .join(" ");
+    }
+  }
   const searchInput = document.querySelector("#area-search");
   const actSelect = document.querySelector("#area-act-filter");
   const minLevelSelect = document.querySelector("#area-min-level-filter");
@@ -803,7 +892,16 @@ async function wireAreaIndex() {
   [actSelect, minLevelSelect, sortSelect, ...avoidCheckboxes]
     .filter(Boolean)
     .forEach((control) => control.addEventListener("change", applyFilters));
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("wiki:localechange", () => {
+      immunityMeta = parseImmunityMeta(toolbar);
+      localizeAreas();
+      applyFilters();
+    });
+  }
 
+  immunityMeta = parseImmunityMeta(toolbar);
+  localizeAreas();
   applyFilters();
 }
 
@@ -972,6 +1070,9 @@ async function wireItemIndex() {
       applyFilters();
     });
   }
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("wiki:localechange", applyFilters);
+  }
   applyFilters();
 }
 
@@ -1071,5 +1172,8 @@ document.querySelectorAll("[data-comparison-link], [data-locale-link]").forEach(
   // Read live state, including input or anchor changes after page load.
   link.addEventListener("click", updateComparisonTarget);
   link.addEventListener("auxclick", updateComparisonTarget);
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("wiki:localechange", updateComparisonTarget);
+  }
   updateComparisonTarget();
 });

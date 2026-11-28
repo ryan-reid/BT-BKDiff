@@ -64,6 +64,9 @@ jobs:
       - name: Run test suite
         run: python -m unittest discover -s tests
 
+      - name: Run browser runtime tests
+        run: node --test tests/test_wiki_updates.cjs tests/test_comparison_switch.cjs tests/test_base_filters.cjs tests/test_item_index.cjs tests/test_affix_views.cjs tests/test_area_filters.cjs tests/test_ui_i18n.cjs tests/test_i18n_runtime.cjs
+
       - name: Generate reports and wiki
         run: python scripts/generate_reports.py
 

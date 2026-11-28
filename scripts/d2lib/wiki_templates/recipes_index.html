@@ -17,10 +17,11 @@
 
 <div class="guide-card-grid">
   {% for card in overview.cards %}
+  {% set ck = "recipes.card." ~ card.id|replace("-", "_") %}
   <a class="guide-card" href="{{ card.href }}">
-    <span class="guide-card-kicker">{{ card.action }}</span>
-    <h2>{{ card.title }}</h2>
-    <p>{{ card.summary }}</p>
+    <span class="guide-card-kicker">{{ t_or(ck ~ ".action", card.action) }}</span>
+    <h2>{{ t_or(ck ~ ".title", card.title) }}</h2>
+    <p>{{ t_or(ck ~ ".summary", card.summary) }}</p>
     <span class="guide-card-action">{{ t("common.entries_count", count=card.count) }}</span>
   </a>
   {% endfor %}

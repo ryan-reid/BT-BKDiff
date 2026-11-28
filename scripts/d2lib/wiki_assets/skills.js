@@ -13,6 +13,9 @@
     return {};
   })();
   function tUi(key, fallback, vars) {
+    if (typeof window !== 'undefined' && window.WikiI18n && typeof window.WikiI18n.tUi === 'function') {
+      return window.WikiI18n.tUi(key, fallback, vars);
+    }
     let template = Object.prototype.hasOwnProperty.call(i18n, key) && i18n[key]
       ? String(i18n[key])
       : String(fallback);
@@ -83,6 +86,9 @@
     target.scrollIntoView({block: 'start'});
   }
   window.addEventListener('hashchange', revealHash);
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('wiki:localechange', apply);
+  }
   apply();
   if (location.hash) revealHash();
 })();

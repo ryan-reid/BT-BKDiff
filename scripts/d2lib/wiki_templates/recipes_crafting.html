@@ -12,7 +12,7 @@
 <div class="recipe-filter-bar" aria-label="{{ t('recipes.crafting_filters_aria') }}">
   <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ t("common.all") }}</button>
   {% for filter in page.filters %}
-  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ filter.label }} <span class="filter-count">{{ filter.count }}</span></button>
+  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ t_or('recipes.crafting.filter.' ~ filter.value, filter.label) }} <span class="filter-count">{{ filter.count }}</span></button>
   {% endfor %}
 </div>
 <div class="recipe-groups">
@@ -20,8 +20,8 @@
   <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.filter_tags }}" data-search="{{ section.title }} {{ section.summary }}">
     <div class="recipe-group-head">
       <div>
-        <h2>{{ section.title }}</h2>
-        <p class="recipe-group-desc">{{ section.summary }}</p>
+        <h2>{{ t_or('recipes.crafting.section.' ~ section.id ~ '.title', section.title) }}</h2>
+        <p class="recipe-group-desc">{{ t_or('recipes.crafting.section.' ~ section.id ~ '.summary', section.summary) }}</p>
       </div>
       <span class="recipe-group-count">{{ t("recipes.item_types_count", count=section.rows|length) }}</span>
     </div>

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Set, Tuple
 
-from d2lib.repository import D2RepositoryProtocol
+from d2lib.repository import D2RepositoryProtocol, resolve_canonical_string
 
 
 MONSTER_TC_FIELDS = [
@@ -172,6 +172,7 @@ class DropSourceAnalyzerService:
             monster_id = str(monster.get("Id", "")).strip()
             name_key = str(monster.get("NameStr", "")).strip()
             monster_name = self.repo.get_string(name_key) or name_key or monster_id
+            canonical_name = resolve_canonical_string(self.repo, name_key) or name_key or monster_id
             for field, label in MONSTER_TC_FIELDS:
                 tc_name = str(monster.get(field, "")).strip()
                 if not tc_name:
@@ -182,6 +183,7 @@ class DropSourceAnalyzerService:
                 row["monster_sources"].append(
                     {
                         "name": monster_name,
+                        "canonical_name": canonical_name,
                         "id": monster_id,
                         "field": field,
                         "label": label,
@@ -197,6 +199,7 @@ class DropSourceAnalyzerService:
                 or superunique.get("Class", "")
             ).strip()
             source_name = self.repo.get_string(raw_name) or raw_name
+            canonical_name = resolve_canonical_string(self.repo, raw_name) or raw_name
             for field, label in SUPERUNIQUE_TC_FIELDS:
                 tc_name = str(superunique.get(field, "")).strip()
                 if not tc_name:
@@ -207,6 +210,7 @@ class DropSourceAnalyzerService:
                 row["superunique_sources"].append(
                     {
                         "name": source_name,
+                        "canonical_name": canonical_name,
                         "field": field,
                         "label": label,
                         "kind": "superunique",
@@ -230,7 +234,10 @@ class DropSourceAnalyzerService:
                 "label": source["label"],
                 "kind": "monster",
             }
-            for source in sorted(row["monster_sources"], key=lambda source: source["name"].lower())
+            for source in sorted(
+                row["monster_sources"],
+                key=lambda source: ((source.get("canonical_name") or source.get("id") or source["name"]).lower(), source.get("field", "")),
+            )
         )
         sources.extend(
             {
@@ -238,7 +245,10 @@ class DropSourceAnalyzerService:
                 "label": source["label"],
                 "kind": "superunique",
             }
-            for source in sorted(row["superunique_sources"], key=lambda source: source["name"].lower())
+            for source in sorted(
+                row["superunique_sources"],
+                key=lambda source: ((source.get("canonical_name") or source["name"]).lower(), source.get("field", "")),
+            )
         )
         return sources
 

@@ -1,6 +1,7 @@
 import html.parser
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from cli import generate_wiki
 from d2lib.repository import D2Repository
 from d2lib.wiki.generator import WikiGenerator
-from d2lib.wiki.i18n import WikiTranslator, locale_display_name
+from d2lib.wiki.i18n import ALL_D2R_LOCALES, DEFAULT_LOCALES_DIR, WikiTranslator, locale_display_name
 from d2lib.wiki.publication import WikiSiteRecordingWriter, empty_wiki_site
 from d2lib.wiki.renderers import HtmlWikiRenderer, WikiRenderer
 from test_multilocale_wiki_build import _seed_frozen_dataset
@@ -22,8 +23,10 @@ from test_multilocale_wiki_build import _seed_frozen_dataset
 class _LinkAndI18nParser(html.parser.HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.locale_links: List[Dict[str, str]] = []
+        self.locale_options: List[Dict[str, str]] = []
         self.comparison_links: List[Dict[str, str]] = []
+        self.script_srcs: List[str] = []
+        self.body_attrs: Dict[str, str] = {}
         self.html_lang: str = ""
         self.i18n_json: str = ""
         self._in_i18n = False
@@ -32,8 +35,11 @@ class _LinkAndI18nParser(html.parser.HTMLParser):
         attr_map = {k: (v or "") for k, v in attrs}
         if tag == "html":
             self.html_lang = attr_map.get("lang", "")
-        elif tag == "a" and "data-locale-link" in attr_map:
-            self.locale_links.append({
+        elif tag == "body":
+            self.body_attrs = attr_map
+        elif tag == "a" and "data-locale-option" in attr_map:
+            self.locale_options.append({
+                "locale": attr_map.get("data-locale-option", ""),
                 "href": attr_map.get("href", ""),
                 "lang": attr_map.get("lang", ""),
                 "active": str("is-active" in attr_map.get("class", "")),
@@ -43,8 +49,11 @@ class _LinkAndI18nParser(html.parser.HTMLParser):
                 "href": attr_map.get("href", ""),
                 "active": str("is-active" in attr_map.get("class", "")),
             })
-        elif tag == "script" and attr_map.get("id") == "wiki-i18n":
-            self._in_i18n = True
+        elif tag == "script":
+            if attr_map.get("src"):
+                self.script_srcs.append(attr_map["src"])
+            if attr_map.get("id") == "wiki-i18n":
+                self._in_i18n = True
 
     def handle_data(self, data: str) -> None:
         if self._in_i18n:
@@ -83,12 +92,55 @@ class TestWikiUII18n(unittest.TestCase):
         self.assertEqual("Def", en_tr.stat_label({"key": "defense", "label": "Def"}))
         self.assertEqual("Level Requirement", en_tr.stat_label({"key": "level_req", "label": "Level Requirement"}))
 
-        # Unknown locale falls back gracefully to enUS catalog + missing key stays safe
-        fr_tr = WikiTranslator("frFR", repo=_StubD2Repo({}))
-        self.assertEqual("Runewords", fr_tr.t("nav.runewords"))
-        self.assertEqual("CustomMod Only", fr_tr.t("status.mod_only", new_label="CustomMod"))
-        self.assertEqual("missing.ui.key", fr_tr.t("missing.ui.key"))
+        # Unknown locale without a bundled JSON file reuses D2_UI_STRING_KEYS and falls back cleanly
+        sv_tr = WikiTranslator("svSE", repo=repo)
+        self.assertEqual("Benötigte Stärke", sv_tr.t("stat.str_req"))
+        self.assertEqual("Runenworte", sv_tr.t("nav.runewords"))
+
+        xx_tr = WikiTranslator("xxXX", repo=_StubD2Repo({}))
+        self.assertEqual("Runewords", xx_tr.t("nav.runewords"))
+        self.assertEqual("CustomMod Only", xx_tr.t("status.mod_only", new_label="CustomMod"))
+        self.assertEqual("missing.ui.key", xx_tr.t("missing.ui.key"))
+        self.assertEqual("Fallback Text", xx_tr.t_or("missing.ui.key", "Fallback Text"))
         self.assertEqual("한국어", locale_display_name("koKR"))
+
+        # Curated data/wiki_locales/<loc>.json overrides D2R UI quirks cleanly
+        quirky_repo = _StubD2Repo({
+            "StrSklTree25": " del fuoco\n   Magie",
+            "MiniPanelHireinv": "傭兵物品欄",
+            "StrSklTree17": "ポイズン/",
+        })
+        self.assertEqual("Fuoco", WikiTranslator("itIT", repo=quirky_repo).t("merc.stat.fire"))
+        self.assertEqual("傭兵", WikiTranslator("zhTW", repo=quirky_repo).t("nav.mercenaries"))
+        self.assertEqual("毒", WikiTranslator("jaJP", repo=quirky_repo).t("merc.stat.poison"))
+
+    def test_all_d2r_locales_have_complete_valid_ui_catalogs(self):
+        placeholder_re = re.compile(r"\{[a-zA-Z0-9_]+\}")
+        en_path = Path(DEFAULT_LOCALES_DIR, "enUS.json")
+        self.assertTrue(en_path.is_file())
+        en_data = json.loads(en_path.read_text(encoding="utf-8-sig"))
+        en_keys = set(en_data.keys())
+
+        for loc in ALL_D2R_LOCALES:
+            loc_path = Path(DEFAULT_LOCALES_DIR, f"{loc}.json")
+            self.assertTrue(loc_path.is_file(), f"Missing UI catalog for {loc}: {loc_path}")
+            loc_data = json.loads(loc_path.read_text(encoding="utf-8-sig"))
+            self.assertEqual(en_keys, set(loc_data.keys()), f"Key mismatch in {loc}.json")
+            non_en_diff = 0
+            for key, en_val in en_data.items():
+                val = loc_data[key]
+                self.assertIsInstance(val, str, f"Non-string value in {loc}.json[{key}]")
+                self.assertTrue(val.strip(), f"Empty value in {loc}.json[{key}]")
+                self.assertEqual(
+                    sorted(placeholder_re.findall(en_val)),
+                    sorted(placeholder_re.findall(val)),
+                    f"Placeholder mismatch in {loc}.json[{key}]: {en_val!r} vs {val!r}",
+                )
+                if loc != "enUS" and val != en_val:
+                    non_en_diff += 1
+            if loc != "enUS":
+                ratio = non_en_diff / len(en_keys)
+                self.assertGreater(ratio, 0.90, f"Low translation coverage in {loc}.json: {ratio:.1%}")
 
     def test_custom_new_label_eliminates_hardcoded_bk_strings(self):
         renderer = WikiRenderer()
@@ -200,7 +252,7 @@ class TestWikiUII18n(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-            # Single-locale build omits language switcher completely.
+            # Single-locale build omits language switcher and locale packs completely.
             single_out = Path(tmp, "single_wiki")
             generate_wiki.run(
                 item_db_dir=None,
@@ -212,9 +264,10 @@ class TestWikiUII18n(unittest.TestCase):
             )
             single_home = _LinkAndI18nParser()
             single_home.feed((single_out / "index.html").read_text(encoding="utf-8"))
-            self.assertEqual([], single_home.locale_links)
+            self.assertEqual([], single_home.locale_options)
+            self.assertFalse((single_out / "assets" / "locales" / "manifest.json").exists())
 
-            # Multi-locale --compare-bt build renders resolving language links everywhere.
+            # Multi-locale --compare-bt build produces one canonical site + static locale packs.
             multi_out = Path(tmp, "multi_wiki")
             generate_wiki.run(
                 item_db_dir=None,
@@ -226,6 +279,9 @@ class TestWikiUII18n(unittest.TestCase):
                 locales=["enUS", "deDE", "koKR"],
             )
 
+            self.assertFalse((multi_out / "deDE").exists())
+            self.assertFalse((multi_out / "koKR").exists())
+
             html_files = [
                 p for p in multi_out.rglob("*.html")
                 if "reports" not in p.relative_to(multi_out).parts
@@ -234,32 +290,37 @@ class TestWikiUII18n(unittest.TestCase):
             for html_file in html_files:
                 parsed = _LinkAndI18nParser()
                 parsed.feed(html_file.read_text(encoding="utf-8"))
-                self.assertEqual(3, len(parsed.locale_links), f"Missing switcher in {html_file}")
-                rel_parts = html_file.relative_to(multi_out).parts
-                in_bt = "compare-bt" in rel_parts
-                for entry in parsed.locale_links:
-                    target = (html_file.parent / entry["href"]).resolve()
-                    self.assertTrue(
-                        target.is_file(),
-                        f"Broken locale switcher target {entry['href']} from {html_file} -> {target}",
-                    )
-                    target_parts = target.relative_to(multi_out).parts
-                    self.assertEqual(in_bt, "compare-bt" in target_parts, f"Baseline mismatch for {html_file} -> {target}")
+                self.assertEqual(["enUS", "deDE", "koKR"], [opt["locale"] for opt in parsed.locale_options], f"Missing switcher in {html_file}")
+                self.assertEqual(["?lang=enUS", "?lang=deDE", "?lang=koKR"], [opt["href"] for opt in parsed.locale_options])
+                self.assertTrue(any("assets/i18n.js" in src for src in parsed.script_srcs), f"Missing i18n.js in {html_file}")
 
             # Verify affix functions page retains switcher even when comparison_bar block is cleared.
-            affix_ko = multi_out / "koKR" / "references" / "affixes" / "index.html"
-            self.assertTrue(affix_ko.is_file())
+            affix_page = multi_out / "references" / "affixes" / "index.html"
+            self.assertTrue(affix_page.is_file())
             affix_parsed = _LinkAndI18nParser()
-            affix_parsed.feed(affix_ko.read_text(encoding="utf-8"))
-            self.assertEqual(3, len(affix_parsed.locale_links))
+            affix_parsed.feed(affix_page.read_text(encoding="utf-8"))
+            self.assertEqual(3, len(affix_parsed.locale_options))
             self.assertEqual([], affix_parsed.comparison_links)
 
-            # Missing counterpart page falls back to target locale's index.html.
-            site_en = {"pages": [{"output_path": "index.html", "payload": {}}, {"output_path": "only-en/index.html", "payload": {}}]}
-            site_ko = {"pages": [{"output_path": "index.html", "payload": {}}]}
-            generate_wiki.add_locale_links([("enUS", True, False, site_en), ("koKR", False, False, site_ko)])
-            only_en_opts = {opt["locale"]: opt["href"] for opt in site_en["pages"][1]["payload"]["locale_switch"]["options"]}
-            self.assertEqual("../koKR/index.html", only_en_opts["koKR"])
+            # Verify static locale packs hold real localized UI + item translations and matching pack version.
+            manifest = json.loads((multi_out / "assets" / "locales" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(["enUS", "deDE", "koKR"], [loc["code"] for loc in manifest["locales"]])
+            self.assertTrue(manifest.get("version"))
+            for html_file in html_files:
+                parsed = _LinkAndI18nParser()
+                parsed.feed(html_file.read_text(encoding="utf-8"))
+                self.assertEqual(manifest["version"], parsed.body_attrs.get("data-locale-v"), f"Missing data-locale-v in {html_file}")
+                if "classes" in html_file.relative_to(multi_out).parts and html_file.parent.name != "classes":
+                    i18n_idx = next(i for i, src in enumerate(parsed.script_srcs) if "assets/i18n.js" in src)
+                    skills_idx = next(i for i, src in enumerate(parsed.script_srcs) if "assets/skills.js" in src)
+                    self.assertLess(i18n_idx, skills_idx, f"Expected i18n.js before skills.js in {html_file}")
+            de_pack = json.loads((multi_out / "assets" / "locales" / "deDE.json").read_text(encoding="utf-8"))
+            ko_pack = json.loads((multi_out / "assets" / "locales" / "koKR.json").read_text(encoding="utf-8"))
+            self.assertEqual(WikiTranslator("deDE").t("status.modified"), de_pack["ui"]["status.modified"])
+            self.assertEqual(WikiTranslator("koKR").t("status.modified"), ko_pack["ui"]["status.modified"])
+            self.assertIn("Runenworte", set(de_pack["s"].values()))
+            self.assertIn("사냥터", set(ko_pack["s"].values()))
+            self.assertIn("테스트 고유", set(ko_pack["s"].values()))
 
 
 if __name__ == "__main__":

@@ -58,3 +58,30 @@ test('locale switcher keeps live search, query parameters and anchors', () => {
   assert.equal(target.searchParams.get('q'), '수수께끼');
   assert.equal(target.hash, '#runeword-enigma');
 });
+
+test('baseline switch preserves ?lang query parameter across wiki:localechange', () => {
+  const linkHandlers = {};
+  const docHandlers = {};
+  const link = {
+    href: 'https://example.com/wiki/compare-bt/items/index.html',
+    addEventListener: (event, handler) => { linkHandlers[event] = handler; },
+  };
+  const search = {value: 'Enigma'};
+  const location = {search: '?lang=koKR&tier=elite', hash: '#enigma'};
+  const document = {
+    readyState: 'loading',
+    addEventListener: (event, handler) => { docHandlers[event] = handler; },
+    querySelectorAll: (selector) => (selector.includes('[data-comparison-link]') ? [link] : []),
+    querySelector: (selector) => (selector.includes('#page-search') ? search : null),
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/site.js'), 'utf8'),
+    {document, window: {location}, URL});
+  assert.equal(new URL(link.href).searchParams.get('lang'), 'koKR');
+  location.search = '?lang=deDE&tier=elite';
+  docHandlers['wiki:localechange']();
+  const target = new URL(link.href);
+  assert.equal(target.searchParams.get('lang'), 'deDE');
+  assert.equal(target.searchParams.get('tier'), 'elite');
+  assert.equal(target.searchParams.get('q'), 'Enigma');
+  assert.equal(target.hash, '#enigma');
+});

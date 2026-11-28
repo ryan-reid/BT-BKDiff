@@ -20,9 +20,10 @@
   <input id="page-search" class="search-input" type="search" placeholder="{{ t('references.search_placeholder') }}" />
   <div class="card-grid two-up">
     {% for page in pages %}
+    {% set gk = "references.group." ~ page.slug|replace("-", "_") %}
     <a class="link-card" href="{{ site_root }}{{ page.href }}" data-search="{{ page.search_text }}">
-      <h3>{{ page.title }}</h3>
-      <p>{{ page.description }}</p>
+      <h3>{{ t_or(gk ~ ".title", page.title) }}</h3>
+      <p>{{ t_or(gk ~ ".desc", page.description) }}</p>
       <span class="portal-count">{{ t("references.card_counts", rows=page.row_count, tables=page.source_tables|length) }}</span>
       <span class="link-card-cta">{{ t("references.open_cta") }}</span>
     </a>

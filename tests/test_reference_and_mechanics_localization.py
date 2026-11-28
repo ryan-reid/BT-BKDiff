@@ -216,6 +216,121 @@ class TestReferenceAndMechanicsLocalization(unittest.TestCase):
         fallback_summary = MechanicsAnalyzerService(fallback_repo, rt_repo).analyze_mechanics()
         self.assertEqual(fallback_summary["difficulty_changes"][0]["difficulty"], "Hell")
 
+    def test_affix_comparison_canonical_order_and_status_across_locales(self):
+        from d2lib.wiki.comparison import affix_card_contexts
+
+        def make_tables(dmg_min: str, dmg_max: str, white_code: str, white_val: str):
+            return {
+                "charstats": [],
+                "monstats": [],
+                "weapons": [],
+                "armor": [],
+                "misc": [],
+                "skills": [],
+                "skilldesc": [],
+                "montype": [],
+                "itemtypes": [
+                    {"Code": "weap", "ItemType": "Weapon"},
+                ],
+                "properties": [
+                    {"code": "att", "stat1": "tohit", "func1": "1"},
+                    {"code": "dmg%", "stat1": "dmgpercent", "func1": "5"},
+                    {"code": "mag%", "stat1": "magic_find", "func1": "1"},
+                    {"code": "red-dmg", "stat1": "normal_damage_reduction", "func1": "1"},
+                ],
+                "itemstatcost": [
+                    {"Stat": "tohit", "descfunc": "1", "descval": "1", "descstrpos": "ModStr1c"},
+                    {"Stat": "dmgpercent", "descfunc": "4", "descval": "1", "descstrpos": "strModEnhancedDamage"},
+                    {"Stat": "magic_find", "descfunc": "4", "descval": "1", "descstrpos": "ModStrMF"},
+                    {"Stat": "normal_damage_reduction", "descfunc": "1", "descval": "2", "descstrpos": "ModStrDR"},
+                ],
+                "magicprefix": [
+                    {
+                        "Name": "Master's",
+                        "spawnable": "1",
+                        "rare": "1",
+                        "level": "56",
+                        "levelreq": "48",
+                        "itype1": "weap",
+                        "frequency": "5",
+                        "group": "105",
+                        "version": "100",
+                        "mod1code": "att",
+                        "mod1param": "",
+                        "mod1min": "151",
+                        "mod1max": "250",
+                        "mod2code": "dmg%",
+                        "mod2param": "",
+                        "mod2min": dmg_min,
+                        "mod2max": dmg_max,
+                    },
+                    {
+                        "Name": "White",
+                        "spawnable": "1",
+                        "rare": "1",
+                        "level": "14",
+                        "levelreq": "14",
+                        "itype1": "weap",
+                        "frequency": "3",
+                        "group": "201",
+                        "version": "100",
+                        "mod1code": white_code,
+                        "mod1param": "",
+                        "mod1min": white_val,
+                        "mod1max": white_val,
+                    },
+                ],
+                "magicsuffix": [],
+                "automagic": [],
+            }
+
+        en_strings = {
+            "Master's": "Master's",
+            "White": "White",
+            "Weapon": "Weapons",
+            "ModStr1c": "to Attack Rating",
+            "strModEnhancedDamage": "Enhanced Damage",
+            "ModStrMF": "Better Chance of Getting Magic Items",
+            "ModStrDR": "Damage Reduced by",
+        }
+        # Reversed property alphabetical sort in Korean, plus slightly different base vs target text for same code
+        ko_base_strings = {
+            "Master's": "달인의",
+            "White": "하얀",
+            "Weapon": "무기",
+            "ModStr1c": "명중률",
+            "strModEnhancedDamage": "피해 증가",
+            "ModStrMF": "마법 아이템 발견 확률 증가",
+            "ModStrDR": "적에게 받는 피해 감소",
+        }
+        ko_new_strings = dict(ko_base_strings, ModStrDR="피해 감소")
+
+        base_tables = make_tables("101", "150", "red-dmg", "5")
+        new_tables = make_tables("201", "250", "red-dmg", "5")
+
+        def run_compare(base_str, new_str):
+            base_repo = _FakeRepo(base_tables, base_str)
+            new_repo = _FakeRepo(new_tables, new_str)
+            base_svc = ReferenceAnalyzerService(base_repo, PropertyResolverService(base_repo))
+            new_svc = ReferenceAnalyzerService(new_repo, PropertyResolverService(new_repo))
+            rows = {r["label"]: r for r in new_svc._compare_affixes("magicprefix", base_svc)}
+            return rows
+
+        en_rows = run_compare(en_strings, en_strings)
+        ko_rows = run_compare(ko_base_strings, ko_new_strings)
+
+        # Canonical signatures keep White as Unchanged even though Korean baseline vs target wording differed
+        self.assertEqual("Unchanged", en_rows["White"]["status"])
+        self.assertEqual("Unchanged", ko_rows["하얀"]["status"])
+
+        # Canonical property ordering keeps Master's aligned as 2 rows (att same, dmg% changed) in all locales
+        self.assertEqual("Changed", en_rows["Master's"]["status"])
+        self.assertEqual("Changed", ko_rows["달인의"]["status"])
+        en_card, = affix_card_contexts(en_rows["Master's"])
+        ko_card, = affix_card_contexts(ko_rows["달인의"])
+        self.assertEqual([r["status"] for r in en_card["property_rows"]], [r["status"] for r in ko_card["property_rows"]])
+        self.assertEqual(["same", "changed"], [r["status"] for r in ko_card["property_rows"]])
+
 
 if __name__ == "__main__":
     unittest.main()

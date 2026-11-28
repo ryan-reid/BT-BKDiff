@@ -604,6 +604,62 @@ class TestTaxonomyAndMiscLocalization(unittest.TestCase):
                 self.assertEqual([expected_undead], members[0]["inherent_stats"])
                 self.assertIn(("dmg-undead", "", "50", "50"), resolver.calls)
 
+    def test_base_item_collapses_structured_mods_with_localized_spacing(self):
+        from d2lib.services.items import BaseItemAnalyzerService
+
+        class SpacedKoreanResolver:
+            def resolve_property(self, code, param="", min_val="", max_val=""):
+                range_s = f"{min_val} - {max_val}" if min_val != max_val else str(min_val)
+                if code == "dmg-mag":
+                    text = f"마법 피해 {range_s} 추가"
+                elif code == "ac%":
+                    text = f"방어력 +{range_s}% 증가"
+                elif code == "dur%":
+                    text = f"최대 내구도 {range_s}% 증가"
+                else:
+                    text = f"{code} {range_s}"
+                return {"code": code, "param": param, "min_val": min_val, "max_val": max_val, "resolved_text": text}
+
+        tables = {
+            "itemtypes": [
+                {"ItemType": "Armor", "Code": "armo", "Equiv1": "", "Equiv2": "", "StorePage": "armo", "UICategory": "armor"},
+            ],
+            "armor": [
+                {
+                    "name": "Cap", "namestr": "cap", "code": "cap", "type": "armo",
+                    "normcode": "cap", "ubercode": "", "ultracode": "",
+                    "minac": "3", "maxac": "5", "gemsockets": "2", "auto prefix": "900",
+                },
+            ],
+            "weapons": [],
+            "automagic": [
+                {"group": "900", "itype1": "armo", "mod1code": "dmg-mag", "mod1param": "", "mod1min": "3", "mod1max": "5"},
+                {"group": "900", "itype1": "armo", "mod1code": "dmg-mag", "mod1param": "", "mod1min": "6", "mod1max": "10"},
+                {"group": "900", "itype1": "armo", "mod1code": "dmg-mag", "mod1param": "", "mod1min": "11", "mod1max": "20"},
+            ],
+            "qualityitems": [
+                {"armor": "1", "mod1code": "ac%", "mod1param": "", "mod1min": "5", "mod1max": "15", "mod2code": ""},
+                {"armor": "1", "mod1code": "ac%", "mod1param": "", "mod1min": "16", "mod1max": "50", "mod2code": ""},
+                {
+                    "armor": "1",
+                    "mod1code": "ac%", "mod1param": "", "mod1min": "5", "mod1max": "15",
+                    "mod2code": "dur%", "mod2param": "", "mod2min": "10", "mod2max": "15",
+                },
+            ],
+            "charstats": [],
+        }
+        repo = self._StubRepo(tables, {"Armor": "갑옷", "LootFilterNormalQuality": "보통"})
+        families = BaseItemAnalyzerService(repo, SpacedKoreanResolver()).analyze_base_items()
+        member = families[0]["members"][0]
+        self.assertEqual(["마법 피해 3 - 20 추가"], member["auto_prefix_summary"])
+        self.assertEqual(
+            [
+                "방어력 +5 - 50% 증가",
+                "방어력 +5 - 15% 증가 / 최대 내구도 10 - 15% 증가",
+            ],
+            member["quality_bonus_summary"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

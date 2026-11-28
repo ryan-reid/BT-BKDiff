@@ -55,6 +55,7 @@
 }
 
 html { scroll-behavior: smooth; }
+html.i18n-pending body { visibility: hidden; }
 
 body {
   margin: 0;

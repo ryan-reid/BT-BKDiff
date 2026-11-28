@@ -12,14 +12,14 @@
 <div class="recipe-filter-bar" aria-label="{{ t('recipes.materials_filters_aria') }}">
   <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ t("common.all") }}</button>
   {% for filter in page.filters %}
-  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ filter.label }} <span class="filter-count">{{ filter.count }}</span></button>
+  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ t_or("recipes.materials.section." ~ filter.value|replace("-", "_"), filter.label) }} <span class="filter-count">{{ filter.count }}</span></button>
   {% endfor %}
 </div>
 <div class="recipe-groups">
   {% for section in page.sections %}
   <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.filter_tags }}" data-search="{{ section.title }}">
     <div class="recipe-group-head">
-      <div><h2>{{ section.title }}</h2></div>
+      <div><h2>{{ t_or("recipes.materials.section." ~ section.id|replace("-", "_"), section.title) }}</h2></div>
       <span class="recipe-group-count">{{ t("common.rows_count", count=section.rows|length) }}</span>
     </div>
     <div class="table-wrap">

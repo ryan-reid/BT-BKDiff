@@ -5,6 +5,7 @@ from d2lib.repository import (
     D2Repository,
     D2RepositoryProtocol,
     normalize_d2_value,
+    resolve_canonical_string,
     resolve_element_name,
     resolve_immunity_label,
     resolve_localized_string,
@@ -27,20 +28,26 @@ class MonsterAnalyzerService:
     def analyze_monsters(self) -> List[MonsterActGroupDTO]:
         monsters: List[MonsterDTO] = []
 
-        # Map spawn areas
-        area_map: Dict[str, List[str]] = {}
+        # Map spawn areas preserving canonical sort keys so order is identical across locales
+        area_map: Dict[str, List[tuple[str, str, str]]] = {}
+        seen_area_keys: Dict[str, set[str]] = {}
         for l_row in self.levels:
             level_key = str(l_row.get('LevelName', '')).strip()
             if not level_key:
                 continue
             area_name = resolve_localized_string(self.repo, level_key) or level_key
+            canonical_area_name = resolve_canonical_string(self.repo, level_key) or level_key
             prefixes = ["mon", "nmon", "umon"]
             for p in prefixes:
                 for i in range(1, 26):
                     m_id = l_row.get(f"{p}{i}", "").strip()
                     if m_id and m_id != "0":
-                        if m_id not in area_map: area_map[m_id] = []
-                        if area_name not in area_map[m_id]: area_map[m_id].append(area_name)
+                        seen_set = seen_area_keys.setdefault(m_id, set())
+                        if area_name not in seen_set:
+                            seen_set.add(area_name)
+                            area_map.setdefault(m_id, []).append(
+                                (canonical_area_name.casefold(), level_key.casefold(), area_name)
+                            )
 
         immunity_element_labels = {
             damage_type: resolve_element_name(self.repo, damage_type)
@@ -56,12 +63,13 @@ class MonsterAnalyzerService:
             if not m_id: continue
 
             # Filter: only include monsters that are actually used/spawnable or bosses
-            spawn_areas = area_map.get(m_id, [])
+            spawn_area_entries = area_map.get(m_id, [])
             is_boss = row.get('isBoss', '0') == '1'
-            if not spawn_areas and not is_boss: continue
+            if not spawn_area_entries and not is_boss: continue
 
             name_str = row.get('NameStr', '')
             name = resolve_localized_string(self.repo, name_str) or name_str or m_id
+            canonical_name = resolve_canonical_string(self.repo, name_str) or name_str or m_id
 
             # Simple HP/Level read
             def to_int(v):
@@ -86,6 +94,7 @@ class MonsterAnalyzerService:
             monsters.append({
                 "id": m_id,
                 "name": name,
+                "canonical_name": canonical_name,
                 "level_norm": to_int(row.get('Level')),
                 "level_nm": to_int(row.get('Level(N)')),
                 "level_hell": to_int(row.get('Level(H)')),
@@ -96,14 +105,17 @@ class MonsterAnalyzerService:
                 "immunities_hell": immunities,
                 "immunity_labels_hell": immunity_labels,
                 "immunity_details_hell": immunity_details,
-                "spawn_areas": sorted(spawn_areas),
+                "spawn_areas": [item[2] for item in sorted(spawn_area_entries, key=lambda item: (item[0], item[1]))],
                 "is_boss": is_boss,
                 "is_unique": False, # Simplified
                 "status": _status_for_row(m_id, row, self.retail_monstats) if self.retail_repo else "unchanged",
                 "changed_fields": self._changed_fields(row, self.retail_monstats.get(m_id)) if self.retail_repo else [],
             })
 
-        return [{"act": "All Monsters", "monsters": sorted(monsters, key=lambda x: x["name"])}]
+        return [{
+            "act": "All Monsters",
+            "monsters": sorted(monsters, key=lambda x: ((x.get("canonical_name") or x["name"]).casefold(), x["id"].casefold())),
+        }]
 
     def _changed_fields(self, row: Dict[str, str], old_row: Optional[Dict[str, str]]) -> List[str]:
         if not old_row:

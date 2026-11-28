@@ -1,0 +1,386 @@
+/* Client-side i18n runtime loading static locale packs produced at build time. */
+(() => {
+  const STORAGE_KEY = "wiki.locale";
+  const bodyDataset = (typeof document !== "undefined" && document.body && document.body.dataset) || {};
+  const defaultLocale = String(bodyDataset.locale || "enUS").trim() || "enUS";
+  const defaultHtmlLang = (typeof document !== "undefined" && document.documentElement && document.documentElement.lang) || "en";
+  const assetRoot = bodyDataset.assetRoot !== undefined
+    ? bodyDataset.assetRoot
+    : (bodyDataset.siteRoot !== undefined ? bodyDataset.siteRoot : "./");
+  const packVersion = String(bodyDataset.localeV || "").trim();
+
+  const defaultUi = (() => {
+    try {
+      const el = typeof document !== "undefined" && typeof document.querySelector === "function"
+        ? document.querySelector("#wiki-i18n")
+        : null;
+      if (el && el.textContent) {
+        const parsed = JSON.parse(el.textContent);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      }
+    } catch {
+      // Ignore invalid bootstrap JSON and rely on hardcoded fallbacks.
+    }
+    return {};
+  })();
+
+  const optionNodes = typeof document !== "undefined" && typeof document.querySelectorAll === "function"
+    ? Array.from(document.querySelectorAll("[data-locale-option]"))
+    : [];
+
+  const localeMap = new Map();
+  localeMap.set(defaultLocale.toLowerCase(), defaultLocale);
+  for (const node of optionNodes) {
+    const code = String((node.dataset && node.dataset.localeOption) || node.getAttribute?.("data-locale-option") || "").trim();
+    if (code) {
+      localeMap.set(code.toLowerCase(), code);
+    }
+  }
+
+  const origText = new WeakMap();
+  const origHtml = new WeakMap();
+  const origAttrs = new WeakMap();
+  const packCache = new Map();
+
+  let activeLocale = defaultLocale;
+  let activePack = null;
+  let requestToken = 0;
+
+  function resolveLocaleCode(requested) {
+    const clean = String(requested || "").trim();
+    if (!clean) return "";
+    return localeMap.get(clean.toLowerCase()) || "";
+  }
+
+  function tUi(key, fallback, vars) {
+    const activeUi = activePack && activePack.ui;
+    let template = activeUi && Object.prototype.hasOwnProperty.call(activeUi, key) && activeUi[key]
+      ? String(activeUi[key])
+      : (Object.prototype.hasOwnProperty.call(defaultUi, key) && defaultUi[key]
+        ? String(defaultUi[key])
+        : String(fallback));
+    if (vars) {
+      Object.keys(vars).forEach((name) => {
+        template = template.replaceAll(`{${name}}`, String(vars[name] ?? ""));
+      });
+    }
+    return template;
+  }
+
+  function str(tid, fallback) {
+    if (tid === undefined || tid === null || tid === "") {
+      return fallback;
+    }
+    if (activeLocale === defaultLocale || !activePack || !activePack.s) {
+      return fallback;
+    }
+    const key = String(tid);
+    return Object.prototype.hasOwnProperty.call(activePack.s, key) ? String(activePack.s[key]) : fallback;
+  }
+
+  function collectElements(root, selector) {
+    if (!root || typeof root.querySelectorAll !== "function") {
+      return [];
+    }
+    const found = Array.from(root.querySelectorAll(selector));
+    if (typeof root.matches === "function" && root.matches(selector)) {
+      found.unshift(root);
+    }
+    return found;
+  }
+
+  function applyTo(root = document) {
+    const scope = root || document;
+    if (!scope) return;
+
+    for (const el of collectElements(scope, "[data-t]")) {
+      if (!origText.has(el)) {
+        origText.set(el, el.textContent || "");
+      }
+      const tid = el.getAttribute("data-t");
+      const nextText = str(tid, origText.get(el));
+      if (el.textContent !== nextText) {
+        el.textContent = nextText;
+      }
+      if (String(el.tagName || "").toLowerCase() === "title" && typeof document !== "undefined") {
+        document.title = nextText;
+      }
+    }
+
+    for (const el of collectElements(scope, "[data-th]")) {
+      if (!origHtml.has(el)) {
+        origHtml.set(el, el.innerHTML || "");
+      }
+      const tid = el.getAttribute("data-th");
+      const nextHtml = str(tid, origHtml.get(el));
+      if (el.innerHTML !== nextHtml) {
+        el.innerHTML = nextHtml;
+      }
+    }
+
+    for (const el of collectElements(scope, "[data-ta]")) {
+      let attrOrig = origAttrs.get(el);
+      if (!attrOrig) {
+        attrOrig = {};
+        origAttrs.set(el, attrOrig);
+      }
+      const spec = el.getAttribute("data-ta") || "";
+      for (const entry of spec.split(",")) {
+        const sep = entry.indexOf(":");
+        if (sep <= 0) continue;
+        const attrName = entry.slice(0, sep);
+        const tid = entry.slice(sep + 1);
+        if (!Object.prototype.hasOwnProperty.call(attrOrig, attrName)) {
+          attrOrig[attrName] = el.getAttribute(attrName) ?? "";
+        }
+        el.setAttribute(attrName, str(tid, attrOrig[attrName]));
+      }
+    }
+
+    // Keep [data-search] bilingual in secondary locales while restoring exact base search in primary.
+    for (const el of collectElements(scope, "[data-search]")) {
+      if (!el.dataset) continue;
+      if (el.dataset.searchBase === undefined) {
+        el.dataset.searchBase = el.dataset.search || "";
+      }
+      const base = el.dataset.searchBase;
+      if (activeLocale === defaultLocale) {
+        el.dataset.search = base;
+      } else {
+        const visible = (el.textContent || "").replace(/\s+/g, " ").trim();
+        el.dataset.search = visible ? `${base} ${visible}` : base;
+      }
+    }
+  }
+
+  function clearPending() {
+    if (
+      typeof document !== "undefined"
+      && document.documentElement
+      && document.documentElement.classList
+      && typeof document.documentElement.classList.remove === "function"
+    ) {
+      document.documentElement.classList.remove("i18n-pending");
+    }
+  }
+
+  function updateSwitcherUi(locale) {
+    if (typeof document !== "undefined") {
+      if (document.documentElement) {
+        document.documentElement.lang = (activePack && activePack.html_lang) || defaultHtmlLang;
+      }
+      if (document.body && document.body.dataset) {
+        document.body.dataset.locale = locale;
+      }
+    }
+    for (const node of optionNodes) {
+      const code = (node.dataset && node.dataset.localeOption) || node.getAttribute?.("data-locale-option") || "";
+      const isActive = code === locale;
+      if (node.classList && typeof node.classList.toggle === "function") {
+        node.classList.toggle("is-active", isActive);
+      }
+      if (isActive) {
+        node.setAttribute?.("aria-current", "true");
+      } else {
+        node.removeAttribute?.("aria-current");
+      }
+    }
+  }
+
+  function emitLocaleChange(locale, pack) {
+    if (typeof document === "undefined" || typeof document.dispatchEvent !== "function") {
+      return;
+    }
+    let event;
+    if (typeof CustomEvent === "function") {
+      event = new CustomEvent("wiki:localechange", { detail: { locale, pack } });
+    } else if (typeof document.createEvent === "function") {
+      event = document.createEvent("CustomEvent");
+      event.initCustomEvent("wiki:localechange", false, false, { locale, pack });
+    } else {
+      event = { type: "wiki:localechange", detail: { locale, pack } };
+    }
+    document.dispatchEvent(event);
+  }
+
+  async function loadPack(locale) {
+    if (locale === defaultLocale) {
+      return null;
+    }
+    if (packCache.has(locale)) {
+      return packCache.get(locale);
+    }
+    const baseHref = typeof location !== "undefined" ? location.href : "https://example.invalid/";
+    const versionSuffix = packVersion ? `?v=${encodeURIComponent(packVersion)}` : "";
+    const packUrl = new URL(`${assetRoot}assets/locales/${encodeURIComponent(locale)}.json${versionSuffix}`, baseHref).href;
+    const response = await fetch(packUrl);
+    if (!response || !response.ok) {
+      throw new Error(`Failed to load locale pack: ${locale}`);
+    }
+    const data = await response.json();
+    packCache.set(locale, data);
+    return data;
+  }
+
+  async function setLocale(requestedLocale, { persist = true, updateUrl = true } = {}) {
+    const target = resolveLocaleCode(requestedLocale);
+    if (!target) {
+      return false;
+    }
+    const token = ++requestToken;
+    let pack = null;
+    if (target !== defaultLocale) {
+      pack = await loadPack(target);
+      if (token !== requestToken) {
+        return false;
+      }
+    }
+
+    activeLocale = target;
+    activePack = pack;
+    applyTo(typeof document !== "undefined" ? document : null);
+    updateSwitcherUi(target);
+    clearPending();
+
+    if (persist && typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(STORAGE_KEY, target);
+      } catch {
+        // Ignore storage quota or sandbox restrictions.
+      }
+    }
+
+    if (
+      updateUrl
+      && typeof history !== "undefined"
+      && typeof history.replaceState === "function"
+      && typeof URL !== "undefined"
+      && typeof location !== "undefined"
+    ) {
+      try {
+        const url = new URL(location.href);
+        if (target === defaultLocale) {
+          url.searchParams.delete("lang");
+        } else {
+          url.searchParams.set("lang", target);
+        }
+        if (url.href !== location.href) {
+          history.replaceState(null, "", url.href);
+        }
+      } catch {
+        // Ignore invalid location URLs in non-standard environments.
+      }
+    }
+
+    emitLocaleChange(target, activePack);
+    return true;
+  }
+
+  for (const node of optionNodes) {
+    node.addEventListener?.("click", (event) => {
+      if (event && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+        return;
+      }
+      event?.preventDefault?.();
+      const target = (node.dataset && node.dataset.localeOption) || node.getAttribute?.("data-locale-option") || "";
+      if (target) {
+        Promise.resolve(setLocale(target)).catch((err) => console.error(err));
+      }
+    });
+  }
+
+  function syncLinkLang(event) {
+    const link = event && event.target && typeof event.target.closest === "function"
+      ? event.target.closest("a[href]")
+      : null;
+    if (!link) return;
+    if (
+      link.hasAttribute?.("data-locale-option")
+      || link.hasAttribute?.("data-comparison-link")
+      || link.hasAttribute?.("data-affix-view-link")
+    ) {
+      return;
+    }
+    const rawHref = (link.getAttribute && link.getAttribute("href")) || "";
+    if (!rawHref || rawHref.startsWith("#") || /^(mailto|javascript|tel|data):/i.test(rawHref)) {
+      return;
+    }
+    const linkTarget = (link.getAttribute && link.getAttribute("target")) || link.target || "";
+    if (linkTarget && linkTarget !== "_self") {
+      return;
+    }
+    if (typeof location === "undefined" || typeof URL === "undefined") {
+      return;
+    }
+    try {
+      const currentUrl = new URL(location.href);
+      const targetUrl = new URL(link.href || rawHref, currentUrl.href);
+      if (targetUrl.origin !== currentUrl.origin) {
+        return;
+      }
+      const curLang = currentUrl.searchParams.get("lang");
+      if (curLang && activeLocale !== defaultLocale) {
+        if (!targetUrl.searchParams.has("lang")) {
+          targetUrl.searchParams.set("lang", activeLocale);
+          link.href = targetUrl.href;
+          if (link.dataset) {
+            link.dataset.i18nLangSynced = "1";
+          }
+        }
+      } else if (link.dataset && link.dataset.i18nLangSynced === "1") {
+        targetUrl.searchParams.delete("lang");
+        link.href = targetUrl.href;
+        delete link.dataset.i18nLangSynced;
+      }
+    } catch {
+      // Ignore malformed hrefs.
+    }
+  }
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("click", syncLinkLang);
+    document.addEventListener("auxclick", syncLinkLang);
+  }
+
+  const api = {
+    getLocale: () => activeLocale,
+    getDefaultLocale: () => defaultLocale,
+    tUi,
+    str,
+    applyTo,
+    setLocale,
+  };
+
+  if (typeof window !== "undefined") {
+    window.WikiI18n = api;
+  }
+
+  if (optionNodes.length > 0 && typeof location !== "undefined") {
+    let queryLang = "";
+    try {
+      queryLang = new URLSearchParams(location.search || "").get("lang") || "";
+    } catch {
+      queryLang = "";
+    }
+    let storedLang = "";
+    if (!queryLang && typeof localStorage !== "undefined") {
+      try {
+        storedLang = localStorage.getItem(STORAGE_KEY) || "";
+      } catch {
+        storedLang = "";
+      }
+    }
+    const initial = resolveLocaleCode(queryLang || storedLang);
+    if (initial && initial !== defaultLocale) {
+      Promise.resolve(
+        setLocale(initial, { persist: false, updateUrl: false })
+      )
+        .catch((err) => console.error(err))
+        .finally(clearPending);
+    } else {
+      clearPending();
+    }
+  } else {
+    clearPending();
+  }
+})();

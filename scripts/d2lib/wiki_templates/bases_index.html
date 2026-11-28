@@ -40,7 +40,7 @@
         <select id="base-category-filter">
           <option value="all">{{ t("bases.all_categories") }}</option>
           {% for category in base_type_categories %}
-          <option value="{{ category.code }}">{{ category.label }}</option>
+          <option value="{{ category.code }}">{{ t_or('itemtype.' ~ category.code, category.label) }}</option>
           {% endfor %}
         </select>
       </label>

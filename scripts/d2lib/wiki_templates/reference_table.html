@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ page.title }} | {{ new_label }}{% endblock %}
+{% block title %}{{ t_or("references.group.affixes_cards.title" if page.title == "Affix Cards" else ("references.group." ~ page.slug|replace("-", "_") ~ ".title"), page.title) }} | {{ new_label }}{% endblock %}
 {% block nav_references %} class="is-active"{% endblock %}
 {% block nav_affixes %}{% if page.slug == "affixes" %} class="is-active" aria-current="page"{% endif %}{% endblock %}
 {% block nav_automagic %}{% if page.slug == "automagic" %} class="is-active" aria-current="page"{% endif %}{% endblock %}
@@ -9,7 +9,7 @@
   <div class="family-container" data-search="{{ section.title }} {{ section.table }}">
     <div class="family-header-bar">
       <div>
-        <h2>{{ section.title }}</h2>
+        <h2>{{ t_or("references.table." ~ section.table, section.title) }}</h2>
         <p class="muted"><code>{{ section.table }}.txt</code> &middot; {{ t("common.rows_count", count=section.row_count) }}</p>
       </div>
     </div>
@@ -61,10 +61,11 @@
 {% if affix_cards %}
 {% include "affix_comparison.html" %}
 {% else %}
+{% set gk = "references.group." ~ page.slug|replace("-", "_") %}
 <section class="hero">
   <p class="hero-eyebrow">{{ t("references.detail_eyebrow") }}</p>
-  <h1>{{ page.title }}</h1>
-  <p class="hero-copy">{{ page.description }}</p>
+  <h1>{{ t_or(gk ~ ".title", page.title) }}</h1>
+  <p class="hero-copy">{{ t_or(gk ~ ".desc", page.description) }}</p>
 </section>
 
 <section class="content-section">
