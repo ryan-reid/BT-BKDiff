@@ -43,7 +43,8 @@ from d2lib.utils import slugify
 from d2lib.wiki.routes import ITEM_FAMILIES, REPORT_SOURCES, WikiRoutes
 from d2lib.wiki.renderers import HtmlWikiRenderer, WikiPublisher, highlight_comparison
 from d2lib.wiki.publication import WikiSiteDTO, WikiSiteRecordingWriter, empty_wiki_site
-from d2lib.wiki.history import HistoryCollector, item_history
+from d2lib.wiki.history import item_history
+from d2lib.wiki.history_cache import WikiHistoryCollector
 from d2lib.wiki.history_comparison import write_history_comparisons
 from d2lib.wiki.i18n import WikiTranslator
 from pathlib import Path
@@ -80,6 +81,7 @@ from d2lib.wiki.item_helpers import (
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 D2LIB_DIR = os.path.dirname(MODULE_DIR)
 REPO_ROOT = os.path.abspath(os.path.join(D2LIB_DIR, "..", ".."))
+DEFAULT_GAME_DATA_DIR = os.path.join(REPO_ROOT, "mods", "BKDiablo", "bkdiablo.mpq")
 
 
 class WikiContentBuilder:
@@ -99,6 +101,7 @@ class WikiContentBuilder:
         retail_repo: Optional[D2Repository] = None,
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
+        shared_revisions: Optional[dict] = None,
     ):
         self.item_db_dir = item_db_dir
         self.skill_tree_dir = skill_tree_dir
@@ -106,7 +109,7 @@ class WikiContentBuilder:
         self.old_item_db_dir = old_item_db_dir
         self.old_label = old_label
         self.new_label = new_label
-        self.game_data_dir = game_data_dir or os.path.join(REPO_ROOT, "mods", "BKDiablo", "bkdiablo.mpq")
+        self.game_data_dir = game_data_dir or DEFAULT_GAME_DATA_DIR
         self.retail_data_dir = retail_data_dir or os.path.join(REPO_ROOT, "data", "retail")
         self.layout_data_dir = layout_data_dir
         self.locale = str(locale or "enUS").strip() or "enUS"
@@ -114,6 +117,7 @@ class WikiContentBuilder:
         self.emit_shared_assets = bool(emit_shared_assets)
         self._provided_repo = repo
         self._provided_retail_repo = retail_repo
+        self._shared_revisions = shared_revisions
         self._icon_exporter: Optional[ItemIconExporter] = None
         self.site: WikiSiteDTO = empty_wiki_site(
             old_label,
@@ -151,7 +155,7 @@ class WikiContentBuilder:
         self.site["ui_strings"] = dict(self._translator.strings)
 
         history_config = json.loads(Path(REPO_ROOT, "data", "item-history.json").read_text(encoding="utf-8"))
-        history_collector = HistoryCollector(self.game_data_dir, Path(REPO_ROOT, ".cache", "item-history"), history_config)
+        history_collector = WikiHistoryCollector(self.game_data_dir, Path(REPO_ROOT, ".cache", "item-history"), history_config)
         self._history = history_collector.collect()
         self._history_aliases = history_config.get("aliases", {})
         self.writer.write_text("data/item-history.json", json.dumps(self._history, ensure_ascii=True))
@@ -174,9 +178,9 @@ class WikiContentBuilder:
         retail_base_items = self._load_retail_base_items()
         misc_groups, gem_rune_groups = self._load_misc_groups()
         retail_misc_items = self._load_retail_misc_items()
-        write_history_comparisons(history_collector, self._history, self._repo, items, old_item_index,
-                                  base_item_families, retail_base_items, gem_rune_groups, retail_misc_items,
-                                  self.writer, self.old_label, self._retail_repo, new_label=self.new_label)
+        write_history_comparisons(history_collector, self._history, self._repo, items, base_item_families,
+                                  gem_rune_groups, self.writer, self.old_label, new_label=self.new_label,
+                                  shared=self._shared_revisions)
 
         # Single CubeAnalyzerService for both group summary and raw recipes.
         recipe_service = CubeAnalyzerService(self._repo, self._retail_repo)
@@ -2008,6 +2012,7 @@ class WikiGenerator:
         retail_repo: Optional[D2Repository] = None,
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
+        shared_revisions: Optional[dict] = None,
     ):
         self.item_db_dir = item_db_dir
         self.skill_tree_dir = skill_tree_dir
@@ -2023,6 +2028,7 @@ class WikiGenerator:
         self.retail_repo = retail_repo
         self.asset_root_prefix = asset_root_prefix
         self.emit_shared_assets = emit_shared_assets
+        self.shared_revisions = shared_revisions
 
     def build_site(self) -> WikiSiteDTO:
         return WikiContentBuilder(
@@ -2040,6 +2046,7 @@ class WikiGenerator:
             retail_repo=self.retail_repo,
             asset_root_prefix=self.asset_root_prefix,
             emit_shared_assets=self.emit_shared_assets,
+            shared_revisions=self.shared_revisions,
         ).build()
 
     def generate(self) -> WikiSiteDTO:

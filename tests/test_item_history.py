@@ -1,4 +1,5 @@
 import csv
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -6,12 +7,33 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 import warnings
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from d2lib.wiki.history import HistoryCollector, Snapshot, differences, parse_table
+from d2lib.wiki.history_cache import WikiHistoryCollector
 from d2lib.wiki.renderers import WikiRenderer
+
+
+class TestWikiHistoryCache(unittest.TestCase):
+    def test_concurrent_writers_publish_complete_cache_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            collector = WikiHistoryCollector(tmp, Path(tmp) / "cache")
+            ready = Barrier(2, timeout=5)
+            expected = {"name": "Localized value"}
+
+            def build():
+                ready.wait()
+                return expected
+
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                futures = [workers.submit(collector.cached, "history.json", build) for _ in range(2)]
+                self.assertEqual([expected, expected], [future.result() for future in futures])
+
+            self.assertEqual(expected, json.loads((collector.cache_dir / "history.json").read_text(encoding="utf-8")))
+            self.assertEqual([], list(collector.cache_dir.glob("*.tmp")))
 
 
 class TestHistory(unittest.TestCase):
@@ -211,10 +233,31 @@ class TestHistory(unittest.TestCase):
     def test_missing_table_at_tip_marks_existing_history_incomplete(self):
         del self.tables['runes']
         (self.excel / 'runes.txt').unlink()
-        self.commit('Missing at tip')
-        record = self.collect()['items']['runeword:Runeword1']
+        missing = self.commit('Missing at tip')
+        self.git('commit', '--allow-empty', '-qm', 'Still missing')
+        tip = self.git('rev-parse', 'HEAD')
+        artifact = self.collect()
+        self.assertEqual(
+            [missing, tip],
+            [gap['commit'] for gap in artifact['gaps'] if gap['reason'] == 'Missing table: runes'],
+        )
+        record = artifact['items']['runeword:Runeword1']
         self.assertEqual('incomplete', record['coverage'])
         self.assertIn('ends with', record['gaps'][-1]['reason'])
+        self.assertEqual(tip, record['gaps'][-1]['commit'])
+
+    def test_unchanged_tables_do_not_create_history_events(self):
+        first = self.git('rev-parse', 'HEAD')
+        self.git('commit', '--allow-empty', '-qm', 'Unchanged tables')
+        self.tables['weapons'][0]['mindam'] = '7'
+        changed = self.commit('Changed base')
+        record = self.collect()['items']['base:mac']
+        self.assertEqual([first, changed], [event['commit'] for event in record['events']])
+
+    def test_casefolded_snapshot_lookup_keeps_first_spelling(self):
+        records = [{'code': 'Damage', 'func1': '1'}, {'code': 'damage', 'func1': '2'}]
+        snapshot = Snapshot({'properties': records})
+        self.assertEqual(records[0], snapshot.require('properties', 'DAMAGE'))
 
     def test_cache_release_and_divergent_history(self):
         first = self.git('rev-parse', 'HEAD')
