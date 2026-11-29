@@ -1,57 +1,57 @@
 {% extends "base.html" %}
-{% block title %}{{ t("items.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("items.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_items %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("items.eyebrow") }}</span>
-  <h1>{{ t("items.heading") }}</h1>
-  <p class="hero-copy">{{ t("items.subtitle") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("items.eyebrow"), "items-filters.items.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("items.heading"), "items-filters.items.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("items.subtitle"), "items-filters.items.subtitle") }}</p>
 </section>
 
 <div class="index-layout">
   <!-- filter rail -->
-  <aside class="filters" aria-label="{{ t('items.filters_aria') }}">
+  <aside class="filters" aria-label="{{ locale_slot(t('items.filters_aria'), "items-filters.items.filters_aria") }}">
     <div class="filter-block">
-      <h4>{{ t("common.quality") }}</h4>
+      <h4>{{ locale_slot(t("common.quality"), "items-filters.common.quality") }}</h4>
       <label class="facet" style="color:var(--q-unique)">
         <input type="checkbox" checked data-filter-family="unique"> <span class="dot"></span>
-        {{ t("quality.unique") }} <span class="tally">{{ family_counts.unique }}</span>
+        {{ locale_slot(t("quality.unique"), "items-filters.quality.unique") }} <span class="tally">{{ family_counts.unique }}</span>
       </label>
       <label class="facet" style="color:var(--q-set)">
         <input type="checkbox" checked data-filter-family="set"> <span class="dot"></span>
-        {{ t("quality.set") }} <span class="tally">{{ family_counts.set }}</span>
+        {{ locale_slot(t("quality.set"), "items-filters.quality.set") }} <span class="tally">{{ family_counts.set }}</span>
       </label>
       <label class="facet" style="color:var(--q-runeword)">
         <input type="checkbox" checked data-filter-family="runeword"> <span class="dot"></span>
-        {{ t("quality.runeword") }} <span class="tally">{{ family_counts.runeword }}</span>
+        {{ locale_slot(t("quality.runeword"), "items-filters.quality.runeword") }} <span class="tally">{{ family_counts.runeword }}</span>
       </label>
     </div>
     <div class="filter-block">
-      <h4>{{ t("items.item_group") }}</h4>
+      <h4>{{ locale_slot(t("items.item_group"), "items-filters.items.item_group") }}</h4>
       <select id="item-group-filter" class="filter-select" style="width:100%">
-        <option value="all">{{ t("items.all_groups") }}</option>
+        <option value="all">{{ locale_slot(t("items.all_groups"), "items-filters.items.all_groups") }}</option>
         {% for group in item_groups %}
-        <option value="{{ group.code }}">{{ t_or('item_group.' ~ group.code, group.name) }}</option>
+        <option value="{{ group.code }}">{{ locale_slot(t_or('item_group.' ~ group.code, group.name), 'items.group', group.code) }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="filter-block">
-      <h4>{{ t("items.item_type") }}</h4>
+      <h4>{{ locale_slot(t("items.item_type"), "items-filters.items.item_type") }}</h4>
       <select id="item-type-filter" class="filter-select" style="width:100%">
-        <option value="all">{{ t("items.all_types") }}</option>
+        <option value="all">{{ locale_slot(t("items.all_types"), "items-filters.items.all_types") }}</option>
         {% for group in item_groups %}
-        <optgroup label="{{ t_or('item_group.' ~ group.code, group.name) }}" data-group-code="{{ group.code }}">
+        <optgroup label="{{ locale_slot(t_or('item_group.' ~ group.code, group.name), 'items.type-group', group.code) }}" data-group-code="{{ group.code }}">
           {% for item_type in group.types %}
-          <option value="{{ item_type.code }}">{{ item_type.label }}</option>
+          <option value="{{ item_type.code }}">{{ locale_slot(item_type.label, 'items.type', group.code, item_type.code) }}</option>
           {% endfor %}
         </optgroup>
         {% endfor %}
       </select>
     </div>
     <div class="filter-block">
-      <h4>{{ t("items.drop_level") }}</h4>
+      <h4>{{ locale_slot(t("items.drop_level"), "items-filters.items.drop_level") }}</h4>
       <select id="item-drop-level-filter" class="filter-select" style="width:100%">
-        <option value="0">{{ t("items.any_drop_level") }}</option>
+        <option value="0">{{ locale_slot(t("items.any_drop_level"), "items-filters.items.any_drop_level") }}</option>
         {% for level in drop_level_breakpoints %}
         <option value="{{ level }}">{{ level }}+</option>
         {% endfor %}
@@ -62,10 +62,10 @@
   <!-- results -->
   <main>
     <div class="toolbar" data-item-index-url="{{ site_root }}data/items-index.json" style="margin-bottom:16px">
-      <input id="page-search" class="search-input" type="search" placeholder="{{ t('items.search_placeholder') }}" />
+      <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" />
     </div>
     <div class="results-bar">
-      <span class="count"><b>{{ family_counts.unique + family_counts.set + family_counts.runeword }}</b> {{ t("items.results_count") }}</span>
+      <span class="count"><b>{{ family_counts.unique + family_counts.set + family_counts.runeword }}</b> {{ locale_slot(t("items.results_count"), "items-filters.items.results_count") }}</span>
     </div>
     <div id="item-index-root" style="display:grid;gap:32px">
       {% include "item_index_cards.html" %}

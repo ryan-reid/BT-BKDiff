@@ -1,57 +1,59 @@
 {% from "history.html" import item_history with context %}
-{% macro comparison_cell(label, value, other, note, other_note, status, side) %}
-<span class="sp-cell is-{{ status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ value|comparison_highlight(other, side) }}{% if note %}<small class="comparison-note">{{ note|comparison_highlight(other_note, side) }}</small>{% endif %}</span>
+{% macro comparison_cell(label, value, other, note, other_note, status, side, scope, row_id) %}
+<span class="sp-cell is-{{ status }}">{{ locale_slot(comparison_cell_content(label, value, other, side, note, other_note), "item.cell", scope, row_id, side, kind="html") }}</span>
 {% endmacro %}
 
-{% macro comparison_rows(rows, show_labels=true) %}
+{% macro comparison_rows(rows, scope, show_labels=true) %}
   {% for row in rows %}
   {% set label = t_stat(row) if show_labels else "" %}
-  <div class="sp-row">{{ comparison_cell(label, row.old, row.new, row.old_note, row.new_note, row.status, "old") }}{{ comparison_cell(label, row.new, row.old, row.new_note, row.old_note, row.status, "new") }}</div>
+  <div class="sp-row">{{ comparison_cell(label, row.old, row.new, row.old_note, row.new_note, row.status, "old", scope, (row.key|default(""), loop.index0)) }}{{ comparison_cell(label, row.new, row.old, row.new_note, row.old_note, row.status, "new", scope, (row.key|default(""), loop.index0)) }}</div>
   {% endfor %}
 {% endmacro %}
 
-{% macro properties(rows) %}
+{% macro properties(rows, scope) %}
   {% if rows %}
-  <div class="sp-sep">{{ t("common.properties") }}</div>
-  {{ comparison_rows(rows, false) }}
+  <div class="sp-sep">{{ locale_slot(t("common.properties"), "item.properties-heading", scope) }}</div>
+  {{ comparison_rows(rows, scope, false) }}
   {% endif %}
 {% endmacro %}
 
 {% for family, entries in item_entries.items() %}
 <section class="item-family-section" data-section-family="{{ family }}" style="display:grid;gap:12px">
-  <div class="section-head"><h2>{{ item_section_titles[family] if item_section_titles is defined and family in item_section_titles else t("items.family_heading." ~ family) }}</h2></div>
+  <div class="section-head"><h2>{{ locale_slot(item_section_titles[family] if item_section_titles is defined and family in item_section_titles else t("items.family_heading." ~ family), "item.family", family) }}</h2></div>
   <div class="family-items-grid">
     {% for item in entries %}
+    {% set item_id = (family, item.identity|default(item.anchor), loop.index0) %}
     <div class="base-item-card item-index-card" style="padding:0;overflow:hidden" data-family="{{ family }}" data-status="{{ item.status }}" data-item-group="{{ item.item_group }}" data-item-type="{{ item.item_type }}" data-drop-level="{{ item.drop_level }}" data-search="{{ item.search_text }}"{% if item.affix_spawnable is defined %} data-affix-spawnable="{{ '1' if item.affix_spawnable else '0' }}"{% endif %}{% if item.rare_item_types is defined and item.rare_item_types is not none %} data-affix-rare-types="{{ item.rare_item_types }}"{% endif %}{% if item.anchor %} id="{{ item.anchor }}"{% endif %}{% if family == "skill" %} data-skill-card{% endif %}>
       <div class="sp-head">
-        {% if item.icon_src %}<img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.title }}">{% endif %}
+        {% if item.icon_src %}<img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.title, "item.alt", item_id) }}">{% endif %}
         <div style="min-width:0;flex:1">
           {% if item.anchor %}
-          <a class="set-th-name" style="color:var(--q-{{ item.card_quality|default(family) }})" href="#{{ item.anchor }}">{{ item.title }}</a>
+          <a class="set-th-name" style="color:var(--q-{{ item.card_quality|default(family) }})" href="#{{ item.anchor }}">{{ locale_slot(item.title, "item.title", item_id) }}</a>
           {% else %}
-          <span class="set-th-name" style="color:var(--q-{{ item.card_quality|default(family) }})">{{ item.title }}</span>
+          <span class="set-th-name" style="color:var(--q-{{ item.card_quality|default(family) }})">{{ locale_slot(item.title, "item.title", item_id) }}</span>
           {% endif %}
-          <span class="set-th-meta">{{ item.summary }}</span>
+          <span class="set-th-meta">{{ locale_slot(item.summary, "item.summary", item_id) }}</span>
           {% if item.runes %}
           <div class="rune-sequence" style="margin-top:6px;justify-content:flex-start;flex-wrap:wrap;gap:4px">
-            {% for rune in item.runes %}<span class="rune-chip" style="min-width:44px" title="{{ rune.name }}">{% if rune.icon_src %}<img class="wiki-item-icon rune-chip-icon" src="{{ asset_root|default(site_root) }}{{ rune.icon_src }}" alt="{{ rune.name }}">{% endif %}<span>{{ rune.name or rune.code }}</span></span>{% endfor %}
+            {% for rune in item.runes %}<span class="rune-chip" style="min-width:44px" title="{{ locale_slot(rune.name, "item.rune-title", item_id, rune.code, loop.index0) }}">{% if rune.icon_src %}<img class="wiki-item-icon rune-chip-icon" src="{{ asset_root|default(site_root) }}{{ rune.icon_src }}" alt="{{ locale_slot(rune.name, "item.rune-alt", item_id, rune.code, loop.index0) }}">{% endif %}<span>{{ locale_slot(rune.name or rune.code, "item.rune", item_id, rune.code, loop.index0) }}</span></span>{% endfor %}
           </div>
           {% endif %}
-          {% if item.drop_level_label %}<span class="item-drop-level">{{ t("items.drop_label", label=item.drop_level_label) }}</span>{% endif %}
+          {% if item.drop_level_label %}<span class="item-drop-level">{{ locale_slot(t("items.drop_label", label=item.drop_level_label), "item.drop-label", item_id) }}</span>{% endif %}
         </div>
       </div>
-      {% if item.history is defined %}{{ item_history(item.history) }}{% endif %}
+      {% if item.history is defined %}{{ item_history(item.history, item_id) }}{% endif %}
       <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
-      {{ comparison_rows(item.stat_rows) }}
+      {{ comparison_rows(item.stat_rows, (item_id, "stats")) }}
       {% if item.base_stats %}
-      <div class="sp-sep">{{ t("common.base_stats") }}</div>
-      {{ comparison_rows(item.base_stats) }}
+      <div class="sp-sep">{{ locale_slot(t("common.base_stats"), "item.base-heading", item_id) }}</div>
+      {{ comparison_rows(item.base_stats, (item_id, "base")) }}
       {% endif %}
-      {{ properties(item.property_rows) }}
+      {{ properties(item.property_rows, (item_id, "properties")) }}
       {% for section in item.comparison_sections %}
-      <div class="sp-sep">{{ t("skills.section." ~ section.key) if section.key is defined else section.title }}</div>
-      {{ comparison_rows(section.stat_rows) }}
-      {{ properties(section.property_rows) }}
+      {% set section_id = (item_id, section.key|default(loop.index0)) %}
+      <div class="sp-sep">{{ locale_slot(t("skills.section." ~ section.key) if section.key is defined else section.title, "item.section", section_id) }}</div>
+      {{ comparison_rows(section.stat_rows, (section_id, "stats")) }}
+      {{ properties(section.property_rows, (section_id, "properties")) }}
       {% endfor %}
     </div>
     {% endfor %}
