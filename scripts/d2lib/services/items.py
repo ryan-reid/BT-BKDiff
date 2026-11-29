@@ -196,9 +196,12 @@ class ItemAnalyzerService:
                     entry: Dict[str, Any] = {
                         "rune": self.repo.get_string(f"{rune_code}L") or self.get_item_name(rune_code),
                         "properties": properties,
+                        # Always carry the socket group so comparison keys are stable
+                        # across single-slot and multi-slot runewords; only the display
+                        # label is gated on multi_slot.
+                        "socket_group": socket_group,
                     }
                     if multi_slot:
-                        entry["socket_group"] = socket_group
                         entry["slot_label"] = slot_labels[socket_group]
                     results.append(entry)
         return results

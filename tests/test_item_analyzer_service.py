@@ -91,6 +91,7 @@ class TestItemAnalyzerService(unittest.TestCase):
             [
                 {
                     "rune": "Ber",
+                    "socket_group": "weapon",
                     "properties": [
                         {
                             "code": "crush",
@@ -110,6 +111,7 @@ class TestItemAnalyzerService(unittest.TestCase):
                 },
                 {
                     "rune": "Tir",
+                    "socket_group": "weapon",
                     "properties": [
                         {
                             "code": "mana-kill",
@@ -827,6 +829,9 @@ class TestTaxonomyAndMiscLocalization(unittest.TestCase):
         spirit = svc.analyze_runeword({"Name": "Runeword130", "*Rune Name": "Spirit", "Rune1": "r07", "itype1": "shld", "itype2": "swor"})
         self.assertEqual(["shield", "weapon"], [rp["socket_group"] for rp in spirit["rune_properties"]])
         exile = svc.analyze_runeword({"Name": "Runeword37", "*Rune Name": "Exile", "Rune1": "r26", "itype1": "pala"})
+        # Single-slot runewords must still carry socket_group so comparison keys
+        # stay stable against multi-slot runewords (no false removed+added).
+        self.assertEqual("shield", exile["rune_properties"][0]["socket_group"])
         self.assertEqual("+5% to Maximum Fire Resist", exile["rune_properties"][0]["properties"][0]["resolved_text"])
 
         cudgel = svc.analyze_set_item(tables["setitems"][2])
