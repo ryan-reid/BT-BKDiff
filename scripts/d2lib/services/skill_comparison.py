@@ -5,8 +5,11 @@ description, state, or summon rather than editing the original record.
 """
 from __future__ import annotations
 
+import ast
+import operator
 import re
 from collections import deque
+from typing import Dict, List, Optional
 
 from d2lib.repository import (
     get_class_name_maps,
@@ -14,6 +17,7 @@ from d2lib.repository import (
     resolve_element_name,
     resolve_localized_string,
 )
+from d2lib.services.skills import parse_param_pair
 from d2lib.utils import slugify
 
 
@@ -25,7 +29,12 @@ SKILL_REF = re.compile(r"\b(?:skill|sklvl)\('([^']+)'\.", re.I)
 STAT_REF = re.compile(r"\bstat\('([^']+)'\.", re.I)
 MISSILE_REF = re.compile(r"\bmiss\('([^']+)'\.", re.I)
 PARAM_REF = re.compile(r"\bpar(\d+)\b", re.I)
+PA_PARAM_REF = re.compile(r"\bpa(\d+)\b", re.I)
+PAIR_PARAM_REF = re.compile(r"\b(?:ln|dm)(\d+)\b", re.I)
+SKILL_CALL_TOKEN_RE = re.compile(r"\bskill\('([^']+)'\.([a-z0-9]+)\)", re.I)
+SKILL_OR_SKLVL_CALL_RE = re.compile(r"\b(?:skill|sklvl)\('[^']+'\.[^)]*\)|\b(?:skill|sklvl)\('[^']+'\.\w+", re.I)
 TOOLTIP_NUMBER = re.compile(r"%\+?d")
+POSITIONAL_NUMBER = re.compile(r"%(\+?)([1-9])")
 BASE_FIELDS = (
     ("reqlevel", "Required character level"),
     ("maxlvl", "Maximum hard points"),
@@ -33,16 +42,187 @@ BASE_FIELDS = (
     ("reqskill2", "Prerequisite 2"),
     ("reqskill3", "Prerequisite 3"),
     ("mana", "Base mana (source value)"),
+    ("lvlmana", "Mana per level (source value)"),
     ("minmana", "Minimum mana"),
     ("manashift", "Mana shift"),
+    ("ToHit", "Base attack rating (source value)"),
+    ("LevToHit", "Attack rating per level (source value)"),
     ("EType", "Skill damage element"),
     ("MinDam", "Base physical damage minimum (source value)"),
     ("MaxDam", "Base physical damage maximum (source value)"),
+    ("MinLevDam1", "Physical min damage/lvl (tier 1)"),
+    ("MinLevDam2", "Physical min damage/lvl (tier 2)"),
+    ("MinLevDam3", "Physical min damage/lvl (tier 3)"),
+    ("MinLevDam4", "Physical min damage/lvl (tier 4)"),
+    ("MinLevDam5", "Physical min damage/lvl (tier 5)"),
+    ("MaxLevDam1", "Physical max damage/lvl (tier 1)"),
+    ("MaxLevDam2", "Physical max damage/lvl (tier 2)"),
+    ("MaxLevDam3", "Physical max damage/lvl (tier 3)"),
+    ("MaxLevDam4", "Physical max damage/lvl (tier 4)"),
+    ("MaxLevDam5", "Physical max damage/lvl (tier 5)"),
     ("EMin", "Base elemental damage minimum (source value)"),
     ("EMax", "Base elemental damage maximum (source value)"),
+    ("EMinLev1", "Elemental min damage/lvl (tier 1)"),
+    ("EMinLev2", "Elemental min damage/lvl (tier 2)"),
+    ("EMinLev3", "Elemental min damage/lvl (tier 3)"),
+    ("EMinLev4", "Elemental min damage/lvl (tier 4)"),
+    ("EMinLev5", "Elemental min damage/lvl (tier 5)"),
+    ("EMaxLev1", "Elemental max damage/lvl (tier 1)"),
+    ("EMaxLev2", "Elemental max damage/lvl (tier 2)"),
+    ("EMaxLev3", "Elemental max damage/lvl (tier 3)"),
+    ("EMaxLev4", "Elemental max damage/lvl (tier 4)"),
+    ("EMaxLev5", "Elemental max damage/lvl (tier 5)"),
+    ("ELen", "Elemental duration in frames (source value)"),
+    ("ELevLen1", "Elemental duration/lvl in frames (tier 1)"),
+    ("ELevLen2", "Elemental duration/lvl in frames (tier 2)"),
+    ("ELevLen3", "Elemental duration/lvl in frames (tier 3)"),
     ("HitShift", "Damage shift"),
     ("summon", "Summoned creature"),
 )
+
+_SAFE_BINOPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+_SAFE_UNARYOPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def _extract_param_numbers(expr: str) -> List[str]:
+    cleaned = SKILL_OR_SKLVL_CALL_RE.sub(" ", str(expr or ""))
+    nums: List[str] = []
+
+    def add(num_str: str) -> None:
+        if num_str and num_str not in nums:
+            nums.append(num_str)
+
+    for match in re.finditer(r"\bpar(\d+)\b|\bpa(\d+)\b|\b(?:ln|dm)(\d+)\b|\b(macr|madm|math|accr)\b", cleaned, re.I):
+        if match.group(1):
+            add(match.group(1))
+        elif match.group(2):
+            add(match.group(2))
+        elif match.group(3):
+            p1, p2 = parse_param_pair(match.group(3))
+            if p1 > 0:
+                add(str(p1))
+            if p2 > 0:
+                add(str(p2))
+        elif match.group(4):
+            tok = match.group(4).lower()
+            pair_map = {"macr": ("1", "2"), "madm": ("3", "4"), "math": ("5", "6"), "accr": ("1", "2")}
+            for idx in pair_map[tok]:
+                add(idx)
+    return nums
+
+
+def _safe_eval_arith(expr: str) -> Optional[float]:
+    try:
+        node = ast.parse(expr.strip(), mode="eval")
+    except (SyntaxError, RecursionError):
+        return None
+
+    def _eval(n: ast.AST) -> float:
+        if isinstance(n, ast.Expression):
+            return _eval(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return float(n.value)
+        if isinstance(n, ast.BinOp) and type(n.op) in _SAFE_BINOPS:
+            left = _eval(n.left)
+            right = _eval(n.right)
+            if isinstance(n.op, ast.Div) and abs(right) < 1e-12:
+                raise ZeroDivisionError
+            return float(_SAFE_BINOPS[type(n.op)](left, right))
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _SAFE_UNARYOPS:
+            return float(_SAFE_UNARYOPS[type(n.op)](_eval(n.operand)))
+        raise ValueError("Unsupported AST node")
+
+    try:
+        return _eval(node)
+    except (ValueError, ZeroDivisionError, RecursionError):
+        return None
+
+
+def _eval_synergy_calc(raw: str, skill: Dict[str, str], source: Optional["SkillSource"]) -> Optional[float]:
+    expr = str(raw or "").strip()
+    if not expr:
+        return None
+
+    missing_token = False
+
+    def _sub_skill_call(match: re.Match) -> str:
+        nonlocal missing_token
+        target_name = match.group(1)
+        token = match.group(2).lower()
+        target_row = None
+        if source is not None:
+            _, target_row = source.lookup("skills", target_name)
+        if target_row is None and target_name.lower() == value(skill, "skill").lower():
+            target_row = skill
+        if target_row is None:
+            missing_token = True
+            return match.group(0)
+        p_m = re.fullmatch(r"par(\d+)|pa(\d+)", token)
+        if p_m:
+            idx = p_m.group(1) or p_m.group(2)
+            val = value(target_row, f"Param{idx}")
+            if not val:
+                missing_token = True
+                return match.group(0)
+            return val
+        if token == "edmn":
+            val = value(target_row, "EMin")
+            if not val:
+                missing_token = True
+                return match.group(0)
+            return val
+        if token == "edmx":
+            val = value(target_row, "EMax")
+            if not val:
+                missing_token = True
+                return match.group(0)
+            return val
+        ln_m = re.fullmatch(r"ln(\d+)", token)
+        if ln_m:
+            p1, _p2 = parse_param_pair(ln_m.group(1))
+            val = value(target_row, f"Param{p1}")
+            if not val:
+                missing_token = True
+                return match.group(0)
+            return val
+        missing_token = True
+        return match.group(0)
+
+    expr = SKILL_CALL_TOKEN_RE.sub(_sub_skill_call, expr)
+    if missing_token:
+        return None
+
+    def _sub_local_param(match: re.Match) -> str:
+        nonlocal missing_token
+        idx = match.group(1) or match.group(2)
+        val = value(skill, f"Param{idx}")
+        if not val:
+            missing_token = True
+            return match.group(0)
+        return val
+
+    expr = re.sub(r"\bpar(\d+)\b|\bpa(\d+)\b", _sub_local_param, expr, flags=re.I)
+    if missing_token:
+        return None
+    return _safe_eval_arith(expr)
+
+
+def _format_synergy_number(num: float, include_plus: bool) -> str:
+    if abs(num - round(num)) < 1e-6:
+        txt = str(int(round(num)))
+    else:
+        txt = f"{num:.2f}".rstrip("0").rstrip(".")
+    if include_plus and not txt.startswith(("+", "-")):
+        txt = "+" + txt
+    return txt
 
 
 def comparison_row(label, before, after):
@@ -56,7 +236,7 @@ def skill_description(snapshot, root):
     return skill, desc
 
 
-def synergy_entries(snapshot, root, repo):
+def synergy_entries(snapshot, root, repo, source=None):
     skill, desc = skill_description(snapshot, root)
     entries = {}
     for block in ("dsc2", "dsc3"):
@@ -67,25 +247,54 @@ def synergy_entries(snapshot, root, repo):
                 in_synergies = True
                 continue
             kind = value(desc, f"{block}line{index}")
-            if not in_synergies or kind not in {"18", "76", "77", "79"}:
+            if kind == "18":
+                if not in_synergies:
+                    continue
+            elif kind not in {"76", "77", "79"}:
                 continue
             skill_key = effect_key if kind == "18" else value(desc, f"{block}textb{index}")
             if not skill_key:
                 continue
             inputs = [value(desc, f"{block}calc{part}{index}") for part in ("a", "b")]
-            resolved = []
-            for raw in filter(None, inputs):
-                parameter = PARAM_REF.fullmatch(raw)
-                resolved.append((value(skill, "Param" + parameter[1]) or raw) if parameter else raw)
-            effect = re.sub(r"^%s\s*:?\s*", "", repo.get_string(effect_key))
+            non_empty_inputs = [raw for raw in inputs if raw]
+            eval_nums: List[float] = []
+            resolved_strs: List[str] = []
+            all_numeric = True
+            for raw in non_empty_inputs:
+                num = _eval_synergy_calc(raw, skill, source)
+                if num is not None:
+                    eval_nums.append(num)
+                    resolved_strs.append(_format_synergy_number(num, False))
+                else:
+                    all_numeric = False
+                    resolved_strs.append(raw)
+
+            effect = re.sub(r"^(?:%s|%0)\s*[:：]?\s*", "", repo.get_string(effect_key))
+            if kind == "79" and all_numeric and len(eval_nums) == 2 and abs(eval_nums[1]) > 1e-12:
+                eval_nums = [eval_nums[0] / eval_nums[1]]
+                resolved_strs = [_format_synergy_number(eval_nums[0], False)]
+
+            pos_slots = POSITIONAL_NUMBER.findall(effect)
             slots = TOOLTIP_NUMBER.findall(effect)
             if kind == "18":
                 effect = "Listed in tooltip"
-            elif kind in {"76", "77"} and len(slots) == len(resolved) and all(re.fullmatch(r"[+-]?\d+", n) for n in resolved):
-                numbers = iter(resolved)
-                effect = TOOLTIP_NUMBER.sub(lambda match: match[0] % int(next(numbers)), effect).replace("%%", "%")
-            elif resolved:
-                effect = f"{effect.replace('%%', '%')} · Source inputs: {', '.join(resolved)}"
+            elif all_numeric and eval_nums:
+                max_pos = max((int(idx) for _plus, idx in pos_slots), default=0)
+                if pos_slots and max_pos <= len(eval_nums):
+                    effect = POSITIONAL_NUMBER.sub(
+                        lambda m: _format_synergy_number(eval_nums[int(m.group(2)) - 1], bool(m.group(1))),
+                        effect,
+                    ).replace("%%", "%")
+                elif slots and len(slots) == len(eval_nums):
+                    numbers = iter(eval_nums)
+                    effect = TOOLTIP_NUMBER.sub(
+                        lambda m: _format_synergy_number(next(numbers), "+" in m.group(0)),
+                        effect,
+                    ).replace("%%", "%")
+                else:
+                    effect = f"{effect.replace('%%', '%')} · Source inputs: {', '.join(resolved_strs)}"
+            elif resolved_strs:
+                effect = f"{effect.replace('%%', '%')} · Source inputs: {', '.join(resolved_strs)}"
             key = (skill_key.lower(), effect_key.lower() if kind != "18" else "")
             entries[key] = (repo.get_string(skill_key), effect)
     return entries
@@ -122,8 +331,10 @@ def row_diff(old, new):
         before, after = value(old, field), value(new, field)
         if not before and not after:
             continue
-        result.append({"label": field, "old": before, "new": after,
-                       "status": "unchanged" if before == after else "changed"})
+        # D2 reads an empty numeric cell as 0, so a "0"↔"" diff is a no-op and
+        # must not mark a skill modified (raw display values are preserved).
+        status = "unchanged" if before == after or {before, after} <= {"", "0"} else "changed"
+        result.append({"label": field, "old": before, "new": after, "status": status})
     return result
 
 
@@ -313,6 +524,15 @@ class SkillComparisonService:
                 if field == "EType":
                     fact["code"] = raw
                 facts[("skill", field)] = fact
+        desc_key = value(root_row, "skilldesc").lower()
+        desc_row = snapshot["records"].get("skilldesc:" + desc_key, {}).get("row", {}) if desc_key else {}
+        skill_page = value(desc_row, "SkillPage")
+        if skill_page:
+            facts[("skilldesc", "SkillPage")] = {
+                "label": "Skill tree page",
+                "value": skill_page,
+                "evidence": f"skilldesc:{desc_key} · SkillPage",
+            }
         # These parameter meanings belong to this specific function pair.
         # Never apply them to arbitrary missile hit functions.
         for rid, record in snapshot["records"].items():
@@ -403,6 +623,7 @@ class SkillComparisonService:
                           "ToHitCalc": "Attack rating formula", "localdelay": "Local casting delay",
                           "globaldelay": "Global casting delay"}
         formula_rows = []
+        seen_params = set()
         root_record = next((r for r in records if r["id"] == "skills:" + key), None)
         if root_record:
             for row in root_record["rows"]:
@@ -414,26 +635,87 @@ class SkillComparisonService:
                     parameters = {}
                     for side, root, notes in (("old", root_old, root_notes[0]), ("new", root_new, root_notes[1])):
                         source = root["row"] if root else {}
-                        for number in dict.fromkeys(PARAM_REF.findall(row[side])):
+                        for number in _extract_param_numbers(row[side]):
                             field = "Param" + number
                             raw = value(source, field)
                             if raw:
                                 parameters.setdefault("par" + number, {})[side] = (raw, notes.get("param" + number, ""))
                     for parameter_name, sides in parameters.items():
+                        seen_params.add(parameter_name)
                         old_value, old_note = sides.get("old", ("", ""))
                         new_value, new_note = sides.get("new", ("", ""))
                         parameter = comparison_row(parameter_name, old_value, new_value)
                         formula_rows.append(dict(parameter, old_note=old_note, new_note=new_note))
+            for row in root_record["rows"]:
+                pm = re.fullmatch(r"Param(\d+)", row["label"])
+                if not pm or row["status"] != "changed":
+                    continue
+                parameter_name = "par" + pm.group(1)
+                if parameter_name in seen_params:
+                    continue
+                seen_params.add(parameter_name)
+                field = _FIELD_PUNCTUATION.sub("", row["label"].lower())
+                parameter = comparison_row(parameter_name, row["old"], row["new"])
+                formula_rows.append(dict(
+                    parameter,
+                    old_note=root_notes[0].get(field, ""),
+                    new_note=root_notes[1].get(field, ""),
+                ))
         old_text, new_text = self._tooltip_text(old, key), self._tooltip_text(new, key)
         tooltip_row = comparison_row("In-game description", old_text, new_text)
-        before = synergy_entries(old, key, self.baseline.repo)
-        after = synergy_entries(new, key, self.current.repo)
+        before = synergy_entries(old, key, self.baseline.repo, source=self.baseline)
+        after = synergy_entries(new, key, self.current.repo, source=self.current)
         synergy_rows = [
             comparison_row((after.get(identity) or before[identity])[0],
                            before.get(identity, ("", ""))[1], after.get(identity, ("", ""))[1])
             for identity in dict.fromkeys([*after, *before])
         ]
-        visible_rows = [tooltip_row, *facts, *formula_rows, *synergy_rows]
+
+        linked_rows = []
+        covered_root_fields = {f for f, _ in BASE_FIELDS} | set(formula_labels)
+        if root_record:
+            for row in root_record["rows"]:
+                if row["status"] != "changed":
+                    continue
+                fld = row["label"]
+                if (
+                    fld in covered_root_fields
+                    or re.fullmatch(r"(?:(?:prg|passive|aurastat)?calc\d+|sumsk\d+calc)|Param\d+", fld)
+                ):
+                    continue
+                linked_rows.append(comparison_row(f"{root_record['id']} · {fld}", row["old"], row["new"]))
+
+        for rec in records:
+            if rec is root_record or rec["status"] == "unchanged" or rec["table"] == "strings":
+                continue
+            if rec["status"] in {"added", "removed"}:
+                linked_rows.append(
+                    comparison_row(
+                        rec["id"],
+                        "" if rec["status"] == "added" else "Present",
+                        "Present" if rec["status"] == "added" else "",
+                    )
+                )
+                continue
+            old_rec_row = (old["records"].get(rec["id"]) or {}).get("row", {})
+            new_rec_row = (new["records"].get(rec["id"]) or {}).get("row", {})
+            has_healing_missile = (
+                rec["table"] == "missiles"
+                and (
+                    (value(old_rec_row, "pSrvHitFunc") == "7" and value(old_rec_row, "pSrvDmgFunc") == "15")
+                    or (value(new_rec_row, "pSrvHitFunc") == "7" and value(new_rec_row, "pSrvDmgFunc") == "15")
+                )
+            )
+            for row in rec["rows"]:
+                if row["status"] != "changed":
+                    continue
+                if rec["table"] == "skilldesc" and row["label"] == "SkillPage":
+                    continue
+                if has_healing_missile and row["label"] in {"sHitPar1", "sHitPar2"}:
+                    continue
+                linked_rows.append(comparison_row(f"{rec['id']} · {row['label']}", row["old"], row["new"]))
+
+        visible_rows = [tooltip_row, *facts, *formula_rows, *synergy_rows, *linked_rows]
         display_status = status if status in {"added", "removed"} else (
             "modified" if any(row["status"] == "changed" for row in visible_rows) else "unchanged"
         )
@@ -443,7 +725,7 @@ class SkillComparisonService:
         text = " ".join([*search_terms, *(f"{r['label']} {r['old']} {r['new']}" for r in visible_rows)])
         return {"id": skill_id, "name": name, "slug": slugify(skill_id or name), "status": status, "facts": facts,
                 "display_status": display_status, "formula_rows": formula_rows, "tooltip": tooltip_row,
-                "synergy_rows": synergy_rows,
+                "synergy_rows": synergy_rows, "linked_rows": linked_rows,
                 "records": records, "references": refs, "warnings": warnings,
                 "old_edges": old["edges"], "new_edges": new["edges"],
                 "old_missing": old["missing"], "new_missing": new["missing"],

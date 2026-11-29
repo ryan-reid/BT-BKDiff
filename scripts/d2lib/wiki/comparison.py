@@ -28,6 +28,7 @@ def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
                 ("base_info", "Base skill information", base_rows),
                 ("formulas", "Formulas", skill["formula_rows"]),
                 ("synergies", "Synergies", skill["synergy_rows"]),
+                ("linked_changes", "Linked record changes", skill.get("linked_rows", [])),
             )
             if rows
         ],
@@ -117,7 +118,13 @@ def affix_card_contexts(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
                 and (not old_roll or (old_sigs is not None and len(old_sigs) == len(old_values)))
                 and (not new_roll or (new_sigs is not None and len(new_sigs) == len(new_values)))
             ):
-                return _align_rows(old_values, new_values, old_sigs or [], new_sigs or [], lambda sig: sig)
+                return _align_rows(
+                    old_values,
+                    new_values,
+                    old_sigs or [],
+                    new_sigs or [],
+                    lambda sig: sig[0] if sig else "",
+                )
         elif field == "properties":
             old_raw_sigs = old_roll.get("property_signatures")
             new_raw_sigs = new_roll.get("property_signatures")
@@ -163,7 +170,7 @@ def affix_card_contexts(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
             ]),
             "card_quality": "magic",
             "item_type": item_type_codes(rolls),
-            "affix_spawnable": new_roll.get("spawnable", False),
+            "affix_spawnable": bool(new_roll.get("spawnable") or old_roll.get("spawnable")),
             "rare_item_types": item_type_codes([new_roll]) if new_roll.get("can_roll_on_rares") else None,
             "stat_rows": comparison_rows(old_roll, new_roll, "settings"),
             "property_rows": comparison_rows(old_roll, new_roll, "properties"),

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
-from d2lib.services.skill_comparison import SkillComparisonService
+from d2lib.services.skill_comparison import SkillComparisonService, row_diff
 from d2lib.wiki.comparison import skill_card_context
 from d2lib.wiki.renderers import WikiRenderer, comparison_cell_content
 from d2lib.wiki.generator import WikiContentBuilder
@@ -182,6 +182,11 @@ class TestSkillComparison(unittest.TestCase):
         row = next(r for r in skill_rec["rows"] if r["label"] == "skilldesc")
         self.assertEqual("Skill description note", row["old_note"])
 
+    def test_row_diff_treats_zero_and_empty_as_equal(self):
+        rows = row_diff({"Param5": "0"}, {"Param5": ""})
+        self.assertEqual([{"label": "Param5", "old": "0", "new": "", "status": "unchanged"}], rows)
+        self.assertEqual([], row_diff({"Param5": ""}, {"Param5": ""}))
+
     def test_numeric_links_use_ids_and_legacy_markdown_is_not_read(self):
         self.tables["skills"][0]["srvmissile"] = "55"
         repo = Repository(self.tables, self.strings)
@@ -344,6 +349,105 @@ class TestSkillComparison(unittest.TestCase):
             ctx = skill_card_context(card)
             base_labels = {row["label"] for sec in ctx["comparison_sections"] for row in sec["stat_rows"]}
             self.assertNotIn("Tooltip note", base_labels, locale)
+
+    def test_ln_params_linked_changes_cross_skill_warlock_zhtw_and_prayer_synergies(self):
+        old_tables = {
+            "charstats": [{"class": "Paladin"}, {"class": "Necromancer"}, {"class": "Warlock"}, {"class": "Sorceress"}, {"class": "Amazon"}, {"class": "Barbarian"}],
+            "skills": [
+                # Whirlwind: calc1=ln12, Param1/2 change
+                {"skill": "Whirlwind", "charclass": "bar", "skilldesc": "whirlwind", "calc1": "ln12", "Param1": "30", "Param2": "5"},
+                # Sacrifice: unreferenced Param1/2 change even with calc1=ln12
+                {"skill": "Sacrifice", "charclass": "pal", "skilldesc": "sacrifice", "calc1": "ln12", "Param1": "180", "Param2": "15", "Param3": "10", "Param4": "2"},
+                # Shiver Armor: ELen/ELevLen/arithmetic synergy (par7+12)/25
+                {"skill": "Shiver Armor", "charclass": "sor", "skilldesc": "shiver armor", "Param3": "3600", "Param7": "13", "ELen": "100", "ELevLen1": "25"},
+                # Venom: ELen change + linked missile
+                {"skill": "Venom", "charclass": "pal", "skilldesc": "venom", "ELen": "10", "srvmissile": "venomspray"},
+                # BloodGolem + IronGolem cross-skill synergy
+                {"skill": "BloodGolem", "charclass": "nec", "skilldesc": "bloodgolem"},
+                {"skill": "IronGolem", "charclass": "nec", "skilldesc": "irongolem", "Param8": "35"},
+                # Cleansing + Prayer pre-Sksyn kind=76 synergy, plus Guided Arrow pre-Sksyn kind=18 non-synergy
+                {"skill": "Cleansing", "charclass": "pal", "skilldesc": "cleansing"},
+                {"skill": "Prayer", "charclass": "pal", "skilldesc": "prayer", "EMin": "2"},
+                {"skill": "Guided Arrow", "charclass": "ama", "skilldesc": "guided arrow"},
+                # Warlock kind=79 + dm91/ln21 params + zhTW positional %0..%2
+                {"skill": "Bind Demon", "charclass": "war", "skilldesc": "bind demon", "calc1": "dm91+ln21", "Param8": "100", "Param9": "10", "Param10": "40", "Param11": "20", "Param12": "5"},
+                # Removed mastery via skilldesc SkillPage
+                {"skill": "Axe Mastery", "charclass": "bar", "skilldesc": "axe mastery"},
+            ],
+            "skilldesc": [
+                {"skilldesc": "whirlwind", "str name": "ww_name", "SkillPage": "1"},
+                {"skilldesc": "sacrifice", "str name": "sac_name", "SkillPage": "1"},
+                {"skilldesc": "shiver armor", "str name": "shiv_name", "dsc3texta1": "Sksyn", "dsc3line2": "76", "dsc3texta2": "Secplev2", "dsc3textb2": "fw_name", "dsc3calca2": "(par7 + 12)/25"},
+                {"skilldesc": "venom", "str name": "ven_name"},
+                {"skilldesc": "bloodgolem", "str name": "bg_name", "dsc3texta1": "Sksyn", "dsc3line2": "76", "dsc3texta2": "Defplev", "dsc3textb2": "ig_name", "dsc3calca2": "skill('IronGolem'.par8)"},
+                {"skilldesc": "irongolem", "str name": "ig_name"},
+                {"skilldesc": "cleansing", "str name": "clean_name", "dsc2line1": "76", "dsc2texta1": "Healplev2", "dsc2textb1": "pray_name", "dsc2calca1": "skill('Prayer'.edmn)"},
+                {"skilldesc": "prayer", "str name": "pray_name"},
+                {"skilldesc": "guided arrow", "str name": "ga_name", "dsc2line1": "18", "dsc2texta1": "StrSkillAlwaysHits"},
+                {"skilldesc": "bind demon", "str name": "bd_name", "dsc3texta1": "Sksyn", "dsc3line2": "79", "dsc3texta2": "SynChanceToBindPerLevel", "dsc3textb2": "dm_name", "dsc3calca2": "par8", "dsc3calcb2": "100", "dsc3line3": "77", "dsc3texta3": "Boltplev3", "dsc3textb3": "fw_name", "dsc3calca3": "1", "dsc3calcb3": "par9"},
+                {"skilldesc": "axe mastery", "str name": "axe_name", "SkillPage": "2"},
+            ],
+            "missiles": [
+                {"Missile": "venomspray", "Range": "20"},
+            ],
+        }
+        new_tables = copy.deepcopy(old_tables)
+        new_tables["skills"][0].update(Param1="50", Param2="17")  # Whirlwind
+        new_tables["skills"][1].update(Param1="600", Param2="20")  # Sacrifice
+        new_tables["skills"][2].update(ELen="150", Param7="38")    # Shiver Armor -> (38+12)/25=2
+        new_tables["skills"][3]["ELen"] = "25"                     # Venom ELen
+        new_tables["missiles"][0]["Range"] = "40"                  # Venom missile
+        new_tables["skills"][5]["Param8"] = "350"                  # IronGolem buffed par8
+        new_tables["skilldesc"][10]["SkillPage"] = ""              # Axe Mastery removed from page
+
+        strings = {
+            "ww_name": "Whirlwind", "sac_name": "Sacrifice", "shiv_name": "Shiver Armor",
+            "ven_name": "Venom", "bg_name": "Blood Golem", "ig_name": "Iron Golem",
+            "clean_name": "Cleansing", "pray_name": "Prayer", "ga_name": "Guided Arrow",
+            "bd_name": "Bind Demon", "dm_name": "Death Mark", "axe_name": "Axe Mastery",
+            "fw_name": "Fire Wall", "secplev2": "%s: %+d Seconds per Level",
+            "defplev": "%s: %+d Defense per Level", "healplev2": "%s: %+d Life Healed Every 2 Seconds",
+            "synchancetobindperlevel": "%s: +%d%% Chance to Bind Demon per level",
+            "boltplev3": "%0：每 %2 級電能彈數量 %+1",
+            "strskillalwayshits": "Always Hits",
+        }
+        svc = SkillComparisonService(Repository(new_tables, strings), Repository(old_tables, strings))
+
+        ww = svc.compare("whirlwind")
+        self.assertEqual("modified", ww["display_status"])
+        self.assertEqual([("calc1", "unchanged"), ("par1", "changed"), ("par2", "changed")], [(r["label"], r["status"]) for r in ww["formula_rows"]])
+
+        sac = svc.compare("sacrifice")
+        self.assertIn(("par1", "180", "600"), [(r["label"], r["old"], r["new"]) for r in sac["formula_rows"]])
+        self.assertIn(("par2", "15", "20"), [(r["label"], r["old"], r["new"]) for r in sac["formula_rows"]])
+
+        shiv = svc.compare("shiver armor")
+        self.assertEqual("modified", shiv["display_status"])
+        self.assertIn(("+1 Seconds per Level", "+2 Seconds per Level"), [(r["old"], r["new"]) for r in shiv["synergy_rows"]])
+
+        ven = svc.compare("venom")
+        self.assertEqual("modified", ven["display_status"])
+        self.assertIn(("missiles:venomspray · Range", "20", "40", "changed"), [(r["label"], r["old"], r["new"], r["status"]) for r in ven["linked_rows"]])
+        ctx = skill_card_context(ven)
+        self.assertIn("linked_changes", [s["key"] for s in ctx["comparison_sections"]])
+
+        bg = svc.compare("bloodgolem")
+        self.assertEqual("modified", bg["display_status"])
+        self.assertEqual(("+35 Defense per Level", "+350 Defense per Level", "changed"), (bg["synergy_rows"][0]["old"], bg["synergy_rows"][0]["new"], bg["synergy_rows"][0]["status"]))
+
+        cl = svc.compare("cleansing")
+        self.assertEqual([{"label": "Prayer", "old": "+2 Life Healed Every 2 Seconds", "new": "+2 Life Healed Every 2 Seconds", "status": "unchanged"}], cl["synergy_rows"])
+        ga = svc.compare("guided arrow")
+        self.assertEqual([], ga["synergy_rows"])
+
+        bd = svc.compare("bind demon")
+        self.assertEqual("+1% Chance to Bind Demon per level", bd["synergy_rows"][0]["new"])
+        self.assertEqual("每 10 級電能彈數量 +1", bd["synergy_rows"][1]["new"])
+        self.assertTrue({"par9", "par10", "par11", "par12"} <= {r["label"] for r in bd["formula_rows"]})
+
+        axe = svc.compare("axe mastery")
+        self.assertEqual("modified", axe["display_status"])
+        self.assertIn(("Skill tree page", "2", "", "changed"), [(r["label"], r["old"], r["new"], r["status"]) for r in axe["facts"]])
 
 
 if __name__ == "__main__":
