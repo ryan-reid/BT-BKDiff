@@ -12,6 +12,7 @@ from d2lib.repository import (
     D2RepositoryProtocol,
     damage_type_options,
     resolve_act_name,
+    resolve_canonical_string,
     resolve_difficulty_name,
     resolve_localized_string,
 )
@@ -44,6 +45,7 @@ from d2lib.wiki.renderers import HtmlWikiRenderer, WikiPublisher, highlight_comp
 from d2lib.wiki.publication import WikiSiteDTO, WikiSiteRecordingWriter, empty_wiki_site
 from d2lib.wiki.history import HistoryCollector, item_history
 from d2lib.wiki.history_comparison import write_history_comparisons
+from d2lib.wiki.i18n import WikiTranslator
 from pathlib import Path
 from d2lib.wiki.builders import (
     AreaFarmingDataBuilder,
@@ -53,6 +55,7 @@ from d2lib.wiki.builders import (
 )
 from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG, affix_function_groups
 from d2lib.wiki.comparison import (
+    _rune_property_signature_occurrence_map,
     affix_card_contexts,
     skill_card_context,
     item_diff_status,
@@ -144,6 +147,8 @@ class WikiContentBuilder:
             self._retail_repo = self._provided_retail_repo
         else:
             self._retail_repo = D2Repository(self.retail_data_dir, locale=self.locale)
+        self._translator = WikiTranslator(self.locale, repo=self._repo)
+        self.site["ui_strings"] = dict(self._translator.strings)
 
         history_config = json.loads(Path(REPO_ROOT, "data", "item-history.json").read_text(encoding="utf-8"))
         history_collector = HistoryCollector(self.game_data_dir, Path(REPO_ROOT, ".cache", "item-history"), history_config)
@@ -171,7 +176,7 @@ class WikiContentBuilder:
         retail_misc_items = self._load_retail_misc_items()
         write_history_comparisons(history_collector, self._history, self._repo, items, old_item_index,
                                   base_item_families, retail_base_items, gem_rune_groups, retail_misc_items,
-                                  self.writer, self.old_label, self._retail_repo)
+                                  self.writer, self.old_label, self._retail_repo, new_label=self.new_label)
 
         # Single CubeAnalyzerService for both group summary and raw recipes.
         recipe_service = CubeAnalyzerService(self._repo, self._retail_repo)
@@ -449,7 +454,9 @@ class WikiContentBuilder:
         def type_order(item: Tuple[Tuple[int, str, str], List[Dict[str, Any]]]) -> Tuple[int, str, str, str]:
             (act_num, class_key, _), rows = item
             first = rows[0]
-            return (act_num, first["name"].casefold(), first["variant"].casefold(), class_key)
+            canon_name = first.get("canonical_group") or first["name"]
+            canon_var = first.get("variant_key") or first["variant"]
+            return (act_num, canon_name.casefold(), canon_var.casefold(), class_key)
 
         for (act_num, class_key, _), type_rows in sorted(by_type.items(), key=type_order):
             type_rows.sort(
@@ -568,12 +575,13 @@ class WikiContentBuilder:
 
         grouped_map: Dict[Tuple[int, str], List[Dict[str, Any]]] = {}
         for entry in entries:
-            grouped_map.setdefault((entry["act"], entry["name"]), []).append(entry)
+            canon_key = (entry.get("canonical_group") or entry["name"]).casefold()
+            grouped_map.setdefault((entry["act"], canon_key), []).append(entry)
         groups = [
-            {"act": act_num, "name": group_name, "entries": group_entries}
-            for (act_num, group_name), group_entries in sorted(
+            {"act": act_num, "name": group_entries[0]["name"], "entries": group_entries}
+            for (act_num, _canon_key), group_entries in sorted(
                 grouped_map.items(),
-                key=lambda item: (item[0][0], item[0][1].casefold()),
+                key=lambda item: (item[0][0], item[0][1]),
             )
         ]
 
@@ -594,10 +602,14 @@ class WikiContentBuilder:
 
     def _load_drop_weight_groups(self) -> List[Dict[str, Any]]:
         base_names = self._drop_base_name_lookup(self._repo)
+        canon_base_names = self._drop_base_name_lookup(self._repo, canonical=True)
         groups: List[Dict[str, Any]] = []
         groups.extend(self._quality_drop_weight_groups(self._repo.get_excel_table("setitems"), "set", "item", base_names, repo=self._repo))
         groups.extend(self._quality_drop_weight_groups(self._repo.get_excel_table("uniqueitems"), "unique", "code", base_names, repo=self._repo))
-        return sorted(groups, key=lambda row: (row["base_name"].lower(), row["quality"], -row["max_chance"]))
+        return sorted(
+            groups,
+            key=lambda row: (canon_base_names.get(row["base_code"], row["base_name"]).lower(), row["quality"], -row["max_chance"], row["base_code"]),
+        )
 
     def _load_drop_source_data(self) -> Dict[str, Any]:
         return DropSourceAnalyzerService(self._repo).analyze_drop_sources()
@@ -822,6 +834,7 @@ class WikiContentBuilder:
         )
         base_group_labels: Dict[str, str] = {}
         base_class_labels: Dict[str, str] = {}
+        canon_class_labels: Dict[str, str] = {}
         for family in families:
             g_key = str(family.get("group_key") or slugify(family["group"])).strip().lower()
             base_group_labels.setdefault(g_key, str(family["group"]))
@@ -829,12 +842,16 @@ class WikiContentBuilder:
                 if item.get("class_restriction_code"):
                     code = str(item["class_restriction_code"]).strip().lower()
                     base_class_labels.setdefault(code, str(item.get("class_restriction") or code))
+                    canon_class_labels.setdefault(code, resolve_canonical_string(self._repo, code) or code)
                 if item.get("staffmod_class_code"):
                     code = str(item["staffmod_class_code"]).strip().lower()
                     base_class_labels.setdefault(code, str(item.get("staffmod_class") or code))
+                    canon_class_labels.setdefault(code, resolve_canonical_string(self._repo, code) or code)
             if not family.get("class_codes"):
                 for tag in family["class_tags"]:
-                    base_class_labels.setdefault(slugify(tag), tag)
+                    slug = slugify(tag)
+                    base_class_labels.setdefault(slug, tag)
+                    canon_class_labels.setdefault(slug, slug)
 
         hidden_type_codes = {"ac5", "clas"} | self._taxonomy.redundant_root_type_codes()
         base_type_labels: Dict[str, str] = {}
@@ -869,14 +886,20 @@ class WikiContentBuilder:
             ],
             base_classes=[
                 {"code": code, "label": label}
-                for code, label in sorted(base_class_labels.items(), key=lambda pair: (pair[1].casefold(), pair[0]))
+                for code, label in sorted(
+                    base_class_labels.items(),
+                    key=lambda pair: (canon_class_labels.get(pair[0], pair[0]).casefold(), pair[0]),
+                )
             ],
             base_tier_options=BaseItemAnalyzerService.tier_options(families),
             base_speed_options=BaseItemAnalyzerService.speed_options(families),
             base_socket_options=list(range(1, max_base_sockets + 1)),
             base_type_categories=[
                 {"code": code, "label": label}
-                for code, label in sorted(base_type_labels.items(), key=lambda pair: (pair[1].casefold(), pair[0]))
+                for code, label in sorted(
+                    base_type_labels.items(),
+                    key=lambda pair: ((self._taxonomy.canonical_label(pair[0]) or pair[0]).casefold(), pair[0]),
+                )
             ],
         )
 
@@ -1033,7 +1056,10 @@ class WikiContentBuilder:
                         category="index",
                         source_files=source_files,
                         page=function_page,
-                        affix_item_types=sorted(item_types.items(), key=lambda item: item[1].casefold()),
+                        affix_item_types=sorted(
+                            item_types.items(),
+                            key=lambda item: ((self._taxonomy.canonical_label(item[0]) or item[0]).casefold(), item[0]),
+                        ),
                         affix_view="function",
                         affix_default_entry=slug == "affixes",
                     )
@@ -1065,7 +1091,10 @@ class WikiContentBuilder:
                 source_files=source_files,
                 page=display_page,
                 affix_cards=affix_cards,
-                affix_item_types=sorted(affix_item_types.items(), key=lambda item: item[1].casefold()),
+                affix_item_types=sorted(
+                    affix_item_types.items(),
+                    key=lambda item: ((self._taxonomy.canonical_label(item[0]) or item[0]).casefold(), item[0]),
+                ),
                 item_section_titles={section["table"]: section["title"] for section in comparison_sections},
                 affix_view="cards" if is_affix_page else None,
             )
@@ -1225,7 +1254,7 @@ class WikiContentBuilder:
                 source_files=page["source_files"],
                 page=page,
                 item_entries={"skill": [skill_card_context(skill) for skill in page["skills"]]},
-                item_section_titles={"skill": "Skills"},
+                item_section_titles={"skill": self._translator.t("nav.skills") if getattr(self, "_translator", None) else "Skills"},
             )
             skill_terms = []
             for skill in page["skills"]:
@@ -1339,14 +1368,15 @@ class WikiContentBuilder:
 
         def rune_option_sort(option: Dict[str, str]) -> Tuple[int, str]:
             match = re.search(r"\d+", option.get("code", ""))
-            return (int(match.group(0)) if match else 999, option.get("name", ""))
+            return (int(match.group(0)) if match else 999, option.get("code", ""))
 
         base_sort_order: Dict[str, int] = {
             code: idx for idx, code in enumerate(("tors", "shld", "mele", "miss", "weap", "helm"))
         }
 
         def base_option_sort(option: Dict[str, str]) -> Tuple[int, str, str]:
-            return (base_sort_order.get(option["code"], 20), option["label"].casefold(), option["code"])
+            canon_lbl = self._taxonomy.canonical_label(option["code"]) or option["label"]
+            return (base_sort_order.get(option["code"], 20), canon_lbl.casefold(), option["code"])
 
         self._write_page(
             title=f"Runewords | {self.new_label} Wiki",
@@ -1411,11 +1441,13 @@ class WikiContentBuilder:
         retail_sets = self._sets_lookup(self._retail_repo)
         bk_sets = self._sets_lookup(self._repo)
 
-        results: List[SetFamilyDTO] = []
+        results_with_keys: List[Tuple[Tuple[str, str], SetFamilyDTO]] = []
         for set_id, members in set_families.items():
             bk_set_row = bk_sets.get(set_id, {})
             rt_set_row = retail_sets.get(set_id, {})
             display_name = self._set_display_name(self._repo, bk_sets, set_id)
+            canon_name_key = str(bk_set_row.get("name") or set_id).strip()
+            canon_name = resolve_canonical_string(self._repo, canon_name_key) or canon_name_key or display_name
 
             for item in members:
                 if not item.get("set_name"):
@@ -1442,18 +1474,23 @@ class WikiContentBuilder:
             if set_id and set_id.casefold() != display_name.casefold():
                 search_terms.append(set_id)
             search_terms.extend(m["display_name"] for m in members)
-            results.append({
-                "id": set_id,
-                "anchor": slugify(set_id),
-                "name": display_name,
-                "summary": f"A {len(members)}-piece set.",
-                "set_bonuses": bonus_diffs,
-                "members": members,
-                "status": status,
-                "search_text": " ".join(search_terms),
-            })
+            results_with_keys.append((
+                (canon_name.casefold(), set_id.casefold()),
+                {
+                    "id": set_id,
+                    "anchor": slugify(set_id),
+                    "name": display_name,
+                    "summary": f"A {len(members)}-piece set.",
+                    "set_bonuses": bonus_diffs,
+                    "members": members,
+                    "status": status,
+                    "search_text": " ".join(search_terms),
+                },
+            ))
 
-        results.sort(key=lambda row: (row["name"].casefold(), row["id"].casefold()))
+        results: List[SetFamilyDTO] = [
+            row for _, row in sorted(results_with_keys, key=lambda pair: pair[0])
+        ]
 
         self._write_page(
             title=f"Set Items | {self.new_label} Wiki",
@@ -1747,16 +1784,24 @@ class WikiContentBuilder:
     ) -> List[Dict[str, str]]:
         old_rune = rune_property_occurrence_map(old_entry or {})
         new_rune = rune_property_occurrence_map(entry)
+        old_sigs = _rune_property_signature_occurrence_map(old_entry or {})
+        new_sigs = _rune_property_signature_occurrence_map(entry)
 
-        def status(old_v: str, new_v: str) -> str:
+        def status(key) -> str:
+            old_v = old_rune.get(key, "")
+            new_v = new_rune.get(key, "")
             if old_v and new_v:
+                old_sig = old_sigs.get(key)
+                new_sig = new_sigs.get(key)
+                if old_sig is not None and new_sig is not None and old_sig[0] == "struct" and new_sig[0] == "struct":
+                    return "changed" if old_sig != new_sig else "same"
                 return "changed" if old_v != new_v else "same"
             return "added" if new_v else "removed" if old_v else "same"
 
         keys = list(new_rune.keys()) + [k for k in old_rune if k not in new_rune]
         return [
             {"old": old_rune.get(k, ""), "new": new_rune.get(k, ""),
-             "status": status(old_rune.get(k, ""), new_rune.get(k, ""))}
+             "status": status(k)}
             for k in keys
         ]
 
@@ -1791,7 +1836,8 @@ class WikiContentBuilder:
     # ── Drop weight helpers ───────────────────────────────────────────────────
 
     @staticmethod
-    def _drop_base_name_lookup(repo: D2RepositoryProtocol) -> Dict[str, str]:
+    def _drop_base_name_lookup(repo: D2RepositoryProtocol, canonical: bool = False) -> Dict[str, str]:
+        lookup = resolve_canonical_string if canonical else resolve_localized_string
         base_names: Dict[str, str] = {}
         for table_name in ("weapons", "armor", "misc"):
             for row in repo.get_excel_table(table_name):
@@ -1801,8 +1847,8 @@ class WikiContentBuilder:
                 namestr = str(row.get("namestr") or "").strip()
                 raw_name = str(row.get("name") or "").strip()
                 base_names[code] = (
-                    resolve_localized_string(repo, namestr)
-                    or resolve_localized_string(repo, raw_name)
+                    lookup(repo, namestr)
+                    or lookup(repo, raw_name)
                     or raw_name
                     or namestr
                     or code
@@ -1838,9 +1884,14 @@ class WikiContentBuilder:
                 (resolve_localized_string(repo, raw_id) if repo is not None and raw_id else "")
                 or fallback_name
             )
+            canonical_name = (
+                (resolve_canonical_string(repo, raw_id) if repo is not None and raw_id else "")
+                or fallback_name
+            )
             grouped.setdefault(code, []).append({
                 "id": raw_id or code,
                 "name": display_name,
+                "canonical_name": canonical_name,
                 "weight": weight,
                 "level": str(row.get("lvl", "")).strip(),
                 "level_req": str(row.get("lvl req", "")).strip(),
@@ -1854,8 +1905,12 @@ class WikiContentBuilder:
             if total_weight <= 0:
                 continue
             enriched = [
-                {**c, "chance": c["weight"] / total_weight * 100, "chance_display": f"{c['weight'] / total_weight * 100:.1f}%"}
-                for c in sorted(candidates, key=lambda r: (-r["weight"], r["name"].lower()))
+                {
+                    **{k: v for k, v in c.items() if k != "canonical_name"},
+                    "chance": c["weight"] / total_weight * 100,
+                    "chance_display": f"{c['weight'] / total_weight * 100:.1f}%",
+                }
+                for c in sorted(candidates, key=lambda r: (-r["weight"], r["canonical_name"].lower(), r["id"].lower()))
             ]
             candidate_terms: List[str] = []
             for candidate in enriched:

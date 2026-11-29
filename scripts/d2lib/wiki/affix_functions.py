@@ -1,8 +1,9 @@
 from collections import Counter, defaultdict
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from d2lib.repository import resolve_localized_string
+from d2lib.repository import resolve_canonical_string, resolve_localized_string
 from d2lib.services.references import ReferenceAnalyzerService
+from d2lib.services.resolver import PropertyResolverService
 from d2lib.utils import slugify
 
 
@@ -103,18 +104,113 @@ def _property_identity(tier, resolver) -> Tuple[Tuple[str, ...], Tuple[Tuple[str
     return tuple(sorted(stats)), tuple(sorted(parameters))
 
 
+class _CanonicalRepoView:
+    """Lightweight read-only view exposing canonical enUS strings from an existing repo."""
+
+    def __init__(self, repo: Any) -> None:
+        self._repo = repo
+        self.mpq_path = getattr(repo, "mpq_path", "")
+        self.strings = dict(getattr(repo, "canonical_strings", None) or {})
+        self.canonical_strings = self.strings
+
+    def get_excel_table(self, table_name: str) -> List[Dict[str, str]]:
+        return self._repo.get_excel_table(table_name)
+
+    def get_string(self, key: str) -> str:
+        if not key:
+            return ""
+        getter = getattr(self._repo, "get_canonical_string", None)
+        if callable(getter):
+            val = getter(key)
+            if val:
+                return val
+        return self._repo.get_string(key)
+
+    def get_canonical_string(self, key: str) -> str:
+        return self.get_string(key)
+
+    def load_tsv(self, file_path: str) -> List[Dict[str, str]]:
+        loader = getattr(self._repo, "load_tsv", None)
+        return loader(file_path) if callable(loader) else []
+
+
+def _canonical_resolver_for(resolver: Any) -> Optional[PropertyResolverService]:
+    repo = getattr(resolver, "repo", None)
+    if not getattr(repo, "canonical_strings", None):
+        return None
+    cached = getattr(resolver, "_canonical_resolver_cache", None)
+    if cached is not None:
+        return cached
+    canon_repo = _CanonicalRepoView(repo)
+    raw_groups = getattr(resolver, "property_groups", None)
+    groups_list = list(raw_groups.values()) if isinstance(raw_groups, dict) else raw_groups
+    canon_resolver = PropertyResolverService(canon_repo, property_groups=groups_list)
+    try:
+        setattr(resolver, "_canonical_resolver_cache", canon_resolver)
+    except AttributeError:
+        pass
+    return canon_resolver
+
+
+def _canon_prop_sort_key(prop: Dict[str, Any], canon_resolver: Optional[PropertyResolverService], fallback_resolver: Any) -> Tuple[str, Tuple[float, ...], str]:
+    if canon_resolver is not None:
+        code = str(prop.get("code") or "")
+        param = str(prop.get("param") or "")
+        min_v = str(prop.get("min_val") or "")
+        max_v = str(prop.get("max_val") or "")
+        canon_dto = canon_resolver.resolve_property(code, param, min_v, max_v)
+        c_code = str(canon_dto.get("canonical_code") or code.lower())
+        text = str(canon_dto.get("base_text") or canon_dto.get("resolved_text") or "") if c_code == "dmg-cold" else str(canon_dto.get("resolved_text") or "")
+        label = (canon_dto.get("label") or canon_resolver.label_from_template(text)).casefold()
+        numbers = tuple(float(v) for v in (prop.get("numeric_values") or ()))
+        return label, numbers, text.casefold()
+    return _prop_sort_key(prop, fallback_resolver)
+
+
 def affix_function_groups(service: ReferenceAnalyzerService):
     groups = defaultdict(list)
     resolver = service.resolver
+    canon_resolver = _canonical_resolver_for(resolver)
     for table, kind in (("magicprefix", "Prefix"), ("magicsuffix", "Suffix")):
-        for name, tiers in service.affix_groups(table).values():
+        for raw_key, (name, tiers) in service.affix_groups(table).items():
+            canon_name = resolve_canonical_string(resolver.repo, raw_key) if canon_resolver is not None else ""
+            if not canon_name:
+                canon_name = name
             for tier in tiers:
                 if not tier.spawnable:
                     continue
-                sorted_details = tuple(sorted(tier.property_details, key=lambda p: _prop_sort_key(p, resolver)))
+                sorted_details = tuple(sorted(
+                    tier.property_details,
+                    key=lambda p: _canon_prop_sort_key(p, canon_resolver, resolver),
+                ))
                 roll_ranges = tuple(prop["text"] for prop in sorted_details)
                 roll_numbers = tuple(tuple(float(v) for v in (prop.get("numeric_values") or ())) for prop in sorted_details)
                 title = _function_title(sorted_details, resolver)
+                if canon_resolver is not None:
+                    canon_details = tuple(
+                        {
+                            **p,
+                            **canon_resolver.resolve_property(
+                                str(p.get("code") or ""),
+                                str(p.get("param") or ""),
+                                str(p.get("min_val") or ""),
+                                str(p.get("max_val") or ""),
+                            ),
+                            "text": (
+                                canon_resolver.resolve_property(
+                                    str(p.get("code") or ""),
+                                    str(p.get("param") or ""),
+                                    str(p.get("min_val") or ""),
+                                    str(p.get("max_val") or ""),
+                                ).get("resolved_text")
+                                or p.get("text", "")
+                            ),
+                        }
+                        for p in sorted_details
+                    )
+                    canon_title = _function_title(canon_details, canon_resolver)
+                else:
+                    canon_title = title
                 identity = _property_identity(tier, resolver)
                 excludes_map = getattr(tier, "excludes", None) or {}
                 excludes = f"Excludes · {', '.join(excludes_map.values())}" if excludes_map else ""
@@ -122,6 +218,8 @@ def affix_function_groups(service: ReferenceAnalyzerService):
                     "level": tier.identity["level"],
                     "roll_ranges": roll_ranges,
                     "_roll_numbers": roll_numbers,
+                    "_canon_name": canon_name,
+                    "_canon_title": canon_title,
                     "kind": kind,
                     "name": name,
                     "item_types": tier.item_types,
@@ -135,7 +233,7 @@ def affix_function_groups(service: ReferenceAnalyzerService):
             row["_roll_numbers"],
             not level.isdecimal(),
             int(level) if level.isdecimal() else 0,
-            row["name"].casefold(),
+            row["_canon_name"].casefold(),
             row["kind"],
             tuple(row["item_types"]),
         )
@@ -150,6 +248,21 @@ def affix_function_groups(service: ReferenceAnalyzerService):
         for _, identity in groups
     }
     unqualified_counts = Counter(title for title, identity in groups if not contexts[identity])
+    active_canon_resolver = canon_resolver or resolver
+    canon_contexts = {
+        identity: " / ".join(dict.fromkeys(
+            active_canon_resolver.skill_tab_classes[param]
+            for code, param in identity[1]
+            if code == "skilltab" and param in active_canon_resolver.skill_tab_classes
+        ))
+        for _, identity in groups
+    }
+    canon_title_counts = Counter(rows[0]["_canon_title"] for rows in groups.values() if rows)
+    canon_unqualified_counts = Counter(
+        rows[0]["_canon_title"]
+        for (_, identity), rows in groups.items()
+        if rows and not canon_contexts[identity]
+    )
     def _anchor_for_identity(identity_key: Tuple[Tuple[str, ...], Tuple[Tuple[str, str], ...]]) -> str:
         stats_tuple, params_tuple = identity_key
         parts = [*stats_tuple, *(f"{code}-{param}" for code, param in params_tuple)]
@@ -165,8 +278,9 @@ def affix_function_groups(service: ReferenceAnalyzerService):
         used_anchors[base_anchor] = count
         anchors_by_identity[identity] = base_anchor if count == 1 else f"{base_anchor}-{count}"
 
-    result = []
+    result_with_keys: List[Tuple[Tuple[str, str], Dict[str, Any]]] = []
     for (title, identity), rows in groups.items():
+        canon_title = rows[0]["_canon_title"] if rows else title
         if title_counts[title] > 1:
             if contexts[identity]:
                 title = f"{title} {contexts[identity]}"
@@ -174,9 +288,20 @@ def affix_function_groups(service: ReferenceAnalyzerService):
                 stats, parameters = identity
                 detail = ", ".join([*stats, *(f"{code} {param}" for code, param in parameters)])
                 title = f"{title} ({detail})"
+        if canon_title_counts[canon_title] > 1:
+            if canon_contexts[identity]:
+                canon_title = f"{canon_title} {canon_contexts[identity]}"
+            elif canon_unqualified_counts[canon_title] > 1:
+                stats, parameters = identity
+                detail = ", ".join([*stats, *(f"{code} {param}" for code, param in parameters)])
+                canon_title = f"{canon_title} ({detail})"
         sorted_rows = [
-            {k: v for k, v in row.items() if k != "_roll_numbers"}
+            {k: v for k, v in row.items() if k not in {"_roll_numbers", "_canon_name", "_canon_title"}}
             for row in sorted(rows, key=sort_key)
         ]
-        result.append({"title": title, "anchor": anchors_by_identity[identity], "rows": sorted_rows})
-    return sorted(result, key=lambda group: group["title"].casefold())
+        anchor = anchors_by_identity[identity]
+        result_with_keys.append((
+            (canon_title.casefold(), anchor),
+            {"title": title, "anchor": anchor, "rows": sorted_rows},
+        ))
+    return [group for _, group in sorted(result_with_keys, key=lambda pair: pair[0])]

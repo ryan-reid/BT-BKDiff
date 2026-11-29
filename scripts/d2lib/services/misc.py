@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import List, Dict, Optional, Any, Tuple
-from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_localized_string
+from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_canonical_string, resolve_localized_string
 from d2lib.models import MiscItemDTO, MiscGroupDTO
 from d2lib.services.item_types import ItemTypeTaxonomy
 from d2lib.services.resolver import PropertyResolverService
@@ -128,13 +128,16 @@ class MiscAnalyzerService:
                 "summary": self.CATEGORY_META.get(cat_key, self.CATEGORY_META["other"])["summary"],
                 "order": self.CATEGORY_META.get(cat_key, {"order": 150})["order"],
                 "source_categories": sorted(source_categories.get(cat_key, [])),
-                "members": sorted(members, key=lambda x: (x["level"], x["name"])),
+                "members": sorted(
+                    members,
+                    key=lambda x: (x["level"], (x.get("canonical_name") or x["name"]).casefold(), x["code"]),
+                ),
             }
             for cat_key, members in sorted(
                 groups.items(),
                 key=lambda entry: (
                     self.CATEGORY_META.get(entry[0], {"order": 150})["order"],
-                    category_labels[entry[0]].casefold(),
+                    (resolve_canonical_string(self.repo, entry[0]) or category_labels[entry[0]]).casefold(),
                     entry[0],
                 ),
             )
@@ -157,6 +160,7 @@ class MiscAnalyzerService:
 
         name_str = row.get('namestr') or row.get('name')
         name = self.repo.get_string(name_str) or name_str or code
+        canonical_name = resolve_canonical_string(self.repo, name_str or "") or name_str or code
 
         desc_str = row.get('description')
         description = self.repo.get_string(desc_str) if desc_str else ""
@@ -170,6 +174,7 @@ class MiscAnalyzerService:
         return {
             "code": code,
             "name": name,
+            "canonical_name": canonical_name,
             "icon_key": row.get('invfile', '').strip(),
             "icon_src": "",
             "type": type_code,

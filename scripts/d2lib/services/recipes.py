@@ -4,7 +4,7 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from d2lib.models import CubeRecipeDTO, CubeRecipeGroupDTO
-from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_localized_string
+from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_canonical_string, resolve_localized_string
 from d2lib.services.base import _status_for_row
 from d2lib.services.item_types import ItemTypeTaxonomy
 from d2lib.services.resolver import PropertyResolverService
@@ -349,6 +349,12 @@ class CubeAnalyzerService:
         return self.unique_items_by_name.get(clean) or self.set_items_by_name.get(clean)
 
     def get_item_name(self, code: str) -> str:
+        return self._resolve_item_name(code, resolve_localized_string)
+
+    def get_canonical_item_name(self, code: str) -> str:
+        return self._resolve_item_name(code, resolve_canonical_string)
+
+    def _resolve_item_name(self, code: str, lookup) -> str:
         if not code:
             return ""
         code = code.strip()
@@ -363,33 +369,34 @@ class CubeAnalyzerService:
         item = self._find_base_item(code)
         if item:
             name_key = item.get("namestr", "").strip() or item.get("name", "").strip()
-            localized = resolve_localized_string(self.repo, name_key)
-            if localized:
-                return localized
+            resolved = lookup(self.repo, name_key)
+            if resolved:
+                return resolved
             fallback_name = item.get("name", "").strip()
-            return self.repo.get_string(name_key) if not fallback_name else fallback_name
+            return (lookup(self.repo, name_key) or self.repo.get_string(name_key)) if not fallback_name else fallback_name
 
         type_code = code if code in self.item_types else self._item_types_by_code_ci.get(code_lower, "")
         if type_code:
             type_row = self.item_types[type_code]
             ui_cat = type_row.get("UICategory", "").strip()
             raw_item_type = type_row.get("ItemType", "").strip()
+            canonical_lookup = lookup is resolve_canonical_string
             # Prefer localized misc UICategory (e.g. poti -> Potions) for recipe type labels.
             if type_row.get("Equiv1", "").strip() == "misc" and ui_cat:
                 resolved = (
-                    resolve_localized_string(self.repo, ui_cat)
-                    or resolve_localized_string(self.repo, raw_item_type)
-                    or self.taxonomy.label(type_code)
+                    lookup(self.repo, ui_cat)
+                    or lookup(self.repo, raw_item_type)
+                    or (self.taxonomy.canonical_label(type_code) if canonical_lookup else self.taxonomy.label(type_code))
                 )
                 return resolved or code
-            return self.taxonomy.label(type_code) or code
+            return (self.taxonomy.canonical_label(type_code) if canonical_lookup else self.taxonomy.label(type_code)) or code
 
         named_row = self._find_named_item(code)
         if named_row:
             raw_index = named_row.get("index", "").strip()
-            return resolve_localized_string(self.repo, raw_index) or raw_index or code
+            return lookup(self.repo, raw_index) or raw_index or code
 
-        return resolve_localized_string(self.repo, code) or code
+        return lookup(self.repo, code) or code
 
     def item_type_chain_for_token(self, token_or_code: str) -> List[str]:
         base_code = self.parse_token(token_or_code)[0] or (token_or_code or "").strip()
@@ -1239,6 +1246,9 @@ class CubeAnalyzerService:
             material_code = self.parse_token(key[-1])[0].lower() if len(key) > 1 else ""
             material_name = inputs[-1] if len(inputs) > 1 else ""
 
+            canon_material = self.get_canonical_item_name(material_code) if material_code else ""
+            canon_target = self.get_canonical_item_name(first_base) if first_base else ""
+
             summaries.append(
                 {
                     "id": slugify(" ".join(key)),
@@ -1251,13 +1261,14 @@ class CubeAnalyzerService:
                     "is_named_unique": is_named_unique,
                     "material_code": material_code,
                     "material": material_name,
+                    "_canon_sort": (canon_material.casefold(), canon_target.casefold(), slugify(" ".join(key))),
                     "outcomes": outcomes,
                     "search_text": " ".join(
                         inputs + [outcome["label"] for outcome in outcomes] + [outcome["detail"] for outcome in outcomes if outcome.get("detail")]
                     ),
                 }
             )
-        return sorted(summaries, key=lambda summary: (summary["material"], summary["title"]))
+        return sorted(summaries, key=lambda summary: summary.get("_canon_sort") or (summary["material"], summary["title"]))
 
     @staticmethod
     def _corruption_raw_input_key(recipe: CubeRecipeDTO) -> Tuple[str, ...]:
@@ -1356,7 +1367,11 @@ class CubeAnalyzerService:
     def _corruption_outcomes(self, rows: List[CubeRecipeDTO]) -> List[Dict[str, Any]]:
         sorted_rows = sorted(
             rows,
-            key=lambda recipe: (self._to_int(recipe["raw_row"].get("value")), recipe.get("description", "")),
+            key=lambda recipe: (
+                self._to_int(recipe["raw_row"].get("value")),
+                (recipe["raw_row"].get("description") or "").lower(),
+                str(recipe.get("id", "")),
+            ),
         )
         previous = 0
         outcomes: List[Dict[str, Any]] = []
@@ -1492,9 +1507,10 @@ class CubeAnalyzerService:
         return counts
 
     @staticmethod
-    def _recipe_sort_key(recipe: CubeRecipeDTO) -> Tuple[int, str]:
+    def _recipe_sort_key(recipe: CubeRecipeDTO) -> Tuple[int, str, str]:
         status_order = {"added": 0, "modified": 1, "unchanged": 2, "removed": 3}
-        return (status_order.get(recipe.get("status", "unchanged"), 2), recipe.get("description", "").lower())
+        raw_desc = str((recipe.get("raw_row") or {}).get("description") or recipe.get("description", ""))
+        return (status_order.get(recipe.get("status", "unchanged"), 2), raw_desc.lower(), str(recipe.get("id", "")))
 
     def analyze_raw_recipes(self, include_removed: bool = False) -> List[CubeRecipeDTO]:
         recipes_data = self.repo.get_excel_table("cubemain")
@@ -1676,7 +1692,7 @@ class RecipePresentationBuilder:
             )
             variants = []
             seen_variants = set()
-            for recipe in sorted(recipes, key=lambda candidate: self._craft_variant_name(candidate["raw_row"])):
+            for recipe in sorted(recipes, key=lambda candidate: self._canonical_craft_variant_key(candidate["raw_row"])):
                 raw = recipe["raw_row"]
                 variant_label = self._craft_variant_name(raw)
                 variant_key = (
@@ -1697,9 +1713,12 @@ class RecipePresentationBuilder:
                         "fixed_properties": self._fixed_properties(raw),
                     }
                 )
+            first_base = self._token_base(recipes[0]["raw_row"].get("input 1", ""))
+            canon_type = self._canonical_base_name(first_base)
             section["rows"].append(
                 {
                     "item_type": item_type,
+                    "_canon_type": (canon_type.casefold(), first_base.casefold()),
                     "variants": variants,
                     "search_text": " ".join(
                         [source, family, item_type]
@@ -1713,7 +1732,10 @@ class RecipePresentationBuilder:
 
         sections = list(sections_by_key.values())
         for section in sections:
-            section["rows"] = sorted(section["rows"], key=lambda row: row["item_type"])
+            section["rows"] = [
+                {k: v for k, v in row.items() if k != "_canon_type"}
+                for row in sorted(section["rows"], key=lambda row: row["_canon_type"])
+            ]
         filters = [
             {
                 "value": slugify(family),
@@ -1768,13 +1790,16 @@ class RecipePresentationBuilder:
         remaining_standard = self._group_corruption_target_equivalent_summaries(remaining_standard)
         remaining_divine = self._group_corruption_target_equivalent_summaries(remaining_divine)
 
+        def _strip_canon_sort(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            return [{k: v for k, v in r.items() if k != "_canon_sort"} for r in rows]
+
         sections: List[Dict[str, Any]] = []
         if combined:
-            sections.append({"id": "either-standard-corruptions", "title": combined_material_label, "summaries": combined})
+            sections.append({"id": "either-standard-corruptions", "title": combined_material_label, "summaries": _strip_canon_sort(combined)})
         if remaining_standard:
-            sections.append({"id": "standard-corruptions", "title": std_name, "summaries": remaining_standard})
+            sections.append({"id": "standard-corruptions", "title": std_name, "summaries": _strip_canon_sort(remaining_standard)})
         if remaining_divine:
-            sections.append({"id": "divine-corruptions", "title": dsd_name, "summaries": remaining_divine})
+            sections.append({"id": "divine-corruptions", "title": dsd_name, "summaries": _strip_canon_sort(remaining_divine)})
 
         for mat_code in sorted(by_material.keys()):
             mat_summaries = self._group_corruption_target_equivalent_summaries(by_material[mat_code])
@@ -1785,7 +1810,7 @@ class RecipePresentationBuilder:
                 {
                     "id": f"material-{slugify(mat_code)}",
                     "title": mat_title,
-                    "summaries": mat_summaries,
+                    "summaries": _strip_canon_sort(mat_summaries),
                 }
             )
 
@@ -1810,9 +1835,9 @@ class RecipePresentationBuilder:
         all_summaries = [summary for section in sections for summary in section["summaries"]]
         return {
             "sections": sections,
-            "combined_summaries": combined,
-            "standard_summaries": remaining_standard,
-            "divine_summaries": remaining_divine,
+            "combined_summaries": _strip_canon_sort(combined),
+            "standard_summaries": _strip_canon_sort(remaining_standard),
+            "divine_summaries": _strip_canon_sort(remaining_divine),
             "raw_count": len(corruption_group.get("recipes", [])),
             "filters": [
                 {
@@ -1871,7 +1896,10 @@ class RecipePresentationBuilder:
             )
             result.append(first)
 
-        return sorted(result, key=lambda summary: (summary["material"], summary["title"]))
+        return sorted(
+            result,
+            key=lambda summary: summary.get("_canon_sort") or (summary.get("material_code", ""), str(summary.get("target_code", "")), summary.get("id", "")),
+        )
 
     @staticmethod
     def _corruption_target_family(summary_or_target: Any) -> str:
@@ -2041,9 +2069,9 @@ class RecipePresentationBuilder:
         ]
 
         return (
-            sorted(combined, key=lambda summary: summary["title"]),
-            sorted(remaining_standard, key=lambda summary: (summary["material"], summary["title"])),
-            sorted(remaining_divine, key=lambda summary: (summary["material"], summary["title"])),
+            sorted(combined, key=lambda summary: summary.get("_canon_sort") or (str(summary.get("target_code", "")), summary.get("id", ""))),
+            sorted(remaining_standard, key=lambda summary: summary.get("_canon_sort") or (summary.get("material_code", ""), str(summary.get("target_code", "")), summary.get("id", ""))),
+            sorted(remaining_divine, key=lambda summary: summary.get("_canon_sort") or (summary.get("material_code", ""), str(summary.get("target_code", "")), summary.get("id", ""))),
         )
 
     @staticmethod
@@ -2124,7 +2152,10 @@ class RecipePresentationBuilder:
             )
             result.append(first)
 
-        return sorted(result, key=lambda summary: (summary["material"], summary["title"]))
+        return sorted(
+            result,
+            key=lambda summary: summary.get("_canon_sort") or (summary.get("material_code", ""), str(summary.get("target_code", "")), summary.get("id", "")),
+        )
 
     @staticmethod
     def _corruption_target_parts(target: str) -> Tuple[str, str]:
@@ -2230,6 +2261,11 @@ class RecipePresentationBuilder:
 
     def _pierce_info(self, recipe: CubeRecipeDTO) -> Tuple[str, str, str, str]:
         """Returns (canonical_tag, localized_family, mod_or_output_key, resolved_property_text)."""
+        canonical_tag, _canon_family, family, prop_key, prop_text = self._pierce_entry(recipe)
+        return canonical_tag, family, prop_key, prop_text
+
+    def _pierce_entry(self, recipe: CubeRecipeDTO) -> Tuple[str, str, str, str, str]:
+        """Returns (canonical_tag, canonical_family, localized_family, mod_or_output_key, resolved_property_text)."""
         raw = recipe.get("raw_row", {})
         repo = self.analyzer.repo
         mods = self.analyzer._row_mods(raw)
@@ -2238,12 +2274,16 @@ class RecipePresentationBuilder:
             lower = code.lower()
             if lower in self.analyzer._pierce_mods or lower.startswith("pierce-"):
                 raw_prefix = self.analyzer._pierce_prefix_by_mod.get(lower, "")
-                family = (resolve_localized_string(repo, raw_prefix) or raw_prefix) if raw_prefix else self.analyzer.resolver.label_from_template(
-                    self.analyzer.resolver.resolve_property(code, param, mn, mx).get("resolved_text", "")
-                ) or lower
+                resolved = self.analyzer.resolver.resolve_property(code, param, mn, mx).get("resolved_text", "")
+                family = (resolve_localized_string(repo, raw_prefix) or raw_prefix) if raw_prefix else (
+                    self.analyzer.resolver.label_from_template(resolved) or lower
+                )
+                canon_family = (resolve_canonical_string(repo, raw_prefix) or raw_prefix) if raw_prefix else (
+                    family if not getattr(repo, "canonical_strings", None) else lower
+                )
                 canonical_tag = slugify(raw_prefix or lower)
-                prop_text = self.analyzer.resolver.resolve_property(code, param, mn, mx).get("resolved_text", "") or lower
-                return canonical_tag, family or "Pierce", lower, prop_text
+                prop_text = resolved or lower
+                return canonical_tag, canon_family or "Pierce", family or "Pierce", lower, prop_text
 
         out_base = self.analyzer.parse_token(raw.get("output", ""))[0]
         unique_row = self.analyzer.unique_items_by_name.get(out_base.casefold())
@@ -2276,39 +2316,53 @@ class RecipePresentationBuilder:
                     props_text.append(resolved)
 
             family = (resolve_localized_string(repo, raw_prefix) or raw_prefix) if raw_prefix else "Pierce"
+            canon_family = (resolve_canonical_string(repo, raw_prefix) or raw_prefix) if raw_prefix else "Pierce"
             canonical_tag = slugify(raw_prefix or mod_code or out_base)
-            return canonical_tag, family, out_base.casefold(), "; ".join(props_text) or self.analyzer.get_item_name(out_base)
+            return canonical_tag, canon_family, family, out_base.casefold(), "; ".join(props_text) or self.analyzer.get_item_name(out_base)
 
         fallback_prop = raw.get("mod 1", "").strip() or out_base
-        return "pierce", "Pierce", fallback_prop.lower(), self._property_text(fallback_prop, raw)
+        return "pierce", "Pierce", "Pierce", fallback_prop.lower(), self._property_text(fallback_prop, raw)
 
     def pierce_page(self) -> Dict[str, Any]:
         pierce_recipes = [
             recipe for recipe in self.raw_recipes
             if self.analyzer._is_pierce_row(recipe.get("raw_row", {}))
         ]
-        grouped: Dict[Tuple[str, str, Tuple[str, ...], str], List[Tuple[CubeRecipeDTO, str]]] = {}
+        grouped: Dict[Tuple[str, str, Tuple[str, ...], str], List[Tuple[CubeRecipeDTO, str, str]]] = {}
         for recipe in pierce_recipes:
             raw = recipe["raw_row"]
-            canonical_tag, family, prop_key, prop_text = self._pierce_info(recipe)
+            canonical_tag, canon_family, family, prop_key, prop_text = self._pierce_entry(recipe)
             ingredient_key = tuple(
                 raw.get(f"input {index}", "").strip()
                 for index in range(2, 8)
                 if raw.get(f"input {index}", "").strip() and raw.get(f"input {index}", "").strip() != "0"
             )
-            grouped.setdefault((canonical_tag, family, ingredient_key, prop_key), []).append((recipe, prop_text))
+            grouped.setdefault((canonical_tag, family, ingredient_key, prop_key), []).append((recipe, prop_text, canon_family))
 
         families = []
         filters_by_tag: Dict[str, str] = {}
+        canon_family_by_tag: Dict[str, str] = {}
         for (canonical_tag, family, ingredient_key, prop_key), items in grouped.items():
-            first, prop_text = items[0]
+            first, prop_text, canon_family = items[0]
             recipes = [item[0] for item in items]
-            item_types = sorted({self._base_name(self._token_base(r.get("raw_row", {}).get("input 1", ""))) for r in recipes})
+            base_codes = {
+                self._token_base(r.get("raw_row", {}).get("input 1", ""))
+                for r in recipes
+            }
+            item_types = [
+                self._base_name(code)
+                for code in sorted(base_codes, key=lambda c: (self._canonical_base_name(c).casefold(), c.casefold()))
+            ]
+            # Deduplicate identical localized base names preserving canonical order
+            item_types = list(dict.fromkeys(item_types))
             filters_by_tag.setdefault(canonical_tag, family)
+            canon_family_by_tag.setdefault(canonical_tag, canon_family or "Pierce")
+            row_id = canonical_tag or slugify(prop_key or "pierce")
             families.append(
                 {
-                    "id": canonical_tag or slugify(prop_key or "pierce"),
+                    "id": row_id,
                     "family": family or "Pierce",
+                    "_canon_sort": (canon_family or "Pierce", canonical_tag, prop_key, row_id, ingredient_key),
                     "filter_tags": canonical_tag or "pierce",
                     "property": prop_text,
                     "ingredients": [self.analyzer.resolve_token(token) for token in ingredient_key],
@@ -2323,9 +2377,16 @@ class RecipePresentationBuilder:
                 "label": label,
                 "count": len([row for row in families if row["filter_tags"] == tag]),
             }
-            for tag, label in sorted(filters_by_tag.items(), key=lambda entry: (entry[1], entry[0]))
+            for tag, label in sorted(
+                filters_by_tag.items(),
+                key=lambda entry: (canon_family_by_tag.get(entry[0], entry[0]), entry[0]),
+            )
         ]
-        return {"families": sorted(families, key=lambda row: (row["family"], row["property"])), "filters": filters}
+        sorted_families = [
+            {k: v for k, v in row.items() if k != "_canon_sort"}
+            for row in sorted(families, key=lambda row: row["_canon_sort"])
+        ]
+        return {"families": sorted_families, "filters": filters}
 
     def reforge_upgrade_page(self) -> Dict[str, Any]:
         section_defs = [
@@ -2525,22 +2586,29 @@ class RecipePresentationBuilder:
             grouped.setdefault((rest, mods), []).append(recipe)
 
         rows = []
-        for (rest, _mods), recipes in grouped.items():
+        for (rest, mods), recipes in grouped.items():
             first = recipes[0]
-            item_types = sorted({self._base_name(self._token_base(r["raw_row"].get("input 1", ""))) for r in recipes})
+            base_codes = {self._token_base(r["raw_row"].get("input 1", "")) for r in recipes}
+            sorted_codes = sorted(base_codes, key=lambda c: (self._canonical_base_name(c).casefold(), c.casefold()))
+            item_types = list(dict.fromkeys(self._base_name(code) for code in sorted_codes))
             title = self._augment_title(first, item_types)
             fixed_props = self._fixed_properties(first["raw_row"])
             ingredients = [self._join_labels(item_types, connector="or")] + [self.analyzer.resolve_token(token) for token in rest]
+            canon_desc = str(first.get("raw_row", {}).get("description") or "").casefold()
             rows.append(
                 {
                     "description": title,
+                    "_canon_sort": (canon_desc, tuple(c.casefold() for c in sorted_codes), mods, rest),
                     "ingredients": ingredients,
                     "results": fixed_props,
                     "status": first.get("status", "unchanged"),
                     "search_text": " ".join([title, " ".join(item_types), " ".join(ingredients), " ".join(fixed_props)]),
                 }
             )
-        return sorted(rows, key=lambda row: row["description"])
+        return [
+            {k: v for k, v in row.items() if k != "_canon_sort"}
+            for row in sorted(rows, key=lambda row: row["_canon_sort"])
+        ]
 
     def _augment_title(self, recipe: CubeRecipeDTO, item_types: List[str]) -> str:
         raw = recipe.get("raw_row", {})
@@ -2612,6 +2680,18 @@ class RecipePresentationBuilder:
     @staticmethod
     def _token_parts(token: str) -> List[str]:
         return CubeAnalyzerService._raw_token_parts(token)
+
+    def _canonical_craft_variant_key(self, raw: Dict[str, str]) -> Tuple[Any, ...]:
+        input_parts = self._token_parts(raw.get("input 1", ""))
+        states = tuple(part for part in input_parts[1:] if part in {"noe", "eth"})
+        adds_eth = "ethereal" in self.analyzer._row_mod_codes(raw) and "eth" not in input_parts[1:]
+        return (states, adds_eth)
+
+    def _canonical_base_name(self, code: str) -> str:
+        if not code:
+            return ""
+        canon = self.analyzer.get_canonical_item_name(code)
+        return self.analyzer._display_base_names([canon])[0] if canon else code
 
     def _base_name(self, code: str) -> str:
         return self.analyzer._display_base_names([self.analyzer.get_item_name(code)])[0] if code else ""

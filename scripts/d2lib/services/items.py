@@ -5,6 +5,7 @@ from d2lib.repository import (
     D2Repository,
     D2RepositoryProtocol,
     get_class_name_maps,
+    resolve_canonical_string,
     resolve_localized_string,
 )
 from d2lib.models import AnalyzedItemDTO, RunewordDTO, BaseItemDTO, BaseItemFamilyDTO
@@ -56,6 +57,12 @@ class ItemAnalyzerService:
             return "Miscellaneous"
         return self.taxonomy.label(type_code) or "Miscellaneous"
 
+    def get_item_type_code(self, code: str) -> str:
+        item = self.armor.get(code) or self.weapons.get(code) or self.misc.get(code)
+        if not item:
+            return ""
+        return item.get('type', '').strip().lower()
+
     def get_unique_export_groups(self, raw_row: Dict[str, str]) -> Tuple[str, str, str]:
         """Returns (group_code, granular_code, granular_label) using itemtypes.txt codes."""
         item_code = str(raw_row.get('code', '') or '').strip()
@@ -77,20 +84,25 @@ class ItemAnalyzerService:
 
     def analyze_unique(self, row: Dict[str, str]) -> AnalyzedItemDTO:
         idx = row.get('index', '').strip()
+        item_code = row.get('code', '').strip()
         props = []
         for i in range(1, 13):
             code = row.get(f'prop{i}', '').strip()
             if code and code != 'xxx':
                 props.append(self.resolver.resolve_property(code, row.get(f'par{i}', ''), row.get(f'min{i}', ''), row.get(f'max{i}', '')))
         return {
-            "id": idx, "display_name": self.repo.get_string(idx), "base_item": self.get_item_name(row.get('code', '').strip()),
-            "item_type": self.get_item_category(row.get('code', '').strip()), "lvl_req": row.get('lvl req', '0'), "properties": props, "raw_row": row
+            "id": idx, "display_name": self.repo.get_string(idx),
+            "canonical_name": resolve_canonical_string(self.repo, idx) or idx,
+            "base_item": self.get_item_name(item_code),
+            "item_type": self.get_item_category(item_code), "item_type_code": self.get_item_type_code(item_code),
+            "lvl_req": row.get('lvl req', '0'), "properties": props, "raw_row": row
         }
 
     def analyze_runeword(self, row: Dict[str, str]) -> RunewordDTO:
         rw_key = str(row.get('Name', '')).strip()
         comment_name = str(row.get('*Rune Name', '')).strip()
         name = self._resolve_runeword_name(rw_key, comment_name)
+        canonical_name = resolve_canonical_string(self.repo, rw_key) or comment_name or rw_key or "Unknown"
         runes = []
         rune_levels = []
         for i in range(1, 7):
@@ -119,7 +131,8 @@ class ItemAnalyzerService:
 
         return {
             "id": rw_key or name,
-            "name": name, "runes": runes, "base_items": base_items,
+            "name": name, "canonical_name": canonical_name,
+            "runes": runes, "base_items": base_items,
             "required_level": str(max(rune_levels)) if rune_levels else "",
             "properties": props, "rune_properties": rune_properties, "raw_row": row
         }
@@ -231,8 +244,11 @@ class ItemAnalyzerService:
 
         item_code = row.get('item', '').strip()
         return {
-            "id": idx, "display_name": self.repo.get_string(idx), "base_item": self.get_item_name(item_code),
-            "item_type": self.get_item_category(item_code), "lvl_req": row.get('lvl req', '0'),
+            "id": idx, "display_name": self.repo.get_string(idx),
+            "canonical_name": resolve_canonical_string(self.repo, idx) or idx,
+            "base_item": self.get_item_name(item_code),
+            "item_type": self.get_item_category(item_code), "item_type_code": self.get_item_type_code(item_code),
+            "lvl_req": row.get('lvl req', '0'),
             "properties": props,
             "partial_set_properties": partial_props if partial_props else None,
             "set_name": self.get_set_display_name(set_id),
@@ -305,12 +321,13 @@ class BaseItemAnalyzerService:
                     "members": items_dto
                 })
 
-        return sorted(families, key=lambda x: x["name"])
+        return sorted(families, key=lambda x: ((x["members"][0].get("canonical_name") or x["name"]).casefold(), x["members"][0]["code"]))
 
     def _analyze_item(self, row: Dict[str, str], tier: str) -> BaseItemDTO:
         code = row['code']
         name_str = row.get('namestr') or row.get('name')
         name = self.repo.get_string(name_str) or name_str
+        canonical_name = resolve_canonical_string(self.repo, name_str or "") or row.get('name') or name_str or code
 
         type_code = row.get('type', '')
         item_type = self.item_types.get(type_code, {})
@@ -343,6 +360,7 @@ class BaseItemAnalyzerService:
 
         # Auto Prefix
         auto_prefix_stats = []
+        auto_prefix_mod_groups: List[List[Tuple[str, str, str, str]]] = []
         auto_prefix_id = row.get('auto prefix')
         if auto_prefix_id and auto_prefix_id != '0':
             prefix_rows = self._find_automagic_by_group(auto_prefix_id)
@@ -353,21 +371,20 @@ class BaseItemAnalyzerService:
                 for i in range(1, 4):
                     p_code = p_row.get(f'mod{i}code')
                     if p_code and p_code != 'xxx':
-                        res = self.resolver.resolve_property(
-                            p_code,
-                            p_row.get(f'mod{i}param', ''),
-                            p_row.get(f'mod{i}min', ''),
-                            p_row.get(f'mod{i}max', '')
-                        )
+                        p_param = p_row.get(f'mod{i}param', '')
+                        p_min = p_row.get(f'mod{i}min', '')
+                        p_max = p_row.get(f'mod{i}max', '')
+                        auto_prefix_mod_groups.append([(p_code, p_param, p_min, p_max)])
+                        res = self.resolver.resolve_property(p_code, p_param, p_min, p_max)
                         stat_text = res['resolved_text']
                         if stat_text and stat_text not in seen_stats:
                             auto_prefix_stats.append(stat_text)
                             seen_stats.add(stat_text)
 
         inherent_stats = self._inherent_stats_for_item_type(item_type_chain)
-        quality_bonus_stats = self._quality_bonus_stats_for_item_type(item_type_chain)
-        auto_prefix_summary = self._collapse_stat_ranges(auto_prefix_stats)
-        quality_bonus_summary = self._collapse_stat_ranges(quality_bonus_stats)
+        quality_bonus_stats, quality_bonus_mod_groups = self._quality_bonus_stats_and_mods_for_item_type(item_type_chain)
+        auto_prefix_summary = self._collapse_structured_mods(auto_prefix_mod_groups)
+        quality_bonus_summary = self._collapse_structured_mods(quality_bonus_mod_groups)
 
         def to_int(v):
             try: return int(v) if v else 0
@@ -381,6 +398,7 @@ class BaseItemAnalyzerService:
         return {
             "code": code,
             "name": name,
+            "canonical_name": canonical_name,
             "icon_key": row.get('invfile', '').strip(),
             "icon_src": "",
             "type": type_name,
@@ -421,6 +439,78 @@ class BaseItemAnalyzerService:
             "tier": tier_label,
         }
 
+    def _collapse_structured_mods(self, mod_groups: List[List[Tuple[str, str, str, str]]]) -> List[str]:
+        """Collapse multi-tier single-mod integer ranges using canonical (code, param) keys."""
+        groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        passthrough: List[str] = []
+
+        for mods in mod_groups:
+            if not mods:
+                continue
+            if len(mods) == 1:
+                raw_code, raw_param, raw_min, raw_max = mods[0]
+                code = str(raw_code or "").strip()
+                param = str(raw_param or "").strip()
+                min_s = str(raw_min or "").strip()
+                max_s = str(raw_max or "").strip()
+                if min_s or max_s:
+                    eff_min = min_s or max_s
+                    eff_max = max_s or min_s
+                    try:
+                        v_min = int(eff_min)
+                        v_max = int(eff_max)
+                    except ValueError:
+                        v_min = v_max = None
+                    if v_min is not None and v_max is not None:
+                        lo, hi = (v_min, v_max) if v_min <= v_max else (v_max, v_min)
+                        key = (code.casefold(), param.casefold())
+                        if key not in groups:
+                            groups[key] = {"code": code, "param": param, "min": lo, "max": hi}
+                        else:
+                            groups[key]["min"] = min(groups[key]["min"], lo)
+                            groups[key]["max"] = max(groups[key]["max"], hi)
+                        continue
+                text = str(self.resolver.resolve_property(code, param, min_s, max_s).get("resolved_text", "") or "").strip()
+                if text and text not in passthrough:
+                    passthrough.append(text)
+                continue
+
+            parts = []
+            for raw_code, raw_param, raw_min, raw_max in mods:
+                res = self.resolver.resolve_property(
+                    str(raw_code or "").strip(),
+                    str(raw_param or "").strip(),
+                    str(raw_min or "").strip(),
+                    str(raw_max or "").strip(),
+                )
+                stat_text = str(res.get("resolved_text", "") or "").strip()
+                if stat_text:
+                    parts.append(stat_text)
+            combined = " / ".join(parts)
+            if combined and combined not in passthrough:
+                passthrough.append(combined)
+
+        result: List[str] = []
+        seen: set[str] = set()
+        for group in groups.values():
+            resolved = str(
+                self.resolver.resolve_property(
+                    group["code"],
+                    group["param"],
+                    str(group["min"]),
+                    str(group["max"]),
+                ).get("resolved_text", "")
+                or ""
+            ).strip()
+            if resolved and resolved not in seen:
+                result.append(resolved)
+                seen.add(resolved)
+        for text in passthrough:
+            if text not in seen:
+                result.append(text)
+                seen.add(text)
+        return result
+
     def _collapse_stat_ranges(self, stats: List[str]) -> List[str]:
         groups: Dict[str, Dict[str, Any]] = {}
         passthrough: List[str] = []
@@ -448,7 +538,7 @@ class BaseItemAnalyzerService:
 
     @staticmethod
     def _stat_range_parts(stat: str) -> Optional[Tuple[str, str, int, int, str]]:
-        matches = list(re.finditer(r"([+-]?\d+)(?:-([+-]?\d+))?", stat))
+        matches = list(re.finditer(r"([+-]?\d+)(?:\s*-\s*([+-]?\d+))?", stat))
         if not matches:
             return None
 
@@ -638,38 +728,47 @@ class BaseItemAnalyzerService:
             stats.append(undead_text or "+50% Damage to Undead")
         return stats
 
-    def _quality_bonus_stats_for_item_type(self, item_type_chain: List[str]) -> List[str]:
+    def _quality_bonus_stats_and_mods_for_item_type(
+        self,
+        item_type_chain: List[str],
+    ) -> Tuple[List[str], List[List[Tuple[str, str, str, str]]]]:
         quality_columns = self._quality_columns_for_item_type(item_type_chain)
         if not quality_columns:
-            return []
+            return [], []
 
-        stats = []
+        stats: List[str] = []
+        mod_groups: List[List[Tuple[str, str, str, str]]] = []
         seen_stats = set()
         for quality_row in self.quality_items:
             if not any(quality_row.get(column) == '1' for column in quality_columns):
                 continue
 
             row_stats = []
+            row_mods: List[Tuple[str, str, str, str]] = []
             for i in range(1, 3):
                 p_code = quality_row.get(f'mod{i}code')
                 if p_code and p_code != 'xxx':
-                    res = self.resolver.resolve_property(
-                        p_code,
-                        quality_row.get(f'mod{i}param', ''),
-                        quality_row.get(f'mod{i}min', ''),
-                        quality_row.get(f'mod{i}max', '')
-                    )
+                    p_param = quality_row.get(f'mod{i}param', '')
+                    p_min = quality_row.get(f'mod{i}min', '')
+                    p_max = quality_row.get(f'mod{i}max', '')
+                    row_mods.append((p_code, p_param, p_min, p_max))
+                    res = self.resolver.resolve_property(p_code, p_param, p_min, p_max)
                     stat_text = res['resolved_text']
                     if stat_text:
                         row_stats.append(stat_text)
 
             if not row_stats:
                 continue
+            mod_groups.append(row_mods)
             combined = " / ".join(row_stats)
             if combined not in seen_stats:
                 stats.append(combined)
                 seen_stats.add(combined)
 
+        return stats, mod_groups
+
+    def _quality_bonus_stats_for_item_type(self, item_type_chain: List[str]) -> List[str]:
+        stats, _ = self._quality_bonus_stats_and_mods_for_item_type(item_type_chain)
         return stats
 
     def _quality_columns_for_item_type(self, item_type_chain: List[str]) -> set:

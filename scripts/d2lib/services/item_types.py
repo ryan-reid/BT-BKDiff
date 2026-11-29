@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence, Set, Union
 
-from d2lib.repository import resolve_localized_string
+from d2lib.repository import resolve_canonical_string, resolve_localized_string
 
 # Built-in Diablo II root type codes corresponding to armor.txt, weapons.txt, and misc.txt.
 _ROOT_TYPE_CODES: frozenset[str] = frozenset({"armo", "weap", "misc"})
@@ -184,6 +184,15 @@ class ItemTypeTaxonomy:
             return localized
         return self._ui_to_fallback_label.get(clean, clean)
 
+    def canonical_category_label(self, ui_code: str) -> str:
+        clean = (ui_code or '').strip()
+        if not clean:
+            return "Other"
+        canonical = resolve_canonical_string(self.repo, clean)
+        if canonical:
+            return canonical
+        return self._ui_to_fallback_label.get(clean, clean)
+
     def category(self, row: Dict[str, str]) -> str:
         ui_code = self.ui_category_code(row)
         return self.category_label(ui_code) if ui_code else "Other"
@@ -247,7 +256,7 @@ class ItemTypeTaxonomy:
                 self._group_ui_codes.get(g_code, ()),
                 key=lambda ui: (
                     ui in self._class_ui_categories,
-                    self.category_label(ui).casefold(),
+                    self.canonical_category_label(ui).casefold(),
                     ui,
                 ),
             )
@@ -269,7 +278,7 @@ class ItemTypeTaxonomy:
                 self._group_ui_codes.get(g_code, ()),
                 key=lambda ui: (
                     ui in self._class_ui_categories,
-                    self.category_label(ui).casefold(),
+                    self.canonical_category_label(ui).casefold(),
                     ui,
                 ),
             )
@@ -288,6 +297,12 @@ class ItemTypeTaxonomy:
         return result
 
     def label(self, code: str) -> str:
+        return self._resolve_label(code, resolve_localized_string)
+
+    def canonical_label(self, code: str) -> str:
+        return self._resolve_label(code, resolve_canonical_string)
+
+    def _resolve_label(self, code: str, lookup) -> str:
         clean = (code or '').strip()
         if not clean:
             return ''
@@ -301,28 +316,28 @@ class ItemTypeTaxonomy:
 
         # 1. Multi-category weapon root (e.g. 'weap' = r_mis + r_mel)
         if rw1 and rw2:
-            weapons_lbl = resolve_localized_string(self.repo, 'StrGemX3').rstrip(': ').strip()
-            return weapons_lbl or resolve_localized_string(self.repo, raw_item_type) or raw_item_type or clean
+            weapons_lbl = lookup(self.repo, 'StrGemX3').rstrip(': ').strip()
+            return weapons_lbl or lookup(self.repo, raw_item_type) or raw_item_type or clean
 
         # 1b. Root armor type ('armo' = Any Armor across helms/shields/boots/gloves/belts/body armor,
         #     distinct from 'tors' = Body Armor)
         if clean == 'armo':
             return (
-                resolve_localized_string(self.repo, 'armor')
-                or resolve_localized_string(self.repo, raw_item_type)
+                lookup(self.repo, 'armor')
+                or lookup(self.repo, raw_item_type)
                 or raw_item_type
                 or clean
             )
 
         # 2. Root or top-level runeword grouping type with a single RunewordCategory1
         if rw1 and (not eq1 or (eq1 in _ROOT_TYPE_CODES and clean in self._runeword_itype_codes)):
-            return resolve_localized_string(self.repo, rw1) or resolve_localized_string(self.repo, raw_item_type) or raw_item_type or rw1
+            return lookup(self.repo, rw1) or lookup(self.repo, raw_item_type) or raw_item_type or rw1
 
         # 3. Delegated category via Equiv2 when own ItemType is not localized
         #    (handles BKDiablo helm->merc->r_hel and BTDiablo helm->merc->Helm cleanly from table structure)
         if not rw1 and eq2:
             eq2_row = self.types.get(eq2, {})
-            resolved_own = resolve_localized_string(self.repo, raw_item_type) if raw_item_type else ''
+            resolved_own = lookup(self.repo, raw_item_type) if raw_item_type else ''
             if not resolved_own:
                 loc1 = row.get('BodyLoc1', '').strip()
                 eq2_loc1 = eq2_row.get('BodyLoc1', '').strip()
@@ -344,7 +359,7 @@ class ItemTypeTaxonomy:
                     and ui_compatible
                     and eq1_compatible
                 ):
-                    resolved_eq2_rw = resolve_localized_string(self.repo, eq2_rw1)
+                    resolved_eq2_rw = lookup(self.repo, eq2_rw1)
                     if resolved_eq2_rw:
                         return resolved_eq2_rw
                 if (
@@ -355,17 +370,17 @@ class ItemTypeTaxonomy:
                 ):
                     eq2_item_type = eq2_row.get('ItemType', '').strip()
                     if eq2_item_type:
-                        return resolve_localized_string(self.repo, eq2_item_type) or eq2_item_type
+                        return lookup(self.repo, eq2_item_type) or eq2_item_type
 
         # 4. Localized ItemType
         if raw_item_type:
-            resolved_type = resolve_localized_string(self.repo, raw_item_type)
+            resolved_type = lookup(self.repo, raw_item_type)
             if resolved_type:
                 return resolved_type
 
         # 5. Unique non-class UICategory
         if ui_cat and ui_cat not in self._class_ui_categories and self._ui_cat_code_counts.get(ui_cat, 0) == 1:
-            resolved_ui = resolve_localized_string(self.repo, ui_cat)
+            resolved_ui = lookup(self.repo, ui_cat)
             if resolved_ui:
                 return resolved_ui
 

@@ -68,7 +68,7 @@ def should_include_item(entry: Dict[str, Any], family: str) -> bool:
 
 
 def item_sort_key(entry: Dict[str, Any]) -> str:
-    return (entry.get("display_name") or entry.get("name") or entry.get("id") or "").lower()
+    return (entry.get("canonical_name") or entry.get("display_name") or entry.get("name") or entry.get("id") or "").lower()
 
 
 def item_identity(entry: Dict[str, Any], family: str) -> str:

@@ -54,8 +54,8 @@ def main() -> None:
     parser.add_argument("--locale", default="enUS", help="Target wiki locale code (e.g. enUS, deDE, koKR)")
     parser.add_argument(
         "--locales",
-        default="",
-        help="Comma-separated wiki locale codes to build (first is primary at root; others under <wiki_out>/<locale>/). Overrides --locale when set.",
+        default="all",
+        help="Comma-separated wiki locale codes to build, or 'all' for all 13 D2R locales (default: all). Overrides --locale when set.",
     )
     args = parser.parse_args()
     target_locales = generate_wiki.parse_locales(args.locale, args.locales)

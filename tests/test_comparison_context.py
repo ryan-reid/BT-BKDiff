@@ -401,5 +401,113 @@ class TestGemRuneComparisonContext(unittest.TestCase):
         self.assertEqual(("Fallback Set", "Sander's Folly"), rows["Set"])
 
 
+class TestStructuredCrossLocaleComparison(unittest.TestCase):
+    def test_runeword_compare_rows_use_structured_signatures(self):
+        old_entry = {
+            "properties": [
+                {
+                    "code": "oskill",
+                    "canonical_code": "oskill",
+                    "param": "Clay Golem",
+                    "parameter_key": "75",
+                    "min_val": "30",
+                    "max_val": "30",
+                    "resolved_text": "+30 Clay Golem",
+                },
+                {
+                    "code": "str",
+                    "canonical_code": "str",
+                    "param": "",
+                    "parameter_key": "",
+                    "min_val": "10",
+                    "max_val": "10",
+                    "resolved_text": "+10 Strength",
+                },
+            ],
+            "rune_properties": [
+                {
+                    "rune": "움",
+                    "properties": [
+                        {
+                            "code": "res-all",
+                            "canonical_code": "res-all",
+                            "param": "",
+                            "parameter_key": "",
+                            "min_val": "15",
+                            "max_val": "15",
+                            "resolved_text": "All Resistances +15",
+                        }
+                    ],
+                }
+            ],
+        }
+        new_entry = {
+            "properties": [
+                {
+                    "code": "oskill",
+                    "canonical_code": "oskill",
+                    "param": "Clay Golem",
+                    "parameter_key": "75",
+                    "min_val": "30",
+                    "max_val": "30",
+                    "resolved_text": "+30 점토 골렘",
+                },
+                {
+                    "code": "str",
+                    "canonical_code": "str",
+                    "param": "",
+                    "parameter_key": "",
+                    "min_val": "15",
+                    "max_val": "20",
+                    "resolved_text": "힘 +15-20",
+                },
+            ],
+            "rune_properties": [
+                {
+                    "rune": "움",
+                    "properties": [
+                        {
+                            "code": "res-all",
+                            "canonical_code": "res-all",
+                            "param": "",
+                            "parameter_key": "",
+                            "min_val": "15",
+                            "max_val": "15",
+                            "resolved_text": "모든 저항 +15",
+                        }
+                    ],
+                }
+            ],
+        }
+
+        rows = runeword_compare_rows(new_entry, old_entry)
+        self.assertEqual(["same", "changed", "separator", "same"], [row["status"] for row in rows])
+
+    def test_stat_row_item_type_uses_item_type_code(self):
+        from d2lib.wiki.comparison import comparison_stat_row_entries
+
+        old_entry = {
+            "base_item": "전쟁 건틀릿",
+            "item_type": "Gloves",
+            "item_type_code": "glov",
+            "lvl_req": "30",
+            "raw_row": {"item": "xhg"},
+        }
+        new_entry = {
+            "base_item": "오우거 건틀릿",
+            "item_type": "장갑",
+            "item_type_code": "glov",
+            "lvl_req": "30",
+            "raw_row": {"item": "uhg"},
+        }
+        rows = {row["key"]: row for row in comparison_stat_row_entries(new_entry, "set", old_entry)}
+        self.assertEqual("changed", rows["base_item"]["status"])
+        self.assertEqual("same", rows["item_type"]["status"])
+
+        helm_entry = dict(new_entry, item_type="투구", item_type_code="helm", raw_row={"item": "uhm"})
+        helm_rows = {row["key"]: row for row in comparison_stat_row_entries(helm_entry, "set", old_entry)}
+        self.assertEqual("changed", helm_rows["item_type"]["status"])
+
+
 if __name__ == "__main__":
     unittest.main()
