@@ -36,10 +36,10 @@ _DIFFICULTY_STRING_KEYS: Dict[str, Tuple[str, str]] = {
 }
 
 _ELEMENT_STRING_KEYS: Dict[str, Tuple[Tuple[str, ...], str]] = {
-    "fire": (("strskltree25", "ecfra"), "Fire"),
+    "fire": (("strhirespecial7", "strskltree25", "ecfra"), "Fire"),
     "cold": (("strskltree23", "strhirespecial6"), "Cold"),
-    "ltng": (("strskltree24", "skillname49"), "Lightning"),
-    "lightning": (("strskltree24", "skillname49"), "Lightning"),
+    "ltng": (("strskltree24", "strhirespecial5", "skillname49"), "Lightning"),
+    "lightning": (("strskltree24", "strhirespecial5", "skillname49"), "Lightning"),
     "pois": (("strskltree17", "poison"), "Poison"),
     "poison": (("strskltree17", "poison"), "Poison"),
     "mag": (("strbsmagic",), "Magic"),
@@ -167,7 +167,10 @@ class D2Repository:
         # Supplemental files should be placed in data/retail/ within the repo
         self.supplemental_path: str = os.path.join(self.repo_root, "data", "retail")
         self.strings: Dict[str, str] = {}
+        self.exact_strings: Dict[str, str] = {}
         self.canonical_strings: Dict[str, str] = {}
+        self.exact_canonical_strings: Dict[str, str] = {}
+        self.fallback_to_en_keys: set[str] = set()
         self.excel_cache: Dict[str, List[Dict[str, str]]] = {}
         self.excel_sources: Dict[str, str] = {}
         self._load_strings()
@@ -187,10 +190,21 @@ class D2Repository:
             os.path.join(self.mpq_path, "excel", filename),
         ]
 
+    @staticmethod
+    def _is_short_ascii_shorthand(text: str) -> bool:
+        cleaned = strip_d2_formatting(str(text or "")).strip()
+        return bool(cleaned) and cleaned.isascii() and len(cleaned) <= 2
+
     def _load_strings(self) -> None:
-        """Loads string JSON files with strict precedence (Mod > Retail) and per-key enUS fallback."""
+        """Loads string JSON files with Mod > Retail precedence, last-wins within a file, and exact-case tracking."""
+        if not hasattr(self, "exact_strings"):
+            self.exact_strings = {}
         if not hasattr(self, "canonical_strings"):
             self.canonical_strings = {}
+        if not hasattr(self, "exact_canonical_strings"):
+            self.exact_canonical_strings = {}
+        if not hasattr(self, "fallback_to_en_keys"):
+            self.fallback_to_en_keys = set()
         ordered_dirs = []
 
         # 1. Highest Priority: Mod strings (from MPQ path)
@@ -207,8 +221,17 @@ class D2Repository:
             if os.path.exists(retail_string_dir):
                 ordered_dirs.append(retail_string_dir)
 
+        committed_lower_from_prev_dirs: set[str] = set()
+        committed_exact_from_prev_dirs: set[str] = set()
+
         for string_dir in ordered_dirs:
-            for filename in sorted(os.listdir(string_dir)):
+            dir_seen_lower: set[str] = set()
+            dir_seen_exact: set[str] = set()
+            filenames = sorted(
+                os.listdir(string_dir),
+                key=lambda fn: (0 if fn == "item-names.json" else 1, fn),
+            )
+            for filename in filenames:
                 if not filename.endswith(".json"):
                     continue
                 # Exclude localization overlays (e.g. chinese-overlay.json censorship overrides)
@@ -220,22 +243,81 @@ class D2Repository:
                         content = f.read()
                         clean_content = strip_json_comments(content)
                         data = json.loads(clean_content)
+                        # Within a single JSON file, later entries override earlier duplicates (last-wins).
+                        file_canonical_exact: Dict[str, str] = {}
+                        file_canonical_lower: Dict[str, str] = {}
+                        file_strings_exact: Dict[str, Tuple[str, bool]] = {}
+                        file_strings_lower: Dict[str, Tuple[str, bool]] = {}
                         for entry in data:
                             if not isinstance(entry, dict) or "Key" not in entry:
                                 continue
-                            key_lower = str(entry["Key"]).lower()
+                            raw_key = str(entry["Key"])
+                            key_lower = raw_key.lower()
                             locale_val = entry.get(self.locale)
                             en_val = entry.get("enUS")
-                            if key_lower not in self.canonical_strings and isinstance(en_val, str) and en_val.strip():
-                                self.canonical_strings[key_lower] = en_val
-                            if key_lower in self.strings:
-                                continue
+                            if isinstance(en_val, str) and en_val.strip():
+                                file_canonical_exact[raw_key] = en_val
+                                file_canonical_lower[key_lower] = en_val
                             if isinstance(locale_val, str) and locale_val.strip():
-                                self.strings[key_lower] = locale_val
+                                file_strings_exact[raw_key] = (locale_val, False)
+                                file_strings_lower[key_lower] = (locale_val, False)
                             elif isinstance(en_val, str):
-                                self.strings[key_lower] = en_val
+                                is_en_fallback = self.locale != "enUS"
+                                file_strings_exact[raw_key] = (en_val, is_en_fallback)
+                                file_strings_lower[key_lower] = (en_val, is_en_fallback)
+
+                        for raw_key, en_val in file_canonical_exact.items():
+                            if raw_key in committed_exact_from_prev_dirs:
+                                continue
+                            existing = self.exact_canonical_strings.get(raw_key, "")
+                            if (
+                                raw_key not in self.exact_canonical_strings
+                                or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
+                            ):
+                                self.exact_canonical_strings[raw_key] = en_val
+
+                        for key_lower, en_val in file_canonical_lower.items():
+                            if key_lower in committed_lower_from_prev_dirs:
+                                continue
+                            existing = self.canonical_strings.get(key_lower, "")
+                            if (
+                                key_lower not in self.canonical_strings
+                                or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
+                            ):
+                                self.canonical_strings[key_lower] = en_val
+
+                        for raw_key, (val, _) in file_strings_exact.items():
+                            if raw_key in committed_exact_from_prev_dirs:
+                                continue
+                            can_replace_shorthand = (
+                                raw_key in dir_seen_exact
+                                and self._is_short_ascii_shorthand(self.exact_strings.get(raw_key, ""))
+                                and not self._is_short_ascii_shorthand(val)
+                            )
+                            if raw_key not in self.exact_strings or can_replace_shorthand:
+                                self.exact_strings[raw_key] = val
+                                dir_seen_exact.add(raw_key)
+
+                        for key_lower, (val, is_en_fallback) in file_strings_lower.items():
+                            if key_lower in committed_lower_from_prev_dirs:
+                                continue
+                            can_replace_shorthand = (
+                                key_lower in dir_seen_lower
+                                and self._is_short_ascii_shorthand(self.strings.get(key_lower, ""))
+                                and not self._is_short_ascii_shorthand(val)
+                            )
+                            if key_lower not in self.strings or can_replace_shorthand:
+                                self.strings[key_lower] = val
+                                dir_seen_lower.add(key_lower)
+                                if is_en_fallback:
+                                    self.fallback_to_en_keys.add(key_lower)
+                                else:
+                                    self.fallback_to_en_keys.discard(key_lower)
                 except Exception as e:
                     print(f"Error loading strings from {filename}: {e}", file=sys.stderr)
+
+            committed_lower_from_prev_dirs.update(self.strings.keys())
+            committed_exact_from_prev_dirs.update(self.exact_strings.keys())
 
     def load_tsv(self, file_path: str) -> List[Dict[str, str]]:
         """Loads a D2 TSV file and returns data rows."""
@@ -295,6 +377,9 @@ class D2Repository:
         """Resolves a D2 string key to its localized value and strips formatting codes."""
         if not key:
             return ""
+        exact = getattr(self, "exact_strings", {})
+        if key in exact:
+            return strip_d2_formatting(exact[key])
         raw = self.strings.get(key.lower(), key)
         return strip_d2_formatting(raw)
 
@@ -302,6 +387,9 @@ class D2Repository:
         """Resolves a D2 string key to its canonical enUS text with formatting stripped."""
         if not key:
             return ""
+        exact_canon = getattr(self, "exact_canonical_strings", {})
+        if key in exact_canon:
+            return strip_d2_formatting(exact_canon[key])
         raw = getattr(self, "canonical_strings", {}).get(key.lower(), "")
         return strip_d2_formatting(raw) if raw else ""
 
@@ -314,6 +402,9 @@ def resolve_localized_string(repo: D2RepositoryProtocol, key: str) -> str:
     localized = str(repo.get_string(clean_key) or "").strip()
     if not localized:
         return ""
+    exact_map = getattr(repo, "exact_strings", None)
+    if isinstance(exact_map, dict) and clean_key in exact_map:
+        return localized
     strings_map = getattr(repo, "strings", None)
     if isinstance(strings_map, dict):
         if clean_key.lower() in strings_map or clean_key in strings_map:
@@ -356,11 +447,34 @@ def _extract_physical_name_from_immunity_strings(repo: D2RepositoryProtocol) -> 
     if not phys_desc or len(non_empty) < 2:
         return ""
     prefix = os.path.commonprefix(non_empty)
-    suffix = os.path.commonprefix([text[::-1] for text in non_empty])[::-1]
+    if " " in phys_desc and prefix and prefix[-1].isalnum() and any(
+        len(text) > len(prefix) and text[len(prefix)].isalnum()
+        for text in non_empty
+    ):
+        last_space = prefix.rfind(" ")
+        prefix = prefix[: last_space + 1] if last_space != -1 else ""
+    raw_suffix = os.path.commonprefix([text[::-1] for text in non_empty])[::-1]
+    suffix = ""
+    if raw_suffix and (
+        raw_suffix[0].isspace()
+        or (len(raw_suffix.strip()) >= 2 and not raw_suffix[0].isascii())
+    ):
+        suffix = raw_suffix
     end = len(phys_desc) - len(suffix) if suffix else len(phys_desc)
     if end < len(prefix):
         return ""
-    return phys_desc[len(prefix):end].strip()
+    extracted = phys_desc[len(prefix):end].strip()
+    extracted = re.sub(r"^(?:al|ai|aux|del|de|a|к)\s+", "", extracted, flags=re.IGNORECASE).strip()
+    if extracted and extracted[0].islower():
+        extracted = extracted[0].upper() + extracted[1:]
+    return extracted
+
+
+def _is_usable_element_fragment(text: str) -> bool:
+    clean = str(text or "").strip()
+    if not clean or "\n" in clean:
+        return False
+    return not bool(re.match(r"^(?:del|de)\s+", clean))
 
 
 def resolve_element_name(repo: Optional[D2RepositoryProtocol], etype: Any) -> str:
@@ -374,10 +488,19 @@ def resolve_element_name(repo: Optional[D2RepositoryProtocol], etype: Any) -> st
         return (resolve_localized_string(repo, raw) if repo is not None else "") or raw
     string_keys, fallback = entry
     if repo is not None:
+        fallback_en_keys = getattr(repo, "fallback_to_en_keys", set())
+        english_fallback = ""
         for string_key in string_keys:
-            localized = resolve_localized_string(repo, string_key)
-            if localized:
-                return localized
+            localized = resolve_localized_string(repo, string_key).rstrip("/").strip()
+            if not _is_usable_element_fragment(localized):
+                continue
+            if string_key.lower() in fallback_en_keys:
+                if not english_fallback:
+                    english_fallback = localized
+                continue
+            return localized
+        if english_fallback:
+            return english_fallback
         if normalized in {"phys", "physical"}:
             derived = _extract_physical_name_from_immunity_strings(repo)
             if derived:

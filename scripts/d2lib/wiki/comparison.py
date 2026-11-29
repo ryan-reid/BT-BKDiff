@@ -3,7 +3,7 @@ from difflib import SequenceMatcher
 from itertools import zip_longest
 from typing import Any, Dict, List, Optional, Tuple
 
-from d2lib.services.resolver import PropertyResolverService
+from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties
 
 
 def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
@@ -743,11 +743,11 @@ def set_bonus_comparison(
 ) -> List[Dict[str, Any]]:
     bonus_rows: List[Dict[str, Any]] = []
 
-    def _resolve(resolver: PropertyResolverService, row: Dict[str, str], code_k: str, param_k: str, min_k: str, max_k: str) -> str:
-        code = row.get(code_k, "").strip()
+    def _resolve_tuple(resolver: PropertyResolverService, prop_tuple: Tuple[str, str, str, str]) -> str:
+        code, param, min_v, max_v = prop_tuple
         if not code:
             return ""
-        return resolver.resolve_property(code, row.get(param_k, ""), row.get(min_k, ""), row.get(max_k, ""))["resolved_text"]
+        return resolver.resolve_property(code, param, min_v, max_v)["resolved_text"]
 
     def _status(o: str, n: str) -> str:
         return "same" if o == n else "added" if n and not o else "removed" if o and not n else "changed"
@@ -768,15 +768,28 @@ def set_bonus_comparison(
                 entry["is_full_set"] = True
             bonus_rows.append(entry)
 
+    def _collapsed_slots(row: Dict[str, str], slot_defs: List[Tuple[str, str, str, str]]) -> List[Tuple[str, str, str, str]]:
+        raw = [
+            (row.get(ck, "").strip(), row.get(pk, ""), row.get(mnk, ""), row.get(mxk, ""))
+            for ck, pk, mnk, mxk in slot_defs
+        ]
+        return collapse_raw_properties(raw, preserve_slots=True)
+
     for count in range(2, 6):
-        for suffix in ["a", "b"]:
-            o = _resolve(resolver_rt, rt_row, f"PCode{count}{suffix}", f"PParam{count}{suffix}", f"PMin{count}{suffix}", f"PMax{count}{suffix}")
-            n = _resolve(resolver_bk, bk_row, f"PCode{count}{suffix}", f"PParam{count}{suffix}", f"PMin{count}{suffix}", f"PMax{count}{suffix}")
+        slot_defs = [(f"PCode{count}{s}", f"PParam{count}{s}", f"PMin{count}{s}", f"PMax{count}{s}") for s in ("a", "b")]
+        rt_slots = _collapsed_slots(rt_row, slot_defs)
+        bk_slots = _collapsed_slots(bk_row, slot_defs)
+        for idx, suffix in enumerate(["a", "b"]):
+            o = _resolve_tuple(resolver_rt, rt_slots[idx])
+            n = _resolve_tuple(resolver_bk, bk_slots[idx])
             _append(f"{count} Pieces" if suffix == "a" else "", o, n, suffix == "a", bonus_count=count if suffix == "a" else None)
 
-    for i in range(1, 9):
-        o = _resolve(resolver_rt, rt_row, f"FCode{i}", f"FParam{i}", f"FMin{i}", f"FMax{i}")
-        n = _resolve(resolver_bk, bk_row, f"FCode{i}", f"FParam{i}", f"FMin{i}", f"FMax{i}")
-        _append("Full Set" if i == 1 else "", o, n, i == 1, is_full_set=(i == 1))
+    full_defs = [(f"FCode{i}", f"FParam{i}", f"FMin{i}", f"FMax{i}") for i in range(1, 9)]
+    rt_full = _collapsed_slots(rt_row, full_defs)
+    bk_full = _collapsed_slots(bk_row, full_defs)
+    for idx in range(8):
+        o = _resolve_tuple(resolver_rt, rt_full[idx])
+        n = _resolve_tuple(resolver_bk, bk_full[idx])
+        _append("Full Set" if idx == 0 else "", o, n, idx == 0, is_full_set=(idx == 0))
 
     return bonus_rows

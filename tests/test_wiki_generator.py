@@ -1775,7 +1775,9 @@ class TestWikiGenerator(unittest.TestCase):
             self.assertIn('<option value="old">Old type (old)</option>', html)
             self.assertNotIn('<option value="amul">', html)
             self.assertNotIn('<option value="ring">', html)
-            self.assertIn("Poison Duration: 3 seconds (75 frames)", html)
+            self.assertIn("poison damage over", html)
+            self.assertIn("9", html)
+            self.assertNotIn("Poison Duration: 3 seconds (75 frames)", html)
             self.assertNotIn("Over 0 Seconds", html)
             with open(os.path.join(root, "data", "references-affixes.json"), encoding="utf-8") as handle:
                 prefix, suffix, *_ = json.load(handle)["sections"]
@@ -1797,9 +1799,10 @@ class TestWikiGenerator(unittest.TestCase):
             self.assertEqual("test", shared["item_type"])
             self.assertIsNone(shared["rare_item_types"])
             self.assertNotIn("Old type", shared["search_text"])
+            expected_old_poison = (damage * 50 + 128) // 256
             self.assertIn({
-                "old": f"+{damage} poison damage over 2 seconds",
-                "new": "Poison Damage: 30",
+                "old": f"+{expected_old_poison} poison damage over 2 seconds",
+                "new": "+9 poison damage over 3 seconds",
                 "status": "changed",
             }, changed["property_rows"])
             self.assertIn({"old": "Affix level 15", "new": "Affix level 15", "status": "same"}, changed["stat_rows"])
@@ -1826,8 +1829,8 @@ class TestWikiGenerator(unittest.TestCase):
             with open(os.path.join(root, "data", "references-automagic.json"), encoding="utf-8") as handle:
                 automatic = json.load(handle)["sections"][0]["comparison_rows"][0]
             self.assertIn({
-                "old": f"+{damage} poison damage over 2 seconds",
-                "new": "Poison Damage: 30",
+                "old": f"+{expected_old_poison} poison damage over 2 seconds",
+                "new": "+9 poison damage over 3 seconds",
                 "status": "changed",
             }, affix_card_contexts(automatic)[0]["property_rows"])
 

@@ -10,6 +10,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
+from d2lib.services.resolver import calculate_poison_damage_total
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
@@ -652,7 +653,7 @@ class SkillAnalyzerService:
                         etype = str(m_row.get('EType', '') or etype).strip().lower()
                         elen = self.get_display_raw_value(m_row, lvl, 'ELen')
                 if etype == 'pois' and elen > 0:
-                    val *= (elen / 256.0)
+                    val = calculate_poison_damage_total(val, elen)
             if line_id == '12':
                 val /= 25.0
             elif line_id in {'31', '36'} and apply_divisor and c2:

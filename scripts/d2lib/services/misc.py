@@ -3,7 +3,7 @@ from typing import List, Dict, Optional, Any, Tuple
 from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_canonical_string, resolve_localized_string
 from d2lib.models import MiscItemDTO, MiscGroupDTO
 from d2lib.services.item_types import ItemTypeTaxonomy
-from d2lib.services.resolver import PropertyResolverService
+from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
 from d2lib.services.base import _status_for_row
 from d2lib.utils import slugify
 
@@ -243,10 +243,10 @@ class MiscAnalyzerService:
         return "other", "Other Materials"
 
     def _socket_slot_labels(self) -> Dict[str, str]:
-        weapon = (resolve_localized_string(self.repo, "StrGemX3") or "Weapons").rstrip(": ").strip()
-        armor = (resolve_localized_string(self.repo, "StrGemX4") or "Armor").rstrip(": ").strip()
-        helm = (resolve_localized_string(self.repo, "StrGemX1") or "Helms").rstrip(": ").strip()
-        shield = (resolve_localized_string(self.repo, "StrGemX2") or "Shields").rstrip(": ").strip()
+        weapon = (resolve_localized_string(self.repo, "StrGemX3") or "Weapons").rstrip(":： ").strip()
+        armor = (resolve_localized_string(self.repo, "StrGemX4") or "Armor").rstrip(":： ").strip()
+        helm = (resolve_localized_string(self.repo, "StrGemX1") or "Helms").rstrip(":： ").strip()
+        shield = (resolve_localized_string(self.repo, "StrGemX2") or "Shields").rstrip(":： ").strip()
         return {
             "weapon": weapon,
             "helm": f"{armor}/{helm}",
@@ -270,18 +270,22 @@ class MiscAnalyzerService:
         effects: Dict[str, List[str]] = {}
         effects_by_slot: Dict[str, List[str]] = {}
         for slot_key, prefix in slot_prefixes:
-            slot_effects = []
-            for i in range(1, 4):
-                prop_code = gem_row.get(f"{prefix}{i}Code", "").strip()
-                if prop_code and prop_code != "0":
-                    resolved = self.resolver.resolve_property(
-                        prop_code,
-                        gem_row.get(f"{prefix}{i}Param", ""),
-                        gem_row.get(f"{prefix}{i}Min", ""),
-                        gem_row.get(f"{prefix}{i}Max", ""),
-                    )["resolved_text"]
-                    if resolved:
-                        slot_effects.append(resolved)
+            raw_slot_props = [
+                (
+                    gem_row.get(f"{prefix}{i}Code", "").strip(),
+                    gem_row.get(f"{prefix}{i}Param", ""),
+                    gem_row.get(f"{prefix}{i}Min", ""),
+                    gem_row.get(f"{prefix}{i}Max", ""),
+                )
+                for i in range(1, 4)
+                if gem_row.get(f"{prefix}{i}Code", "").strip()
+                and gem_row.get(f"{prefix}{i}Code", "").strip() != "0"
+            ]
+            slot_effects = [
+                dto["resolved_text"]
+                for dto in resolve_property_sequence(self.resolver, raw_slot_props)
+                if dto.get("resolved_text")
+            ]
             if slot_effects:
                 effects_by_slot[slot_key] = slot_effects
                 effects[slot_labels[slot_key]] = slot_effects

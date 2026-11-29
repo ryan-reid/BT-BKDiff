@@ -9,7 +9,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.models import AnalyzedItemDTO, RunewordDTO, BaseItemDTO, BaseItemFamilyDTO
-from d2lib.services.resolver import PropertyResolverService
+from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
 from d2lib.services.item_types import ItemTypeTaxonomy
 
 
@@ -85,11 +85,12 @@ class ItemAnalyzerService:
     def analyze_unique(self, row: Dict[str, str]) -> AnalyzedItemDTO:
         idx = row.get('index', '').strip()
         item_code = row.get('code', '').strip()
-        props = []
-        for i in range(1, 13):
-            code = row.get(f'prop{i}', '').strip()
-            if code and code != 'xxx':
-                props.append(self.resolver.resolve_property(code, row.get(f'par{i}', ''), row.get(f'min{i}', ''), row.get(f'max{i}', '')))
+        raw_props = [
+            (row.get(f'prop{i}', ''), row.get(f'par{i}', ''), row.get(f'min{i}', ''), row.get(f'max{i}', ''))
+            for i in range(1, 13)
+            if row.get(f'prop{i}', '').strip() and row.get(f'prop{i}', '').strip() != 'xxx'
+        ]
+        props = resolve_property_sequence(self.resolver, raw_props)
         return {
             "id": idx, "display_name": self.repo.get_string(idx),
             "canonical_name": resolve_canonical_string(self.repo, idx) or idx,
@@ -114,11 +115,12 @@ class ItemAnalyzerService:
                     rune_levels.append(int(self.misc.get(r_code, {}).get("levelreq", "") or 0))
                 except ValueError:
                     pass
-        props = []
-        for i in range(1, 8):
-            code = row.get(f'T1Code{i}', '').strip()
-            if code and code != 'xxx':
-                props.append(self.resolver.resolve_property(code, row.get(f'T1Param{i}', ''), row.get(f'T1Min{i}', ''), row.get(f'T1Max{i}', '')))
+        raw_props = [
+            (row.get(f'T1Code{i}', ''), row.get(f'T1Param{i}', ''), row.get(f'T1Min{i}', ''), row.get(f'T1Max{i}', ''))
+            for i in range(1, 8)
+            if row.get(f'T1Code{i}', '').strip() and row.get(f'T1Code{i}', '').strip() != 'xxx'
+        ]
+        props = resolve_property_sequence(self.resolver, raw_props)
 
         itype = row.get('itype1', '').strip()
         base_items = []
@@ -155,19 +157,18 @@ class ItemAnalyzerService:
             if not gem_row:
                 continue
 
-            properties = []
-            for slot in range(1, 4):
-                code = gem_row.get(f'{socket_group}Mod{slot}Code', '').strip()
-                if not code or code == 'xxx':
-                    continue
-                properties.append(
-                    self.resolver.resolve_property(
-                        code,
-                        gem_row.get(f'{socket_group}Mod{slot}Param', ''),
-                        gem_row.get(f'{socket_group}Mod{slot}Min', ''),
-                        gem_row.get(f'{socket_group}Mod{slot}Max', ''),
-                    )
+            raw_rune_props = [
+                (
+                    gem_row.get(f'{socket_group}Mod{slot}Code', '').strip(),
+                    gem_row.get(f'{socket_group}Mod{slot}Param', ''),
+                    gem_row.get(f'{socket_group}Mod{slot}Min', ''),
+                    gem_row.get(f'{socket_group}Mod{slot}Max', ''),
                 )
+                for slot in range(1, 4)
+                if gem_row.get(f'{socket_group}Mod{slot}Code', '').strip()
+                and gem_row.get(f'{socket_group}Mod{slot}Code', '').strip() != 'xxx'
+            ]
+            properties = resolve_property_sequence(self.resolver, raw_rune_props)
 
             if properties:
                 results.append(
@@ -211,27 +212,30 @@ class ItemAnalyzerService:
 
     def analyze_set_item(self, row: Dict[str, str]) -> AnalyzedItemDTO:
         idx = row.get('index', '').strip()
-        props = []
-        for i in range(1, 10):
-            code = row.get(f'prop{i}', '').strip()
-            if code and code != 'xxx':
-                props.append(self.resolver.resolve_property(code, row.get(f'par{i}', ''), row.get(f'min{i}', ''), row.get(f'max{i}', '')))
+        raw_props = [
+            (row.get(f'prop{i}', ''), row.get(f'par{i}', ''), row.get(f'min{i}', ''), row.get(f'max{i}', ''))
+            for i in range(1, 10)
+            if row.get(f'prop{i}', '').strip() and row.get(f'prop{i}', '').strip() != 'xxx'
+        ]
+        props = resolve_property_sequence(self.resolver, raw_props)
 
         # Partial Set Bonuses (on the item itself)
         partial_props = []
         for i in range(1, 6):
             # i=1 -> 2 items, i=2 -> 3 items, etc.
             piece_count = i + 1
-            piece_properties = []
-            for suffix in ['a', 'b']:
-                code = row.get(f'aprop{i}{suffix}', '').strip()
-                if code and code != 'xxx' and code != '0':
-                    piece_properties.append(self.resolver.resolve_property(
-                        code, 
-                        row.get(f'apar{i}{suffix}', ''), 
-                        row.get(f'amin{i}{suffix}', ''), 
-                        row.get(f'amax{i}{suffix}', '')
-                    ))
+            raw_piece_props = [
+                (
+                    row.get(f'aprop{i}{suffix}', ''),
+                    row.get(f'apar{i}{suffix}', ''),
+                    row.get(f'amin{i}{suffix}', ''),
+                    row.get(f'amax{i}{suffix}', ''),
+                )
+                for suffix in ['a', 'b']
+                if row.get(f'aprop{i}{suffix}', '').strip()
+                and row.get(f'aprop{i}{suffix}', '').strip() not in ('xxx', '0')
+            ]
+            piece_properties = resolve_property_sequence(self.resolver, raw_piece_props)
             if piece_properties:
                 partial_props.append({
                     "count": piece_count,

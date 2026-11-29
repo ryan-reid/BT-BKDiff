@@ -1816,7 +1816,7 @@ class RecipePresentationBuilder:
 
         repo = self.analyzer.repo
         charms_lbl = resolve_localized_string(repo, "Charm") or "Charms"
-        weapons_lbl = resolve_localized_string(repo, "StrGemX3").rstrip(": ").strip() or "Weapons"
+        weapons_lbl = resolve_localized_string(repo, "StrGemX3").rstrip(":： ").strip() or "Weapons"
         shields_lbl = resolve_localized_string(repo, "shlds") or "Shields"
         armor_lbl = resolve_localized_string(repo, "armor")
         wearables_lbl = "Armor & Wearables" if (not armor_lbl or armor_lbl.lower() == "armor") else armor_lbl

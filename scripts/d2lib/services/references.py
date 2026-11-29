@@ -10,7 +10,7 @@ from d2lib.repository import (
     resolve_difficulty_name,
     resolve_localized_string,
 )
-from d2lib.services.resolver import PropertyResolverService
+from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, resolve_property_sequence
 
 
 class AffixTier(NamedTuple):
@@ -597,17 +597,20 @@ class ReferenceAnalyzerService:
         return []
 
     def _monster_property_series(self, row: Dict[str, str]) -> List[Dict[str, str]]:
-        properties: List[Dict[str, str]] = []
-        for index in range(1, 7):
-            code = str(row.get(f"prop{index}", "")).strip()
-            if not code:
-                continue
-            param = str(row.get(f"par{index}", "")).strip()
-            min_val = str(row.get(f"min{index}", "")).strip()
-            max_val = str(row.get(f"max{index}", "")).strip()
-            text = self.resolver.resolve_property(code, param, min_val, max_val).get("resolved_text", "")
-            properties.append({"code": code, "text": text or code})
-        return properties
+        raw_props = [
+            (
+                str(row.get(f"prop{index}", "")).strip(),
+                str(row.get(f"par{index}", "")).strip(),
+                str(row.get(f"min{index}", "")).strip(),
+                str(row.get(f"max{index}", "")).strip(),
+            )
+            for index in range(1, 7)
+            if str(row.get(f"prop{index}", "")).strip()
+        ]
+        return [
+            {"code": dto["code"], "text": dto.get("resolved_text", "") or dto["code"]}
+            for dto in resolve_property_sequence(self.resolver, raw_props)
+        ]
 
     def _property_series(
         self,
@@ -619,16 +622,21 @@ class ReferenceAnalyzerService:
         max_suffix: str,
         count: int,
     ) -> List[Dict[str, Any]]:
+        raw_props = [
+            (
+                str(row.get(f"{prefix}{index}{code_suffix}", "")).strip(),
+                str(row.get(f"{prefix}{index}{param_suffix}", "")).strip(),
+                str(row.get(f"{prefix}{index}{min_suffix}", "")).strip(),
+                str(row.get(f"{prefix}{index}{max_suffix}", "")).strip(),
+            )
+            for index in range(1, count + 1)
+            if str(row.get(f"{prefix}{index}{code_suffix}", "")).strip()
+        ]
         properties: List[Dict[str, Any]] = []
         cold_duration = None
-        for index in range(1, count + 1):
-            code_key = f"{prefix}{index}{code_suffix}"
-            code = str(row.get(code_key, "")).strip()
+        for code, param, min_val, max_val in collapse_raw_properties(raw_props):
             if not code:
                 continue
-            param = str(row.get(f"{prefix}{index}{param_suffix}", "")).strip()
-            min_val = str(row.get(f"{prefix}{index}{min_suffix}", "")).strip()
-            max_val = str(row.get(f"{prefix}{index}{max_suffix}", "")).strip()
             prop_dto = self.resolver.resolve_property(code, param, min_val, max_val)
             text = prop_dto.get("resolved_text", "")
             normalized_code = prop_dto.get("canonical_code") or code.lower()

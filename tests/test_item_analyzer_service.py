@@ -660,6 +660,77 @@ class TestTaxonomyAndMiscLocalization(unittest.TestCase):
             member["quality_bonus_summary"],
         )
 
+    def test_misc_emerald_poison_consolidated_and_zhtw_colon_stripped(self):
+        from d2lib.services.misc import MiscAnalyzerService
+        from d2lib.services.resolver import PropertyResolverService
+
+        tables = {
+            "itemtypes": [
+                {"Code": "gem4", "ItemType": "Perfect Gem", "Equiv1": "gem", "UICategory": "gems"},
+                {"Code": "gem", "ItemType": "Gem", "Equiv1": "misc", "UICategory": "gems"},
+            ],
+            "armor": [],
+            "weapons": [],
+            "misc": [
+                {"name": "Perfect Emerald", "namestr": "gpg", "code": "gpg", "type": "gem4", "level": "18", "quest": "", "spawnable": "1"},
+                {"name": "Flawless Emerald", "namestr": "glg", "code": "glg", "type": "gem4", "level": "15", "quest": "", "spawnable": "1"},
+            ],
+            "gems": [
+                {
+                    "name": "Perfect Emerald", "code": "gpg",
+                    "weaponMod1Code": "pois-min", "weaponMod1Param": "0", "weaponMod1Min": "307", "weaponMod1Max": "307",
+                    "weaponMod2Code": "pois-max", "weaponMod2Param": "0", "weaponMod2Min": "307", "weaponMod2Max": "307",
+                    "weaponMod3Code": "pois-len", "weaponMod3Param": "0", "weaponMod3Min": "125", "weaponMod3Max": "125",
+                    "helmMod1Code": "dex", "helmMod1Param": "0", "helmMod1Min": "20", "helmMod1Max": "20",
+                    "shieldMod1Code": "",
+                },
+                {
+                    "name": "Flawless Emerald", "code": "glg",
+                    "weaponMod1Code": "pois-min", "weaponMod1Param": "0", "weaponMod1Min": "101", "weaponMod1Max": "101",
+                    "weaponMod2Code": "pois-max", "weaponMod2Param": "0", "weaponMod2Min": "101", "weaponMod2Max": "101",
+                    "weaponMod3Code": "pois-len", "weaponMod3Param": "0", "weaponMod3Min": "152", "weaponMod3Max": "152",
+                    "helmMod1Code": "",
+                    "shieldMod1Code": "",
+                },
+            ],
+            "properties": [
+                {"code": "dmg-pois", "func1": "15", "stat1": "poisonmindam", "stat2": "poisonmaxdam", "stat3": "poisonlength"},
+                {"code": "dex", "func1": "1", "stat1": "dexterity"},
+            ],
+            "itemstatcost": [
+                {"Stat": "dexterity", "descfunc": "19", "descstrpos": "ModStr1b"},
+            ],
+            "charstats": [],
+            "skills": [],
+            "skilldesc": [],
+            "monstats": [],
+            "montype": [],
+            "runes": [],
+        }
+        strings = {
+            "gpg": "完美綠寶石",
+            "gems": "寶石",
+            "StrGemX1": "頭盔：",
+            "StrGemX2": "盾牌：",
+            "StrGemX3": "武器：",
+            "StrGemX4": "護甲：",
+            "strModPoisonDamage": "%+d poison damage over %d seconds",
+            "ModStr1b": "%+d to Dexterity",
+        }
+        repo = self._StubRepo(tables, strings)
+        repo.locale = "zhTW"
+        resolver = PropertyResolverService(repo, property_groups=[])
+        groups = MiscAnalyzerService(repo, resolver).analyze_misc_items()
+        members_by_code = {m["code"]: m for m in groups[0]["members"]}
+        self.assertIn("武器", members_by_code["gpg"]["socket_effects"])
+        self.assertEqual(["+150 poison damage over 5 seconds"], members_by_code["gpg"]["socket_effects"]["武器"])
+        self.assertIn("護甲/頭盔", members_by_code["gpg"]["socket_effects"])
+        self.assertEqual(["+60 poison damage over 6 seconds"], members_by_code["glg"]["socket_effects"]["武器"])
+        self.assertEqual(
+            "+100 poison damage over 7 seconds",
+            resolver.resolve_property("dmg-pois", "179", "143", "143")["resolved_text"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

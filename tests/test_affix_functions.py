@@ -162,7 +162,7 @@ class TestAffixFunctions(unittest.TestCase):
             "magicprefix": [affix("Penalty", ("str", -20, -5, ""))],
         }, {"positive": "+%d to Strength", "negative": "-%d to Strength"})
         groups = affix_function_groups(ReferenceAnalyzerService(repo))
-        self.assertEqual(("-20--5 to Strength",), groups[0]["rows"][0]["roll_ranges"])
+        self.assertEqual(("-(5-20) to Strength",), groups[0]["rows"][0]["roll_ranges"])
 
     def test_nested_property_groups_resolve(self):
         repo = Repository({
