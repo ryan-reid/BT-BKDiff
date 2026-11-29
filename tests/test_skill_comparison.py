@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
-from d2lib.services.skill_comparison import SkillComparisonService
+from d2lib.services.skill_comparison import SkillComparisonService, row_diff
 from d2lib.wiki.comparison import skill_card_context
 from d2lib.wiki.renderers import WikiRenderer, comparison_cell_content
 from d2lib.wiki.generator import WikiContentBuilder
@@ -181,6 +181,11 @@ class TestSkillComparison(unittest.TestCase):
         skill_rec = next(rec for rec in card["records"] if rec["id"] == "skills:holy bolt")
         row = next(r for r in skill_rec["rows"] if r["label"] == "skilldesc")
         self.assertEqual("Skill description note", row["old_note"])
+
+    def test_row_diff_treats_zero_and_empty_as_equal(self):
+        rows = row_diff({"Param5": "0"}, {"Param5": ""})
+        self.assertEqual([{"label": "Param5", "old": "0", "new": "", "status": "unchanged"}], rows)
+        self.assertEqual([], row_diff({"Param5": ""}, {"Param5": ""}))
 
     def test_numeric_links_use_ids_and_legacy_markdown_is_not_read(self):
         self.tables["skills"][0]["srvmissile"] = "55"

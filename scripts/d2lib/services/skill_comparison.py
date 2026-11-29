@@ -122,7 +122,7 @@ def _extract_param_numbers(expr: str) -> List[str]:
 def _safe_eval_arith(expr: str) -> Optional[float]:
     try:
         node = ast.parse(expr.strip(), mode="eval")
-    except SyntaxError:
+    except (SyntaxError, RecursionError):
         return None
 
     def _eval(n: ast.AST) -> float:
@@ -142,7 +142,7 @@ def _safe_eval_arith(expr: str) -> Optional[float]:
 
     try:
         return _eval(node)
-    except (ValueError, ZeroDivisionError):
+    except (ValueError, ZeroDivisionError, RecursionError):
         return None
 
 
@@ -331,8 +331,10 @@ def row_diff(old, new):
         before, after = value(old, field), value(new, field)
         if not before and not after:
             continue
-        result.append({"label": field, "old": before, "new": after,
-                       "status": "unchanged" if before == after else "changed"})
+        # D2 reads an empty numeric cell as 0, so a "0"↔"" diff is a no-op and
+        # must not mark a skill modified (raw display values are preserved).
+        status = "unchanged" if before == after or {before, after} <= {"", "0"} else "changed"
+        result.append({"label": field, "old": before, "new": after, "status": status})
     return result
 
 
