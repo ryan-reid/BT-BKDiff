@@ -679,5 +679,216 @@ class TestRecipesServiceMultiLocale(unittest.TestCase):
             self.assertIn(_locale_strings(locale)["ModStr2m"], aug_title)
 
 
+class TestRecipesBugFixesBatch3(unittest.TestCase):
+    """Frozen regression tests for #86 (corruptions) and #87 (socketing, pierce, resolve_output, raw)."""
+
+    def test_op18_named_unique_duplicate_amulet_brick_and_dsd_refund(self):
+        tables = _frozen_tables()
+        tables["itemtypes"].extend([
+            {"ItemType": "Small Shield", "Code": "shie", "Equiv1": "shld"},
+            {"ItemType": "Paladin Shield", "Code": "ashd", "Equiv1": "shld"},
+        ])
+        tables["armor"].append({"name": "Zakarum Shield", "namestr": "pac", "code": "pac", "type": "ashd", "level": "61"})
+        tables["weapons"].append({"name": "Hydra Bow", "namestr": "6lw", "code": "6lw", "type": "bow", "level": "85"})
+        tables["misc"].append({"name": "Zod Rune", "namestr": "r33", "code": "r33", "type": "rune", "level": "69", "levelreq": "69"})
+        tables["uniqueitems"].extend([
+            {"index": "Windforce", "code": "6lw", "prop1": "allskills", "min1": "1", "max1": "1"},
+            {"index": "Dragonscale", "code": "pac", "prop1": "allskills", "min1": "1", "max1": "1"},
+            {"index": "The Cranium Basher", "code": "pac", "prop1": "allskills", "min1": "1", "max1": "1"},
+        ])
+        tables["cubemain"] = [
+            # Parent brick rows for weapons & armor uniques (op=16, val=300)
+            {"description": "Brick", "enabled": "1", "input 1": "weap,uni", "input 2": "dsd", "op": "16", "param": "369", "value": "300", "output": "usetype,rar", "output b": "dsd", "mod 1": "corruption2"},
+            {"description": "Brick", "enabled": "1", "input 1": "armo,uni", "input 2": "dsd", "op": "16", "param": "369", "value": "300", "output": "usetype,rar", "output b": "dsd", "mod 1": "corruption2"},
+            # Named unique op=18 exact roll val=1000
+            {"description": "Windforce", "enabled": "1", "input 1": "Windforce", "input 2": "dsd", "op": "18", "param": "369", "value": "1000", "output": "useitem", "output b": "dsd", "output c": "r33", "mod 1": "corruption2", "mod 2": "sock", "mod 2 min": "6", "mod 2 max": "6"},
+            # Duplicate op=18 val=1000 sharing in1="Dragonscale"
+            {"description": "Dragonscale", "enabled": "1", "input 1": "Dragonscale", "input 2": "dsd", "op": "18", "param": "369", "value": "1000", "output": "useitem", "output b": "dsd", "output c": "r33", "mod 1": "corruption2", "mod 2": "sock", "mod 2 min": "3", "mod 2 max": "3"},
+            {"description": "The Cranium Basher", "enabled": "1", "input 1": "Dragonscale", "input 2": "dsd", "op": "18", "param": "369", "value": "1000", "output": "useitem", "output b": "dsd", "output c": "r33", "mod 1": "corruption2", "mod 2": "sock", "mod 2 min": "6", "mod 2 max": "6"},
+            # Child weapon subtype so weap,uni is suppressed as parent-only
+            {"description": "Bow Sock", "enabled": "1", "input 1": "bow,uni", "input 2": "dsd", "op": "16", "param": "369", "value": "1000", "output": "useitem", "output b": "dsd", "mod 1": "corruption2", "mod 2": "sock", "mod 2 min": "1", "mod 2 max": "1"},
+            {"description": "Armor Sock", "enabled": "1", "input 1": "tors,uni", "input 2": "dsd", "op": "16", "param": "369", "value": "1000", "output": "useitem", "output b": "dsd", "mod 1": "corruption2", "mod 2": "sock", "mod 2 min": "1", "mod 2 max": "1"},
+            # amu,uni inherits Brick from amul,uni, and std (consumable) stays separate from dsd (refunded via output b)
+            {"description": "Brick", "enabled": "1", "input 1": "amul,uni", "input 2": "std", "op": "16", "param": "369", "value": "300", "output": "usetype,rar", "output b": "brk", "mod 1": "corruption2"},
+            {"description": "Amulet", "enabled": "1", "input 1": "amu,uni", "input 2": "std", "op": "16", "param": "369", "value": "1000", "output": "useitem", "mod 1": "corruption2", "mod 2": "sock", "mod 2 min": "1", "mod 2 max": "1"},
+            {"description": "Brick", "enabled": "1", "input 1": "amul,uni", "input 2": "dsd", "op": "16", "param": "369", "value": "300", "output": "usetype,rar", "output b": "dsd", "mod 1": "corruption2"},
+            {"description": "Amulet", "enabled": "1", "input 1": "amu,uni", "input 2": "dsd", "op": "16", "param": "369", "value": "1000", "output": "useitem", "output b": "dsd", "mod 1": "corruption2", "mod 2": "sock", "mod 2 min": "1", "mod 2 max": "1"},
+        ]
+        strings = dict(_locale_strings("enUS"))
+        strings.update({
+            "shie": "Shields",
+            "ashd": "Paladin Shields",
+            "r33": "Zod Rune",
+            "Windforce": "Windforce",
+            "Dragonscale": "Dragonscale",
+            "The Cranium Basher": "The Cranium Basher",
+        })
+        repo = FrozenRecipeRepo(tables, strings, locale="enUS")
+        analyzer = CubeAnalyzerService(repo)
+        raw = analyzer.analyze_raw_recipes(include_removed=False)
+        groups = analyzer.analyze_all_recipes()
+        pages = RecipePresentationBuilder(analyzer, raw, groups).build()
+
+        sections = {s["id"]: s for s in pages["corruptions"]["sections"]}
+        self.assertIn("standard-corruptions", sections)
+        self.assertIn("divine-corruptions", sections)
+        self.assertNotIn("either-standard-corruptions", sections)
+
+        divine_cards = {c["title"]: c for c in sections["divine-corruptions"]["summaries"]}
+        wf = divine_cards["Windforce + The Divine Standard"]
+        self.assertEqual(
+            [
+                ("30%", "Brick", "1-300"),
+                ("69.9%", "Successful corruption roll", "301-999"),
+                ("0.1%", "Socketed (6)", "1000"),
+            ],
+            [(o["chance"], o["label"], o["range"]) for o in wf["outcomes"]],
+        )
+        self.assertEqual("+ The Divine Standard, Zod Rune", wf["outcomes"][2]["detail"])
+
+        ds = divine_cards["Dragonscale + The Divine Standard"]
+        self.assertEqual(4, len(ds["outcomes"]))
+        self.assertEqual(("0%", "Socketed (6)", "1000"), (ds["outcomes"][3]["chance"], ds["outcomes"][3]["label"], ds["outcomes"][3]["range"]))
+        self.assertIn("Duplicate roll 1000 (The Cranium Basher)", ds["outcomes"][3]["detail"])
+
+        # amu,uni inherits 30% Brick from amul,uni, suppresses Amulets (Unique), and separates std vs dsd
+        self.assertNotIn("Amulets (Unique) + Standard of Heroes", {c["title"] for c in sections["standard-corruptions"]["summaries"]})
+        self.assertNotIn("Amulets (Unique) + The Divine Standard", divine_cards)
+        std_amu = next(c for c in sections["standard-corruptions"]["summaries"] if c["title"].startswith("Amulet (Unique)"))
+        dsd_amu = divine_cards["Amulet (Unique) + The Divine Standard"]
+        self.assertEqual([("30%", "Brick", "1-300"), ("70%", "Socketed (1)", "301-1000")], [(o["chance"], o["label"], o["range"]) for o in std_amu["outcomes"]])
+        self.assertEqual("", std_amu["outcomes"][1]["detail"])
+        self.assertEqual("+ The Divine Standard", dsd_amu["outcomes"][1]["detail"])
+
+    def test_socketing_tiers_pierce_tiers_op_conditions_dyes_and_raw_filtering(self):
+        tables = _frozen_tables()
+        tables["itemtypes"].extend([
+            {"ItemType": "Helmet", "Code": "helm", "Equiv1": "armo"},
+            {"ItemType": "Bow Quiver", "Code": "bowq", "Equiv1": "misc"},
+        ])
+        tables["properties"].extend([
+            {"code": "att", "func1": "1", "stat1": "tohit"},
+            {"code": "levelreq", "func1": "1", "stat1": "item_levelreq", "*Tooltip": "Required Level: #"},
+            {"code": "mag%/lvl", "func1": "1", "stat1": "item_find_magic_perlevel"},
+            {"code": "dyewhite1", "func1": "1", "stat1": "dyewhite"},
+            {"code": "dyeblack1", "func1": "1", "stat1": "dyeblack"},
+            {"code": "dyed1", "func1": "1", "stat1": "dyed"},
+            {"code": "state", "func1": "1", "stat1": "state"},
+        ])
+        tables["itemstatcost"].extend([
+            {"*ID": "12", "Stat": "level"},
+            {"*ID": "371", "Stat": "dyewhite", "descfunc": "3", "descval": "", "descstrpos": "dw1", "descstrneg": "dw1"},
+            {"*ID": "372", "Stat": "dyeblack", "descfunc": "3", "descval": "", "descstrpos": "db1", "descstrneg": "db1"},
+            {"*ID": "373", "Stat": "dyed", "descfunc": "0", "descval": "", "descstrpos": "dyed", "descstrneg": "dyed"},
+            {"Stat": "tohit", "descfunc": "1", "descval": "1", "descstrpos": "ModStr1e"},
+            {"Stat": "item_levelreq"},
+            {"Stat": "item_find_magic_perlevel", "descfunc": "2", "descval": "1", "descstrpos": "ModStr2m"},
+            {"Stat": "state", "descfunc": "1", "descval": "1", "descstrpos": "ModState"},
+        ])
+        tables["misc"].extend([
+            {"name": "Arrows", "namestr": "aqv", "code": "aqv", "type": "bowq", "level": "1"},
+            {"name": "Scroll of Town Portal", "namestr": "tsc", "code": "tsc", "type": "misc", "level": "1"},
+            {"name": "Chipped Amethyst", "namestr": "gcv", "code": "gcv", "type": "gem", "level": "1"},
+            {"name": "El Rune", "namestr": "r01", "code": "r01", "type": "rune", "level": "11"},
+            {"name": "Black Dye", "namestr": "db1", "code": "db1", "type": "spot", "level": "1"},
+            {"name": "Dye Cleanser", "namestr": "1dr", "code": "1dr", "type": "spot", "level": "1"},
+        ])
+        tables["magicprefix"].extend([
+            {"Name": "Gelid", "mod1code": "pierce-cold", "mod1min": "1", "mod1max": "1"},
+            {"Name": "Gelid", "mod1code": "pierce-cold", "mod1min": "1", "mod1max": "2"},
+            {"Name": "Gelid", "mod1code": "pierce-cold", "mod1min": "1", "mod1max": "3"},
+            {"Name": "Gelid", "mod1code": "pierce-cold", "mod1min": "1", "mod1max": "4"},
+            {"Name": "Gelid", "mod1code": "pierce-cold", "mod1min": "2", "mod1max": "8"},
+        ])
+        tables["cubemain"] = [
+            # Larzuk 3 tiers for torsos: Normal/Inf/Sup=6, Mag=1-2, Rare/Set/Uni/Crf=1
+            {"description": "Armor", "enabled": "1", "input 1": "tors,nor,nos", "input 2": "lmr", "output": "useitem", "mod 1": "sock", "mod 1 min": "6", "mod 1 max": "6"},
+            {"description": "Armor Sup", "enabled": "1", "input 1": "tors,hiq,nos", "input 2": "lmr", "output": "useitem", "mod 1": "sock", "mod 1 min": "6", "mod 1 max": "6"},
+            {"description": "Armor Mag", "enabled": "1", "input 1": "tors,mag,nos", "input 2": "lmr", "output": "useitem", "mod 1": "sock", "mod 1 min": "1", "mod 1 max": "2"},
+            {"description": "Armor Uni", "enabled": "1", "input 1": "tors,uni,nos", "input 2": "lmr", "output": "useitem", "mod 1": "sock", "mod 1 min": "1", "mod 1 max": "1"},
+            # Pierce 5 tiers + sunder
+            {"description": "Gelid SC", "enabled": "1", "input 1": "cm1,mag", "input 2": "r20", "input 3": "gpr", "input 4": "xa2", "output": "useitem,pre=2", "mod 1": "pierce-cold", "mod 1 min": "1", "mod 1 max": "1"},
+            {"description": "Gelid Ring", "enabled": "1", "input 1": "ring,mag", "input 2": "r20", "input 3": "gpr", "input 4": "xa2", "output": "useitem,pre=3", "mod 1": "pierce-cold", "mod 1 min": "1", "mod 1 max": "2"},
+            {"description": "Gelid Amul", "enabled": "1", "input 1": "amu,mag", "input 2": "r20", "input 3": "gpr", "input 4": "xa2", "output": "useitem,pre=4", "mod 1": "pierce-cold", "mod 1 min": "1", "mod 1 max": "3"},
+            {"description": "Gelid Weapon", "enabled": "1", "input 1": "weap,mag", "input 2": "r20", "input 3": "gpr", "input 4": "xa2", "output": "useitem,pre=5", "mod 1": "pierce-cold", "mod 1 min": "1", "mod 1 max": "4"},
+            {"description": "Gelid Armor", "enabled": "1", "input 1": "tors,mag", "input 2": "r20", "input 3": "gpr", "input 4": "xa2", "output": "useitem,pre=6", "mod 1": "pierce-cold", "mod 1 min": "2", "mod 1 max": "8"},
+            {"description": "Gelid Sunder", "enabled": "1", "input 1": "PreCrafted Cold Rupture", "input 2": "r20", "input 3": "gpr", "input 4": "xa2", "output": "Crafted Cold Rupture"},
+            # Arrows op=3 level 25+ & 40+
+            {"description": "Arrows 25", "enabled": "1", "op": "3", "param": "12", "value": "25", "input 1": "aqv", "input 2": "tsc", "output": "aqv", "mod 1": "sock", "mod 1 min": "2", "mod 1 max": "2", "mod 2": "mag%/lvl", "mod 2 min": "4", "mod 2 max": "4"},
+            {"description": "Arrows 40", "enabled": "1", "op": "3", "param": "12", "value": "40", "input 1": "aqv", "input 2": "tsc", "output": "aqv", "mod 1": "sock", "mod 1 min": "3", "mod 1 max": "3", "mod 2": "mag%/lvl", "mod 2 min": "4", "mod 2 max": "4"},
+            # Dye apply & Remove Black
+            {"description": "Black", "enabled": "1", "op": "16", "param": "373", "value": "0", "input 1": "tors", "input 2": "db1", "output": "useitem", "mod 1": "state", "mod 1 param": "234", "mod 1 min": "1", "mod 1 max": "1", "mod 2": "dyeblack1", "mod 2 min": "1", "mod 2 max": "1", "mod 3": "dyed1", "mod 3 min": "1", "mod 3 max": "1"},
+            {"description": "Remove Black", "enabled": "1", "op": "18", "param": "372", "value": "1", "input 1": "tors", "input 2": "1dr", "output": "useitem", "mod 1": "state", "mod 1 param": "234", "mod 1 min": "-1", "mod 1 max": "-1", "mod 2": "dyeblack1", "mod 2 min": "-1", "mod 2 max": "-1", "mod 3": "dyed1", "mod 3 min": "-1", "mod 3 max": "-1"},
+            # Tempered weapon matching retail blank-enabled row (should be 'added', not 'modified')
+            {"description": "Tempered Weapon", "enabled": "1", "input 1": "weap,tmp", "input 2": "r01", "input 3": "gcv", "output": "useitem", "mod 1": "levelreq", "mod 1 min": "2", "mod 1 max": "2", "mod 2": "att", "mod 2 min": "30", "mod 2 max": "50"},
+        ]
+        retail_tables = {
+            "cubemain": [
+                {"description": "Tempered Weapon", "enabled": "", "input 1": "weap,tmp", "output": "useitem"},
+                {"description": "Removed Retail", "enabled": "1", "input 1": "amu", "output": "rin"},
+            ]
+        }
+        strings = dict(_locale_strings("enUS"))
+        strings.update({
+            "LootFilterTemperedRarity": "Tempered",
+            "helm": "Helmet",
+            "aqv": "Arrows",
+            "tsc": "Scroll of Town Portal",
+            "gcv": "Chipped Amethyst",
+            "r01": "El Rune",
+            "db1": "Dyed: Black",
+            "1dr": "Dye Cleanser",
+            "dw1": "Dyed: White",
+            "dyed": "dyed",
+            "ModStr1e": "to Attack Rating",
+            "StrItemLevelReq": "Required Level:",
+            "ModState": "Grants State:",
+        })
+        repo = FrozenRecipeRepo(tables, strings, locale="enUS")
+        retail_repo = FrozenRecipeRepo(retail_tables, strings, locale="enUS")
+        analyzer = CubeAnalyzerService(repo, retail_repo)
+        raw_inc_removed = analyzer.analyze_raw_recipes(include_removed=True)
+        groups = analyzer.analyze_all_recipes()
+        pages = RecipePresentationBuilder(analyzer, raw_inc_removed, groups).build()
+
+        # No [Extra: anywhere in raw outputs or pierce results
+        for r in raw_inc_removed:
+            self.assertFalse(any("[Extra:" in out for out in r["outputs"]), r)
+
+        # Larzuk split into 3 distinct tiers (6, 1-2, 1)
+        sock_sec = next(s for s in pages["reforge_upgrade"]["sections"] if s["id"] == "sockets")
+        lmr_rows = [r for r in sock_sec["rows"] if "Larzuk" in r["description"]]
+        self.assertEqual(3, len(lmr_rows))
+        self.assertEqual(
+            {"Socketed (1)", "Socketed (1-2)", "Socketed (6)"},
+            {r["description"].split(":", 1)[0] for r in lmr_rows},
+        )
+
+        # Pierce preserves 5 distinct tiers + sunder and includes (Magic) qualifier without [Extra:
+        pierce_rows = pages["pierce"]["families"]
+        self.assertEqual(6, len(pierce_rows))
+        self.assertEqual(["1% to Enemy Cold Resistance", "1-2% to Enemy Cold Resistance", "1-3% to Enemy Cold Resistance", "1-4% to Enemy Cold Resistance", "2-8% to Enemy Cold Resistance"], [r["property"] for r in pierce_rows[:5]])
+        self.assertIn("Rings (Magic)", pierce_rows[1]["item_types"])
+        self.assertNotIn("[Extra:", pierce_rows[0]["result"])
+
+        # Arrows op=3 Level requirement, Remove Black vs Black, Tempered Weapon multi-mod
+        raw_by_desc = {r["description"]: r for r in raw_inc_removed}
+        self.assertIn("Requires: Character Level 40+", raw_by_desc["Arrows 40"]["inputs"])
+        self.assertIn("Socketed (3)", raw_by_desc["Arrows 40"]["outputs"][0])
+        self.assertEqual(["Armor (Not Dyed)", "Dyed: Black"], raw_by_desc["Black"]["inputs"])
+        self.assertIn("Dyed: Black", raw_by_desc["Black"]["outputs"][0])
+        self.assertEqual(["Armor (Dyed: Black)", "Dye Cleanser"], raw_by_desc["Remove Black"]["inputs"])
+        self.assertIn("Removes Black Dye", raw_by_desc["Remove Black"]["outputs"][0])
+        self.assertIn("Required Level: 2", raw_by_desc["Tempered Weapon"]["outputs"][0])
+        self.assertIn("+30-50 to Attack Rating", raw_by_desc["Tempered Weapon"]["outputs"][0])
+
+        # Retail blank enabled='' is excluded so BK Tempered Weapon is 'added', and raw_page excludes 'Removed Retail'
+        self.assertEqual("added", raw_by_desc["Tempered Weapon"]["status"])
+        self.assertFalse(CubeAnalyzerService._is_enabled_recipe_row({"description": "x", "enabled": "", "input 1": "amu", "output": "rin"}))
+        raw_descs = [r["description"] for r in pages["raw"]["rows"]]
+        self.assertNotIn("Removed Retail", raw_descs)
+        self.assertEqual(15, len(raw_descs))
+
+
 if __name__ == "__main__":
     unittest.main()
