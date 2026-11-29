@@ -4,6 +4,7 @@ from typing import Any, NamedTuple
 
 from jinja2 import Environment, nodes
 from jinja2.visitor import NodeTransformer
+from markupsafe import Markup
 
 
 DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html"})
@@ -29,6 +30,8 @@ class LocaleSlots:
         slot = (kind, *key)
         if slot in self.values:
             raise ValueError(f"Duplicate locale slot {slot!r}")
+        if kind == "html" and not isinstance(value, Markup):
+            raise ValueError(f"HTML locale slot {slot!r} must contain escaped markup")
         marker = f"\ue000wiki-locale-{len(self.values)}\ue001" if self.primary else ""
         self.values[slot] = str(value)
         return marker
@@ -55,3 +58,15 @@ class _KeepLocaleOutputs(NodeTransformer):
 class LocaleSlotEnvironment(Environment):
     def _parse(self, source, name, filename):
         return _KeepLocaleOutputs().visit(super()._parse(source, name, filename))
+
+
+class _InlineLocaleValues(NodeTransformer):
+    def visit_Call(self, node, *args, **kwargs):
+        if isinstance(node.node, nodes.Name) and node.node.name == "locale_slot":
+            return self.visit(node.args[0], *args, **kwargs)
+        return self.generic_visit(node, *args, **kwargs)
+
+
+class PlainLocaleEnvironment(Environment):
+    def _parse(self, source, name, filename):
+        return _InlineLocaleValues().visit(super()._parse(source, name, filename))

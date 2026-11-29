@@ -17,7 +17,8 @@ ASSET_SOURCE_DIR = os.path.join(D2LIB_DIR, "wiki_assets")
 from d2lib.utils import slugify
 from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.locale_slots import (
-    DIRECT_LOCALE_TEMPLATES, LocaleSlotEnvironment, LocaleSlots, SlottedPage, plain_locale_slot,
+    DIRECT_LOCALE_TEMPLATES, LocaleSlotEnvironment, LocaleSlots, PlainLocaleEnvironment, SlottedPage,
+    plain_locale_slot,
 )
 from d2lib.wiki.publication import WikiPageDTO, WikiSiteDTO
 from d2lib.wiki.routes import WikiRoutes
@@ -67,7 +68,7 @@ def comparison_cell_content(label, value, other, side, note="", other_note="", *
 
 
 class WikiRenderer:
-    def __init__(self, template_dir: str = TEMPLATE_DIR, *, environment_type=Environment):
+    def __init__(self, template_dir: str = TEMPLATE_DIR, *, environment_type=PlainLocaleEnvironment):
         self.environment = environment_type(
             loader=FileSystemLoader(template_dir),
             autoescape=select_autoescape(["html", "xml"]),
@@ -98,6 +99,7 @@ class HtmlWikiRenderer:
     def __init__(self, template_dir: str = TEMPLATE_DIR):
         self.renderer = WikiRenderer(template_dir)
         self.template_dir = template_dir
+        self._slot_html_renderer = None
         self._slot_renderer = None
 
     def render_page(self, page: WikiPageDTO, site: WikiSiteDTO) -> str:
@@ -120,9 +122,14 @@ class HtmlWikiRenderer:
                 continue
 
             slots = LocaleSlots(primary=primary)
-            if not primary and self._slot_renderer is None:
-                self._slot_renderer = WikiRenderer(self.template_dir, environment_type=LocaleSlotEnvironment)
-            renderer = self.renderer if primary else self._slot_renderer
+            if primary:
+                if self._slot_html_renderer is None:
+                    self._slot_html_renderer = WikiRenderer(self.template_dir, environment_type=Environment)
+                renderer = self._slot_html_renderer
+            else:
+                if self._slot_renderer is None:
+                    self._slot_renderer = WikiRenderer(self.template_dir, environment_type=LocaleSlotEnvironment)
+                renderer = self._slot_renderer
             html = self._render_page(page, site, translator, catalog, renderer=renderer, locale_slot=slots)
             if not primary and html:
                 raise ValueError(f"Locale collection emitted markup on '{path}'")

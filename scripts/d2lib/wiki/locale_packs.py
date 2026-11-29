@@ -497,20 +497,29 @@ class LocalePackBuilder:
         used = set()
         bindings = []
 
-        def add(kind, elem_id, position, source):
-            parts = tuple(
-                keys[int(part)] if index % 2 else part
-                for index, part in enumerate(_SLOT_MARKER_RE.split(source))
-                if part
-            )
-            slot_keys = [part for part in parts if isinstance(part, tuple)]
+        def add(kind, elem_id, position, source, marker):
             expected_kind = "html" if kind == "html" else "text"
-            if any(key[0] != expected_kind for key in slot_keys):
-                raise ValueError(f"Unexpected locale slot kind on '{page_key}' at element {elem_id}")
-            used.update(slot_keys)
-            binding = _SlotBinding(kind, elem_id, position, parts, "")
-            primary = binding.resolve(values)
-            bindings.append(binding._replace(primary=primary))
+            if marker:
+                key = keys[int(marker[1])]
+                if key[0] != expected_kind:
+                    raise ValueError(f"Unexpected locale slot kind on '{page_key}' at element {elem_id}")
+                parts = (key,)
+                used.add(key)
+                primary = values[key]
+            else:
+                parts = tuple(
+                    keys[int(part)] if index % 2 else part
+                    for index, part in enumerate(_SLOT_MARKER_RE.split(source))
+                    if part
+                )
+                slot_keys = [part for part in parts if isinstance(part, tuple)]
+                if any(key[0] != expected_kind for key in slot_keys):
+                    raise ValueError(f"Unexpected locale slot kind on '{page_key}' at element {elem_id}")
+                used.update(slot_keys)
+                primary = "".join(values[part] if isinstance(part, tuple) else part for part in parts)
+            if kind == "attr":
+                primary = html.unescape(primary)
+            bindings.append(_SlotBinding(kind, elem_id, position, parts, primary))
             return primary
 
         for elem in doc.by_id.values():
@@ -518,9 +527,8 @@ class LocalePackBuilder:
                 if value and "\ue000wiki-locale-" in value:
                     if name not in LOCALIZABLE_ATTR_SET:
                         raise ValueError(f"Unsupported locale slot attribute '{name}' on '{page_key}'")
-                    elem.attrs[idx] = (name, add("attr", elem.elem_id, name, value))
+                    elem.attrs[idx] = (name, add("attr", elem.elem_id, name, value, _SLOT_MARKER_RE.fullmatch(value)))
 
-            has_elements = any(isinstance(child, _Elem) for child in elem.children)
             position = 0
             for idx, child in enumerate(elem.children):
                 if isinstance(child, _Elem):
@@ -528,10 +536,11 @@ class LocalePackBuilder:
                 elif isinstance(child, _Text) and "\ue000wiki-locale-" in child.text:
                     marker = _SLOT_MARKER_RE.fullmatch(child.text)
                     if marker and keys[int(marker[1])][0] == "html" and len(elem.children) == 1:
-                        elem.children[idx] = _Raw(add("html", elem.elem_id, None, child.text))
+                        elem.children[idx] = _Raw(add("html", elem.elem_id, None, child.text, marker))
                     else:
+                        has_elements = position or any(isinstance(node, _Elem) for node in elem.children[idx + 1:])
                         kind = "segment" if has_elements else "text"
-                        child.text = add(kind, elem.elem_id, position, child.text)
+                        child.text = add(kind, elem.elem_id, position, child.text, marker)
 
         if used != values.keys():
             missing = sorted(values.keys() - used, key=repr)[:3]

@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 from jinja2 import DictLoader
+from markupsafe import Markup
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
 
@@ -18,13 +19,13 @@ class TestLocalePacks(unittest.TestCase):
         first = primary("Damage", "property-one")
         second = primary("Damage", "property-two")
         tooltip = primary('Roll "value"', "tooltip")
-        highlight = primary("<strong>Damage:</strong> 5", "roll", kind="html")
+        highlight = primary(Markup("<strong>Damage:</strong> 5"), "roll", kind="html")
         markup = f'<p title="{tooltip}"><span>{first}</span> {second}<small>{highlight}</small></p>'
         localized = LocaleSlots(primary=False)
         localized("Damage", "property-one")
         localized("Schaden", "property-two")
         localized('Wert "würfeln"', "tooltip")
-        localized("<strong>Schaden:</strong> <mark>5</mark>", "roll", kind="html")
+        localized(Markup("<strong>Schaden:</strong> <mark>5</mark>"), "roll", kind="html")
 
         builder = LocalePackBuilder("enUS", ["enUS", "deDE"])
         builder.set_primary_slots("page", markup, primary.values)

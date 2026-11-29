@@ -99,7 +99,7 @@
   <p id="base-runeword-notice" class="muted" hidden>{{ locale_slot(t("bases.runeword_notice"), "base-filters.bases.runeword_notice") }} <a href="{{ site_root }}bases/">{{ locale_slot(t("bases.clear_runeword_filter"), "base-filters.bases.clear_runeword_filter") }}</a></p>
   <div class="family-list">
     {% for family in families %}
-    {% set family_id = (family.group_key|default(''), family.members[0].code, loop.index0) %}
+    {% set family_id = (family.group_key|default(''), family.members[0].code if family.members else '', loop.index0) %}
     <div class="family-container" 
          data-search="{{ family.search_text }}"
          data-base-group="{{ family.group_key or family.group|lower }}"
