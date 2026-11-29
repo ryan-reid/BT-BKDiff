@@ -50,14 +50,6 @@ def load_json_db_lists(db_dir: str) -> Dict[str, List[Dict[str, Any]]]:
     return types
 
 
-def load_json_db(db_dir: str) -> Dict[str, Dict[str, Any]]:
-    lists = load_json_db_lists(db_dir)
-    return {
-        t: index_items_by_identity(lists[t], _DB_FAMILY_MAP[t])
-        for t in ('uniques', 'sets', 'runewords')
-    }
-
-
 def run(new_db_dir: str, old_db_dir: str, out_dir: str):
     remove_stale_markdown_reports(out_dir)
     remove_stale_html_reports(out_dir)
