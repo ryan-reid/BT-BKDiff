@@ -13,7 +13,9 @@ import subprocess
 import warnings
 from pathlib import Path
 
-VERSION = 10
+from d2lib.wiki.item_helpers import duplicate_item_discriminator
+
+VERSION = 11
 UPSTREAM = 'https://github.com/BaronBeefStick/BKDiablo-Ascenstion'
 PRIMARY = {'uniqueitems': ('unique', 'index'), 'setitems': ('set', 'index'),
            'runes': ('runeword', 'Name'), 'weapons': ('base', 'code'),
@@ -89,11 +91,36 @@ def parse_table(data):
     return rows
 
 
+def disambiguated_table_keys(table, rows, key_col):
+    if table != 'uniqueitems':
+        return [(row.get(key_col, ''), row) for row in rows]
+    groups = {}
+    for row in rows:
+        identity = row.get(key_col, '')
+        groups.setdefault(identity, []).append(row)
+    resolved = []
+    for row in rows:
+        identity = row.get(key_col, '')
+        group = groups.get(identity, [])
+        if not identity or identity.lower() in ('expansion', 'null') or len(group) <= 1:
+            resolved.append((identity, row))
+            continue
+        distinct_discs = {duplicate_item_discriminator(candidate, 'unique') for candidate in group}
+        distinct_discs.discard('')
+        if len(distinct_discs) > 1:
+            disc = duplicate_item_discriminator(row, 'unique')
+            resolved.append((f'{identity}|{disc}' if disc else identity, row))
+        else:
+            resolved.append((identity, row))
+    return resolved
+
+
 class Snapshot:
     """Current semantic analyzer over one complete, isolated data snapshot."""
     def __init__(self, tables, skill_id_by_name=None):
         self.tables = tables
         self.indexes = {}
+        self.row_keys = {}
         self.ambiguous = set()
         self.type_cache = {}
         self._runeword_bases = None
@@ -103,14 +130,16 @@ class Snapshot:
             if tables[table] and key not in tables[table][0]:
                 raise ValueError(f'Unsupported identity column: {table}/{key}')
             index = {}
-            for row in tables[table]:
-                identity = row.get(key, '')
+            row_keys = {}
+            for identity, row in disambiguated_table_keys(table, tables[table], key):
                 if not identity or identity.lower() in ('expansion', 'null'):
                     continue
                 if identity in index:
                     self.ambiguous.add((table, identity))
                 index[identity] = row
+                row_keys[id(row)] = identity
             self.indexes[table] = index
+            self.row_keys[table] = row_keys
         self.casefold_keys = {}
         for table in ('properties', 'itemstatcost', 'skills'):
             folded = {}
@@ -236,7 +265,8 @@ class Snapshot:
         return self._runeword_bases
 
     def state(self, table, row):
-        self.require(table, row[KEYS[table]])
+        row_key = self.row_keys.get(table, {}).get(id(row), row[KEYS[table]])
+        self.require(table, row_key)
         item = clean(self._normalize_item(row))
         if 'gemapplytype' in item:
             item['gemapplytype'] = GEM_APPLY_TYPE.get(item['gemapplytype'], item['gemapplytype'])
@@ -443,11 +473,13 @@ class HistoryCollector:
                 first_table = table not in seen_tables
                 seen_tables.add(table)
                 current = {}
+                raw_keys = {}
                 for raw_key, row in snapshot.indexes[table].items():
                     identity = self.canonical(f'{family}:{raw_key}')
                     if identity in current:
                         raise ValueError(f'Alias collision: {identity}')
                     current[identity] = row
+                    raw_keys[identity] = raw_key
                 old = previous.get(table, {})
                 next_states = {}
                 for identity in sorted(old.keys() | current.keys()):
@@ -459,7 +491,7 @@ class HistoryCollector:
                     # Presence is evidence even if a shared gameplay dependency is missing.
                     # A duplicate primary identity, however, cannot identify an individual item.
                     first_seen_now = False
-                    if record['first'] is None and identity in current and (table, current[identity][KEYS[table]]) not in snapshot.ambiguous:
+                    if record['first'] is None and identity in current and (table, raw_keys[identity]) not in snapshot.ambiguous:
                         kind = 'first_recorded' if first_table else 'recorded_after_gap' if table in interrupted or identity in old else 'added'
                         event = dict(event_base, kind=kind, changes=[], causes=[])
                         record['first'] = event
@@ -521,9 +553,19 @@ class HistoryCollector:
 
 def item_history(artifact, family, row, aliases=None):
     key = row.get('code' if family == 'base' else 'Name' if family == 'runeword' else 'index', '')
-    identity = f'{family}:{key}'
-    seen = set()
-    while identity in (aliases or {}) and identity not in seen:
-        seen.add(identity)
-        identity = aliases[identity]
-    return artifact['items'].get(identity) or {'id': identity, 'coverage': 'unavailable', 'events': []}
+    candidates = []
+    if family == 'unique':
+        disc = duplicate_item_discriminator(row, 'unique')
+        if disc:
+            candidates.append(f'{family}:{key}|{disc}')
+    candidates.append(f'{family}:{key}')
+    items = artifact.get('items', {})
+    for raw_identity in candidates:
+        identity = raw_identity
+        seen = set()
+        while identity in (aliases or {}) and identity not in seen:
+            seen.add(identity)
+            identity = aliases[identity]
+        if identity in items:
+            return items[identity]
+    return {'id': candidates[-1], 'coverage': 'unavailable', 'events': []}

@@ -1812,7 +1812,7 @@ class TestWikiGenerator(unittest.TestCase):
                 self.assertEqual("Removed", affixes["of Old Venom"]["status"])
                 removed, = affix_card_contexts(affixes["of Old Venom"])
                 self.assertIsNone(removed["rare_item_types"])
-                self.assertFalse(removed["affix_spawnable"])
+                self.assertTrue(removed["affix_spawnable"])
 
             with open(os.path.join(root, "references", "automagic", "index.html"), encoding="utf-8") as handle:
                 automagic_html = handle.read()

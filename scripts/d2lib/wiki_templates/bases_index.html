@@ -155,8 +155,8 @@
           {% for row in comp.stat_rows %}
           {% set label = t_stat(row) %}
           <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, "old", always_label=true), "base.stat", item_id, row.key|default(""), loop.index0, "old", kind="html") }}</span>
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, "new", always_label=true), "base.stat", item_id, row.key|default(""), loop.index0, "new", kind="html") }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, "old", always_label=true, status=row.status), "base.stat", item_id, row.key|default(""), loop.index0, "old", kind="html") }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, "new", always_label=true, status=row.status), "base.stat", item_id, row.key|default(""), loop.index0, "new", kind="html") }}</span>
           </div>
           {% endfor %}
 
@@ -165,8 +165,8 @@
           {% for row in comp.property_rows %}
           {% set label = t_stat(row) %}
           <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, "old"), "base.property", item_id, row.key|default(""), loop.index0, "old", kind="html") }}</span>
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, "new"), "base.property", item_id, row.key|default(""), loop.index0, "new", kind="html") }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, "old", status=row.status), "base.property", item_id, row.key|default(""), loop.index0, "old", kind="html") }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, "new", status=row.status), "base.property", item_id, row.key|default(""), loop.index0, "new", kind="html") }}</span>
           </div>
           {% endfor %}
           {% endif %}

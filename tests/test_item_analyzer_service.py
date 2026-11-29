@@ -91,6 +91,7 @@ class TestItemAnalyzerService(unittest.TestCase):
             [
                 {
                     "rune": "Ber",
+                    "socket_group": "weapon",
                     "properties": [
                         {
                             "code": "crush",
@@ -110,6 +111,7 @@ class TestItemAnalyzerService(unittest.TestCase):
                 },
                 {
                     "rune": "Tir",
+                    "socket_group": "weapon",
                     "properties": [
                         {
                             "code": "mana-kill",
@@ -730,6 +732,122 @@ class TestTaxonomyAndMiscLocalization(unittest.TestCase):
             "+100 poison damage over 7 seconds",
             resolver.resolve_property("dmg-pois", "179", "143", "143")["resolved_text"],
         )
+
+    def test_base_runeword_set_item_and_misc_regression_fixes(self):
+        from d2lib.services.misc import MiscAnalyzerService
+        from d2lib.services.resolver import PropertyResolverService
+        from d2lib.wiki.comparison import base_item_comparison_context, item_comparison_context
+
+        tables = {
+            "itemtypes": [
+                {"Code": "armo", "ItemType": "Armor"},
+                {"Code": "tors", "ItemType": "Body Armor", "Equiv1": "armo"},
+                {"Code": "boot", "ItemType": "Boots", "Equiv1": "armo", "MaxSockets1": "1", "MaxSockets2": "2", "MaxSockets3": "3", "MaxSocketsLevelThreshold1": "48", "MaxSocketsLevelThreshold2": "74"},
+                {"Code": "shld", "ItemType": "Shield", "Equiv1": "armo"},
+                {"Code": "ashd", "ItemType": "Auric Shields", "Equiv1": "shld"},
+                {"Code": "pala", "ItemType": "Paladin Item", "Equiv1": "clas"},
+                {"Code": "circ", "ItemType": "Circlet", "Equiv1": "armo"},
+                {"Code": "weap", "ItemType": "Weapon"},
+                {"Code": "swor", "ItemType": "Sword", "Equiv1": "weap"},
+                {"Code": "hamm", "ItemType": "Hammer", "Equiv1": "weap"},
+                {"Code": "hpot", "ItemType": "Healing Potion", "UICategory": "potis"},
+                {"Code": "rpot", "ItemType": "Rejuv Potion", "UICategory": "potis"},
+                {"Code": "play", "ItemType": "Player Body Part"},
+            ],
+            "armor": [
+                {"name": "Boots", "namestr": "lbt", "code": "lbt", "normcode": "lbt", "type": "boot", "minac": "2", "maxac": "3", "mindam": "5", "maxdam": "10", "gemsockets": "3", "nodurability": "0", "durability": "12", "spawnable": "1"},
+                {"name": "Gilded Shield", "namestr": "pa9", "code": "pa9", "normcode": "pa9", "type": "ashd", "minac": "144", "maxac": "168", "mindam": "20", "maxdam": "28", "gemsockets": "4", "durability": "50", "spawnable": "1"},
+                {"name": "Circlet", "namestr": "ci0", "code": "ci0", "normcode": "ci0", "ubercode": "ci2", "ultracode": "ci3", "type": "circ", "minac": "20", "maxac": "30", "gemsockets": "2", "spawnable": "1"},
+                {"name": "Coronet", "namestr": "ci1", "code": "ci1", "normcode": "ci1", "ubercode": "ci2", "ultracode": "ci3", "type": "circ", "minac": "30", "maxac": "40", "gemsockets": "2", "spawnable": "1"},
+                {"name": "Tiara", "namestr": "ci2", "code": "ci2", "normcode": "ci1", "ubercode": "ci2", "ultracode": "ci3", "type": "circ", "minac": "40", "maxac": "50", "gemsockets": "3", "spawnable": "1"},
+                {"name": "Diadem", "namestr": "ci3", "code": "ci3", "normcode": "ci1", "ubercode": "ci2", "ultracode": "ci3", "type": "circ", "minac": "50", "maxac": "60", "gemsockets": "3", "spawnable": "1"},
+            ],
+            "weapons": [
+                {"name": "Phase Blade", "namestr": "7cr", "code": "7cr", "normcode": "7cr", "type": "swor", "mindam": "31", "maxdam": "35", "gemsockets": "6", "nodurability": "1", "durability": "1", "spawnable": "1"},
+                {"name": "Hellforge Hammer", "namestr": "hfh", "code": "hfh", "normcode": "hfh", "type": "hamm", "mindam": "6", "maxdam": "15", "quest": "25", "spawnable": "0"},
+                {"name": "Wirt's Leg", "namestr": "leg", "code": "leg", "normcode": "leg", "type": "hamm", "mindam": "2", "maxdam": "8", "spawnable": ""},
+            ],
+            "qualityitems": [
+                {"armor": "1", "boots": "0", "weapon": "1", "mod1code": "ease", "mod1param": "0", "mod1min": "-5", "mod1max": "-25"},
+                {"armor": "1", "boots": "1", "weapon": "0", "mod1code": "red-dmg", "mod1param": "0", "mod1min": "1", "mod1max": "2"},
+            ],
+            "gems": [
+                {"code": "r07", "weaponMod1Code": "pois-min", "weaponMod1Min": "10", "weaponMod1Max": "10", "helmMod1Code": "res-pois", "helmMod1Min": "30", "helmMod1Max": "30", "shieldMod1Code": "res-pois", "shieldMod1Min": "35", "shieldMod1Max": "35"},
+                {"code": "r26", "weaponMod1Code": "str", "weaponMod1Min": "10", "weaponMod1Max": "10", "helmMod1Code": "hp", "helmMod1Min": "20", "helmMod1Max": "20", "shieldMod1Code": "res-fire-max", "shieldMod1Min": "5", "shieldMod1Max": "5"},
+            ],
+            "sets": [{"index": "Civerb's Vestments", "name": "Civerb's Vestments"}],
+            "setitems": [
+                {"index": "Civerb's Ward", "set": "Civerb's Vestments", "item": "pa9", "add func": "1", "aprop1a": "hp", "amin1a": "50", "amax1a": "50", "aprop2a": "res-pois", "amin2a": "40", "amax2a": "40"},
+                {"index": "Civerb's Icon", "set": "Civerb's Vestments", "item": "pa9", "add func": "2"},
+                {"index": "Civerb's Cudgel", "set": "Civerb's Vestments", "item": "7cr", "add func": "", "aprop1a": "str", "amin1a": "15", "amax1a": "15"},
+            ],
+            "misc": [
+                {"name": "Full Rejuvenation Potion", "namestr": "rvl", "code": "rvl", "type": "rpot", "quest": "0", "spawnable": "1", "level": "1"},
+                {"name": "Healing Potion", "namestr": "hpo", "code": "hpo", "type": "hpot", "quest": "", "spawnable": "0", "UICatOverride": "Null", "level": "1"},
+                {"name": "Ear", "namestr": "ear", "code": "ear", "type": "play", "quest": "", "spawnable": "0", "level": "1"},
+            ],
+            "properties": [
+                {"code": "ease", "func1": "1", "stat1": "item_req_percent"},
+                {"code": "red-dmg", "func1": "1", "stat1": "normal_damage_reduction"},
+                {"code": "res-pois", "func1": "1", "stat1": "poisonresist"},
+                {"code": "res-fire-max", "func1": "1", "stat1": "maxfireresist"},
+                {"code": "hp", "func1": "1", "stat1": "maxhp"},
+                {"code": "str", "func1": "1", "stat1": "strength"},
+            ],
+            "itemstatcost": [
+                {"Stat": "item_req_percent", "descfunc": "2", "descval": "2", "descstrpos": "ModStrReq"},
+                {"Stat": "normal_damage_reduction", "descfunc": "3", "descval": "2", "descstrpos": "ModStrRedDmg"},
+                {"Stat": "poisonresist", "descfunc": "2", "descval": "2", "descstrpos": "ModStrResPois"},
+                {"Stat": "maxfireresist", "descfunc": "4", "descval": "1", "descstrpos": "ModStrMaxFire"},
+                {"Stat": "maxhp", "descfunc": "1", "descval": "1", "descstrpos": "ModStrLife"},
+                {"Stat": "strength", "descfunc": "1", "descval": "1", "descstrpos": "ModStrStr"},
+            ],
+            "automagic": [], "charstats": [], "skills": [], "skilldesc": [], "monstats": [], "montype": [], "runes": [],
+        }
+        strings = {
+            "ModStrReq": "Requirements", "ModStrRedDmg": "Damage Reduced by", "ModStrResPois": "Poison Resist",
+            "ModStrMaxFire": "to Maximum Fire Resist", "ModStrLife": "to Life", "ModStrStr": "to Strength",
+            "StrGemX1": "Helms:", "StrGemX2": "Shields:", "StrGemX3": "Weapons:", "StrGemX4": "Armor:",
+            "r07L": "Tal", "r26L": "Vex", "potis": "Potions", "rvl": "Full Rejuvenation Potion", "ear": "Ear",
+        }
+        repo = self._StubRepo(tables, strings)
+        resolver = PropertyResolverService(repo, property_groups=[])
+        families = BaseItemAnalyzerService(repo, resolver).analyze_base_items()
+        members = {m["code"]: m for f in families for m in f["members"]}
+        self.assertEqual({"1-48": 1, "49-74": 2, "75+": 3}, members["lbt"]["max_sockets_by_ilvl"])
+        self.assertNotIn("Requirements -25--5%", members["lbt"]["quality_bonus_summary"])
+        self.assertEqual(["Damage Reduced by 1-2"], members["lbt"]["quality_bonus_summary"])
+        self.assertEqual(0, members["7cr"]["durability"])
+        self.assertNotIn("hfh", members)
+        self.assertNotIn("leg", members)
+        self.assertEqual("smite_damage", base_item_comparison_context(members["pa9"], None)["stat_rows"][1]["key"])
+        self.assertEqual("kick_damage", base_item_comparison_context(members["lbt"], None)["stat_rows"][1]["key"])
+        ci_by_head = {f["members"][0]["code"]: [m["code"] for m in f["members"]] for f in families if f["members"][0]["code"] in ("ci0", "ci1")}
+        self.assertEqual({"ci0": ["ci0"], "ci1": ["ci1", "ci2", "ci3"]}, ci_by_head)
+
+        svc = ItemAnalyzerService(repo, resolver)
+        spirit = svc.analyze_runeword({"Name": "Runeword130", "*Rune Name": "Spirit", "Rune1": "r07", "itype1": "shld", "itype2": "swor"})
+        self.assertEqual(["shield", "weapon"], [rp["socket_group"] for rp in spirit["rune_properties"]])
+        exile = svc.analyze_runeword({"Name": "Runeword37", "*Rune Name": "Exile", "Rune1": "r26", "itype1": "pala"})
+        # Single-slot runewords must still carry socket_group so comparison keys
+        # stay stable against multi-slot runewords (no false removed+added).
+        self.assertEqual("shield", exile["rune_properties"][0]["socket_group"])
+        self.assertEqual("+5% to Maximum Fire Resist", exile["rune_properties"][0]["properties"][0]["resolved_text"])
+
+        cudgel = svc.analyze_set_item(tables["setitems"][2])
+        self.assertEqual(["+15 to Strength"], [p["resolved_text"] for p in cudgel["properties"]])
+        self.assertIsNone(cudgel["partial_set_properties"])
+        ward = svc.analyze_set_item(tables["setitems"][0])
+        ctx = item_comparison_context(ward, "set", None)
+        prop_texts = [r["new"] for r in ctx["property_rows"]]
+        self.assertIn("+50 to Life (With Civerb's Icon)", prop_texts)
+        self.assertIn("Poison Resist 40% (With Civerb's Cudgel)", prop_texts)
+
+        misc_groups = MiscAnalyzerService(repo, resolver).analyze_misc_items()
+        misc_by_code = {m["code"]: g["category_key"] for g in misc_groups for m in g["members"]}
+        self.assertEqual("potis", misc_by_code.get("rvl"))
+        self.assertEqual("other", misc_by_code.get("ear"))
+        self.assertNotIn("hpo", misc_by_code)
 
 
 if __name__ == "__main__":

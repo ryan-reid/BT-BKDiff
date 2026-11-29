@@ -32,11 +32,11 @@ def clear_highlight_cache() -> None:
     _HIGHLIGHT_CACHE.clear()
 
 
-def highlight_comparison(value: str, other: str, side: str) -> Markup:
+def highlight_comparison(value: str, other: str, side: str, status: str = "") -> Markup:
     text, baseline = str(value or ""), str(other or "")
     if not text:
         return Markup('<span class="diff-empty">&mdash;</span>')
-    if text == baseline:
+    if text == baseline or status == "same":
         return escape(text)
     cache_key = (text, baseline, side)
     cached = _HIGHLIGHT_CACHE.get(cache_key)
@@ -56,13 +56,13 @@ def highlight_comparison(value: str, other: str, side: str) -> Markup:
     return result
 
 
-def comparison_cell_content(label, value, other, side, note="", other_note="", *, always_label=False):
-    content = highlight_comparison(value, other, side)
+def comparison_cell_content(label, value, other, side, note="", other_note="", *, always_label=False, status=""):
+    content = highlight_comparison(value, other, side, status)
     if label or always_label:
         content = Markup("<strong>{}:</strong> ").format(escape(label)) + content
     if note:
         content += Markup('<small class="comparison-note">{}</small>').format(
-            highlight_comparison(note, other_note, side)
+            highlight_comparison(note, other_note, side, status)
         )
     return content
 

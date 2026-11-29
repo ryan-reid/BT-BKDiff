@@ -1,6 +1,6 @@
 from __future__ import annotations
 import re
-from typing import List, Dict, Optional, Any, Tuple
+from typing import List, Dict, Optional, Any, Sequence, Tuple, Union
 from d2lib.repository import (
     D2Repository,
     D2RepositoryProtocol,
@@ -8,7 +8,8 @@ from d2lib.repository import (
     resolve_canonical_string,
     resolve_localized_string,
 )
-from d2lib.models import AnalyzedItemDTO, RunewordDTO, BaseItemDTO, BaseItemFamilyDTO
+from d2lib.models import AnalyzedItemDTO, PartialSetBonusDTO, RunewordDTO, BaseItemDTO, BaseItemFamilyDTO
+from d2lib.services.base import socket_slot_labels
 from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
 from d2lib.services.item_types import ItemTypeTaxonomy
 
@@ -30,6 +31,11 @@ class ItemAnalyzerService:
                 self.sets[index_key] = row
             if name_key and name_key not in self.sets:
                 self.sets[name_key] = row
+        self.set_members_by_set: Dict[str, List[Dict[str, str]]] = {}
+        for set_item_row in repo.get_excel_table('setitems'):
+            s_id = str(set_item_row.get('set', '')).strip()
+            if s_id:
+                self.set_members_by_set.setdefault(s_id, []).append(set_item_row)
         self.gems = {row['code']: row for row in repo.get_excel_table('gems')}
 
     def _resolve_runeword_name(self, rw_key: str, comment_name: str) -> str:
@@ -122,14 +128,15 @@ class ItemAnalyzerService:
         ]
         props = resolve_property_sequence(self.resolver, raw_props)
 
-        itype = row.get('itype1', '').strip()
-        base_items = []
+        base_type_codes: List[str] = []
+        base_items: List[str] = []
         for index in range(1, 7):
             base_type = row.get(f'itype{index}', '').strip()
             if not base_type or base_type == 'xxx':
                 continue
+            base_type_codes.append(base_type)
             base_items.append(self._runeword_base_item_label(base_type))
-        rune_properties = self._resolve_runeword_rune_properties(row, itype)
+        rune_properties = self._resolve_runeword_rune_properties(row, base_type_codes)
 
         return {
             "id": rw_key or name,
@@ -142,41 +149,61 @@ class ItemAnalyzerService:
     def _runeword_base_item_label(self, type_code: str) -> str:
         return self.taxonomy.label(type_code)
 
-    def _resolve_runeword_rune_properties(self, row: Dict[str, str], item_type_code: str) -> List[Dict[str, Any]]:
-        socket_group = self._runeword_socket_group(item_type_code)
-        if not socket_group:
+    def _socket_slot_labels(self) -> Dict[str, str]:
+        return socket_slot_labels(self.repo)
+
+    def _resolve_runeword_rune_properties(
+        self,
+        row: Dict[str, str],
+        item_type_codes: Union[str, Sequence[str]],
+    ) -> List[Dict[str, Any]]:
+        raw_codes = [item_type_codes] if isinstance(item_type_codes, str) else list(item_type_codes)
+        socket_groups: List[str] = []
+        for type_code in raw_codes:
+            group = self._runeword_socket_group(type_code)
+            if group and group not in socket_groups:
+                socket_groups.append(group)
+        if not socket_groups:
             return []
 
+        multi_slot = len(socket_groups) > 1
+        slot_labels = self._socket_slot_labels() if multi_slot else {}
         results: List[Dict[str, Any]] = []
-        for i in range(1, 7):
-            rune_code = row.get(f'Rune{i}', '').strip()
-            if not rune_code or rune_code == 'xxx':
-                continue
+        for socket_group in socket_groups:
+            for i in range(1, 7):
+                rune_code = row.get(f'Rune{i}', '').strip()
+                if not rune_code or rune_code == 'xxx':
+                    continue
 
-            gem_row = self.gems.get(rune_code)
-            if not gem_row:
-                continue
+                gem_row = self.gems.get(rune_code)
+                if not gem_row:
+                    continue
 
-            raw_rune_props = [
-                (
-                    gem_row.get(f'{socket_group}Mod{slot}Code', '').strip(),
-                    gem_row.get(f'{socket_group}Mod{slot}Param', ''),
-                    gem_row.get(f'{socket_group}Mod{slot}Min', ''),
-                    gem_row.get(f'{socket_group}Mod{slot}Max', ''),
-                )
-                for slot in range(1, 4)
-                if gem_row.get(f'{socket_group}Mod{slot}Code', '').strip()
-                and gem_row.get(f'{socket_group}Mod{slot}Code', '').strip() != 'xxx'
-            ]
-            properties = resolve_property_sequence(self.resolver, raw_rune_props)
+                raw_rune_props = [
+                    (
+                        gem_row.get(f'{socket_group}Mod{slot}Code', '').strip(),
+                        gem_row.get(f'{socket_group}Mod{slot}Param', ''),
+                        gem_row.get(f'{socket_group}Mod{slot}Min', ''),
+                        gem_row.get(f'{socket_group}Mod{slot}Max', ''),
+                    )
+                    for slot in range(1, 4)
+                    if gem_row.get(f'{socket_group}Mod{slot}Code', '').strip()
+                    and gem_row.get(f'{socket_group}Mod{slot}Code', '').strip() != 'xxx'
+                ]
+                properties = resolve_property_sequence(self.resolver, raw_rune_props)
 
-            if properties:
-                results.append(
-                    {
+                if properties:
+                    entry: Dict[str, Any] = {
                         "rune": self.repo.get_string(f"{rune_code}L") or self.get_item_name(rune_code),
                         "properties": properties,
+                        # Always carry the socket group so comparison keys are stable
+                        # across single-slot and multi-slot runewords; only the display
+                        # label is gated on multi_slot.
+                        "socket_group": socket_group,
                     }
-                )
+                    if multi_slot:
+                        entry["slot_label"] = slot_labels[socket_group]
+                    results.append(entry)
         return results
 
     def _runeword_socket_group(self, item_type_code: str) -> str:
@@ -186,6 +213,18 @@ class ItemAnalyzerService:
         if "r_off" in categories:
             return "shield"
         if categories & {"r_arm", "r_hel"}:
+            return "helm"
+        chain = set(self.taxonomy.chain(item_type_code))
+        if chain & {
+            "weap", "mele", "miss", "swor", "axe", "mace", "club", "hamm",
+            "scep", "wand", "staf", "bow", "xbow", "spea", "pole", "knif",
+            "jave", "tkni", "taxe", "h2h", "h2h2", "orb", "abow", "aspe", "ajav",
+            "amaz", "assn", "sorc",
+        }:
+            return "weapon"
+        if chain & {"shld", "shie", "ashd", "head", "grim", "pala", "necr"}:
+            return "shield"
+        if chain & {"tors", "helm", "circ", "pelt", "phlm", "armo", "barb", "drui"}:
             return "helm"
         return ""
 
@@ -219,11 +258,16 @@ class ItemAnalyzerService:
         ]
         props = resolve_property_sequence(self.resolver, raw_props)
 
-        # Partial Set Bonuses (on the item itself)
-        partial_props = []
+        # Partial Set Bonuses (on the item itself) driven by add func:
+        # 0 / empty = always active on item; 1 = specific partner items; 2 = equipped piece count.
+        set_id = row.get('set', '').strip()
+        add_func = str(row.get('add func', '') or '').strip()
+        partial_props: List[PartialSetBonusDTO] = []
+        partners = [
+            member for member in self.set_members_by_set.get(set_id, [])
+            if str(member.get('index', '')).strip() != idx
+        ]
         for i in range(1, 6):
-            # i=1 -> 2 items, i=2 -> 3 items, etc.
-            piece_count = i + 1
             raw_piece_props = [
                 (
                     row.get(f'aprop{i}{suffix}', ''),
@@ -236,13 +280,27 @@ class ItemAnalyzerService:
                 and row.get(f'aprop{i}{suffix}', '').strip() not in ('xxx', '0')
             ]
             piece_properties = resolve_property_sequence(self.resolver, raw_piece_props)
-            if piece_properties:
+            if not piece_properties:
+                continue
+            if add_func in ('', '0'):
+                props.extend(piece_properties)
+            elif add_func == '1':
+                bonus: PartialSetBonusDTO = {
+                    "count": 2,
+                    "properties": piece_properties,
+                }
+                if i - 1 < len(partners):
+                    partner_idx = str(partners[i - 1].get('index', '')).strip()
+                    if partner_idx:
+                        bonus["partner_id"] = partner_idx
+                        bonus["partner_name"] = self.repo.get_string(partner_idx) or partner_idx
+                partial_props.append(bonus)
+            else:
                 partial_props.append({
-                    "count": piece_count,
-                    "properties": piece_properties
+                    "count": i + 1,
+                    "properties": piece_properties,
                 })
 
-        set_id = row.get('set', '').strip()
         set_info = self.sets.get(set_id, {})
         is_expansion = set_info.get('version', '0') != '0'
 
@@ -286,9 +344,17 @@ class BaseItemAnalyzerService:
         all_items = self.armor + self.weapons
         code_to_item = {row['code']: row for row in all_items if row.get('code')}
 
+        def _is_spawnable_base(base_row: Dict[str, str]) -> bool:
+            quest_flag = str(base_row.get('quest', '') or '').strip()
+            if quest_flag and quest_flag != '0':
+                return False
+            if 'spawnable' in base_row and str(base_row.get('spawnable', '') or '').strip() != '1':
+                return False
+            return True
+
         for row in all_items:
             code = row.get('code')
-            if not code or code in seen_codes: continue
+            if not code or code in seen_codes or not _is_spawnable_base(row): continue
 
             # Determine if this is a family head (Normal version)
             norm_code = row.get('normcode')
@@ -296,10 +362,19 @@ class BaseItemAnalyzerService:
                 continue # This is an exceptional or elite, we'll find it via its normal version
 
             family_members = [code]
-            if row.get('ubercode') and row.get('ubercode') in code_to_item:
-                family_members.append(row['ubercode'])
-            if row.get('ultracode') and row.get('ultracode') in code_to_item:
-                family_members.append(row['ultracode'])
+            for upgrade_key in ('ubercode', 'ultracode'):
+                upgrade_code = str(row.get(upgrade_key, '') or '').strip()
+                if not upgrade_code or upgrade_code not in code_to_item:
+                    continue
+                if upgrade_code in seen_codes:
+                    continue
+                upgrade_row = code_to_item[upgrade_code]
+                if not _is_spawnable_base(upgrade_row):
+                    continue
+                upgrade_norm = str(upgrade_row.get('normcode', '') or '').strip()
+                if upgrade_norm and upgrade_norm != code and upgrade_norm in code_to_item:
+                    continue
+                family_members.append(upgrade_code)
 
             items_dto = []
             for i, m_code in enumerate(family_members):
@@ -352,8 +427,8 @@ class BaseItemAnalyzerService:
             int(item_type.get('MaxSockets3', '0') or '0')
         ]
         thresholds = [
-            int(item_type.get('MaxSocketsLevelThresholdOne', '25') or '25'),
-            int(item_type.get('MaxSocketsLevelThresholdTwo', '40') or '40')
+            int(item_type.get('MaxSocketsLevelThreshold1') or item_type.get('MaxSocketsLevelThresholdOne') or '25'),
+            int(item_type.get('MaxSocketsLevelThreshold2') or item_type.get('MaxSocketsLevelThresholdTwo') or '40'),
         ]
 
         max_sockets_by_ilvl = {
@@ -396,6 +471,11 @@ class BaseItemAnalyzerService:
 
         speed = to_int(row.get('speed'))
         two_handed_only = row.get('2handed') == '1' and row.get('1or2handed') != '1'
+        type_code_set = set(item_type_chain)
+        if 'minac' in row:
+            damage_kind = "smite" if type_code_set & {"shld", "shie", "ashd"} else "kick" if "boot" in type_code_set else ""
+        else:
+            damage_kind = "weapon"
         tier_key = str(tier or "normal").strip().lower()
         tier_label = self.tier_label(self.repo, tier_key)
 
@@ -421,6 +501,7 @@ class BaseItemAnalyzerService:
             "two_hand_damage_max": to_int(row['2handmaxdam']) if row.get('2handmaxdam', '').strip() else None,
             "throw_damage_min": to_int(row['minmisdam']) if row.get('minmisdam', '').strip() else None,
             "throw_damage_max": to_int(row['maxmisdam']) if row.get('maxmisdam', '').strip() else None,
+            "damage_kind": damage_kind,
             "two_handed_only": two_handed_only,
             "str_req": to_int(row.get('reqstr')),
             "dex_req": to_int(row.get('reqdex')),
@@ -438,7 +519,7 @@ class BaseItemAnalyzerService:
             "quality_bonus_stats": quality_bonus_stats,
             "quality_bonus_summary": quality_bonus_summary,
             "speed": speed,
-            "durability": to_int(row.get('nodurability')) if row.get('nodurability') == '1' else to_int(row.get('durability')),
+            "durability": 0 if str(row.get('nodurability', '')).strip() == '1' else to_int(row.get('durability')),
             "tier_key": tier_key,
             "tier": tier_label,
         }
@@ -776,22 +857,34 @@ class BaseItemAnalyzerService:
         return stats
 
     def _quality_columns_for_item_type(self, item_type_chain: List[str]) -> set:
-        column_map = {
-            'weap': 'weapon',
-            'armo': 'armor',
+        specific_armor_map = {
             'shld': 'shield',
             'shie': 'shield',
             'ashd': 'shield',
+            'boot': 'boots',
+            'glov': 'gloves',
+            'belt': 'belt',
+        }
+        specific_weapon_map = {
             'scep': 'scepter',
             'wand': 'wand',
             'staf': 'staff',
             'bow': 'bow',
             'xbow': 'bow',
-            'boot': 'boots',
-            'glov': 'gloves',
-            'belt': 'belt',
         }
-        return {column for code, column in column_map.items() if code in item_type_chain}
+        columns = set()
+        specific_armor = {col for code, col in specific_armor_map.items() if code in item_type_chain}
+        if specific_armor:
+            columns.update(specific_armor)
+        elif 'armo' in item_type_chain:
+            columns.add('armor')
+
+        specific_weapon = {col for code, col in specific_weapon_map.items() if code in item_type_chain}
+        if specific_weapon:
+            columns.update(specific_weapon)
+        elif 'weap' in item_type_chain:
+            columns.add('weapon')
+        return columns
 
     def _class_restriction_code_for_item_type(self, item_type_chain: List[str]) -> str:
         for code in item_type_chain:

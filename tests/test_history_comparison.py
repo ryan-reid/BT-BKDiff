@@ -99,6 +99,21 @@ class HistoryComparisonTests(unittest.TestCase):
         self.assertTrue(comparison_has_changes({}, availability=[{'status': 'changed'}]))
         self.assertFalse(comparison_has_changes({}, availability=[{'status': 'same'}]))
 
+    def test_analyze_revision_resolves_disambiguated_duplicate_unique_identities(self):
+        self.tables['weapons'].append({'code': 'ax2', 'name': 'Phase Blade', 'type': 'axe', 'mindam': '4', 'maxdam': '9'})
+        self.tables['uniqueitems'] = [
+            {'index': 'Azurewrath', 'code': 'ax'},
+            {'index': 'Azurewrath', 'code': 'ax2'},
+            {'index': 'Rainbow Facet', 'code': 'ax', 'prop1': 'dmg-cold', 'prop4': 'levelup-skill'},
+            {'index': 'Rainbow Facet', 'code': 'ax', 'prop1': 'dmg-ltng', 'prop4': 'death-skill'},
+        ]
+        res_crs = self.analyze(identity='unique:Azurewrath|ax')
+        res_facet = self.analyze(identity='unique:Rainbow Facet|ax:cold-levelup')
+        self.assertEqual('available', res_crs['status'])
+        self.assertEqual('ax', res_crs['source_row']['code'])
+        self.assertEqual('available', res_facet['status'])
+        self.assertEqual('ax', res_facet['source_row']['code'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,8 +1,20 @@
 from __future__ import annotations
 import re
 from typing import List, Dict, Optional, Any
-from d2lib.repository import normalize_d2_value
+from d2lib.repository import D2RepositoryProtocol, normalize_d2_value, resolve_localized_string
 from d2lib.models import ExcelDiffDTO
+
+
+def socket_slot_labels(repo: D2RepositoryProtocol) -> Dict[str, str]:
+    weapon = (resolve_localized_string(repo, "StrGemX3") or "Weapons").rstrip(":： ").strip()
+    armor = (resolve_localized_string(repo, "StrGemX4") or "Armor").rstrip(":： ").strip()
+    helm = (resolve_localized_string(repo, "StrGemX1") or "Helms").rstrip(":： ").strip()
+    shield = (resolve_localized_string(repo, "StrGemX2") or "Shields").rstrip(":： ").strip()
+    return {
+        "weapon": weapon,
+        "helm": f"{armor}/{helm}",
+        "shield": shield,
+    }
 
 def _row_changed(row: Dict[str, str], old_row: Optional[Dict[str, str]]) -> bool:
     if not old_row:
