@@ -123,6 +123,7 @@ class Snapshot:
         self.row_keys = {}
         self.ambiguous = set()
         self.type_cache = {}
+        self._runeword_bases = None
         for table, key in KEYS.items():
             if table not in tables:
                 continue
@@ -139,6 +140,12 @@ class Snapshot:
                 row_keys[id(row)] = identity
             self.indexes[table] = index
             self.row_keys[table] = row_keys
+        self.casefold_keys = {}
+        for table in ('properties', 'itemstatcost', 'skills'):
+            folded = {}
+            for key in self.indexes.get(table, {}):
+                folded.setdefault(key.casefold(), key)
+            self.casefold_keys[table] = folded
         if skill_id_by_name is None:
             skill_id_by_name = {}
             for name, row in self.indexes.get('skills', {}).items():
@@ -148,8 +155,9 @@ class Snapshot:
         self.skill_id_by_name = skill_id_by_name
 
     def require(self, table, key):
-        if table in ('properties', 'itemstatcost', 'skills') and table in self.indexes:
-            key = next((candidate for candidate in self.indexes[table] if candidate.casefold() == key.casefold()), key)
+        folded = self.casefold_keys.get(table)
+        if folded:
+            key = folded.get(key.casefold(), key)
         if (table, key) in self.ambiguous:
             raise ValueError(f'Duplicate identity: {table}/{key}')
         if table not in self.indexes or key not in self.indexes[table]:
@@ -238,6 +246,24 @@ class Snapshot:
                 normalized[par_key] = self._canonical_skill(normalized[par_key])
         return normalized
 
+    def _runeword_base_options(self):
+        if self._runeword_bases is None:
+            bases = []
+            for table in ('weapons', 'armor'):
+                if table not in self.indexes:
+                    raise ValueError(f'Missing dependency: {table}')
+                for code, base in self.indexes[table].items():
+                    base_type = base.get('type')
+                    chain = self.types(base_type, base.get('type2'))
+                    socket_type = self.types(base_type).get(base_type, {})
+                    caps = [int(socket_type.get(f'MaxSockets{i}', '0') or 0) for i in range(1, 4)]
+                    capacity = int(base.get('gemsockets', '0') or 0)
+                    if max(caps):
+                        capacity = min(capacity, max(caps))
+                    bases.append((code, chain, capacity))
+            self._runeword_bases = bases
+        return self._runeword_bases
+
     def state(self, table, row):
         row_key = self.row_keys.get(table, {}).get(id(row), row[KEYS[table]])
         self.require(table, row_key)
@@ -266,18 +292,10 @@ class Snapshot:
                 socket_count = sum(bool(row.get(f'Rune{i}', '') not in ('', 'xxx')) for i in range(1, 7))
                 socket_groups = set()
                 eligible = []
-                for base_table in ('weapons', 'armor'):
-                    if base_table not in self.indexes:
-                        raise ValueError(f'Missing dependency: {base_table}')
-                    for base_code, base in self.indexes[base_table].items():
-                        chain = self.types(base.get('type'), base.get('type2'))
-                        caps = [int(self.types(base.get('type')).get(base.get('type'), {}).get(f'MaxSockets{i}', '0') or 0) for i in range(1, 4)]
-                        capacity = int(base.get('gemsockets', '0') or 0)
-                        if max(caps):
-                            capacity = min(capacity, max(caps))
-                        if included.intersection(chain) and not excluded.intersection(chain) and capacity >= socket_count:
-                            eligible.append(base_code)
-                            socket_groups.add('weapon' if 'weap' in chain else 'shield' if 'shld' in chain else 'helm')
+                for base_code, chain, capacity in self._runeword_base_options():
+                    if included.intersection(chain) and not excluded.intersection(chain) and capacity >= socket_count:
+                        eligible.append(base_code)
+                        socket_groups.add('weapon' if 'weap' in chain else 'shield' if 'shld' in chain else 'helm')
                 result['Eligible bases'] = sorted(eligible)
                 for key, code in row.items():
                     if re.fullmatch('Rune[1-6]', key) and code and code != 'xxx':
@@ -293,6 +311,8 @@ class Snapshot:
 
 
 def differences(before, after):
+    if before == after:
+        return []
     changes = []
     for source in sorted(before.keys() | after.keys()):
         old, new = before.get(source), after.get(source)
@@ -303,6 +323,18 @@ def differences(before, after):
         elif old != new:
             changes.append({'source': source, 'field': '', 'before': old, 'after': new})
     return changes
+
+
+def load_recent_table(collector, recent_tables, table, blob):
+    """Decode a table only when its blob differs from the previous snapshot."""
+    recent = recent_tables.get(table)
+    if recent is None or recent[0] != blob:
+        rows = collector.cached(
+            f'table-{VERSION}-{blob}.json',
+            lambda: parse_table(collector.git('cat-file', 'blob', blob, binary=True)),
+        )
+        recent = recent_tables[table] = (blob, rows)
+    return recent[1]
 
 
 class HistoryCollector:
@@ -407,19 +439,28 @@ class HistoryCollector:
         histories, previous, seen_tables, gaps = {}, {}, set(), []
         interrupted = set()
         global_skill_id_by_name = self._skill_id_by_name(revision)
+        recent_tables = {}
+        last_clean_blobs = None
         for sha, timestamp in commits:
             event_base = {'commit': sha, 'short_commit': sha[:7], 'timestamp': timestamp,
                           'date': timestamp[:10], 'url': f'{UPSTREAM}/commit/{sha}',
                           'release': releases.get(sha)}
-            tables = {}
+            gap_count = len(gaps)
             try:
-                entries = self.git('ls-tree', '-r', sha, '--', self.excel_path).splitlines()
-                blobs = {Path(line.split('\t', 1)[1]).stem: line.split()[2]
-                         for line in entries if Path(line.split('\t', 1)[1]).stem in TABLES}
-                for table, blob in blobs.items():
-                    tables[table] = self.cached(f'table-{VERSION}-{blob}.json', lambda b=blob: parse_table(self.git('cat-file', 'blob', b, binary=True)))
+                blobs = {}
+                for line in self.git('ls-tree', '-r', sha, '--', self.excel_path).splitlines():
+                    metadata, path = line.split('\t', 1)
+                    table = Path(path).stem
+                    if table in TABLES:
+                        blobs[table] = metadata.split()[2]
+                # Record coverage gaps against every affected commit, even if
+                # the table blobs are unchanged between those commits.
+                if blobs == last_clean_blobs:
+                    continue
+                tables = {table: load_recent_table(self, recent_tables, table, blob) for table, blob in blobs.items()}
                 snapshot = Snapshot(tables, global_skill_id_by_name)
             except (ValueError, UnicodeError) as exc:
+                last_clean_blobs = None
                 gaps.append(dict(event_base, reason=str(exc)))
                 interrupted.update(PRIMARY)
                 continue
@@ -499,6 +540,7 @@ class HistoryCollector:
                     next_states[identity] = {'state': state, 'gap': False}
                 previous[table] = next_states
                 interrupted.discard(table)
+            last_clean_blobs = blobs if len(gaps) == gap_count and not interrupted else None
         if not histories:
             raise ValueError('No supported item tables found in BK history')
         for table in interrupted:

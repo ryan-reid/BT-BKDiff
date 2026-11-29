@@ -1,31 +1,31 @@
 {% macro event_link(event) -%}
 <time datetime="{{ event.timestamp }}">{{ event.date }}</time>{% if event.release %} · {{ event.release }}{% endif %} · <a href="{{ event.url }}" target="_blank" rel="noopener noreferrer">{{ event.short_commit }}</a>
 {%- endmacro %}
-{% macro item_history(history) -%}
+{% macro item_history(history, scope=none) -%}
 <div class="item-history">
-  <span class="history-heading">{{ t("history.heading", new_label=new_label) }}</span>
+  <span class="history-heading">{{ locale_slot(t("history.heading", new_label=new_label), "history.history.heading", scope) }}</span>
   {% if not history or history.coverage == 'unavailable' %}
-  <span class="history-coverage">{{ t("history.unavailable") }}</span>
+  <span class="history-coverage">{{ locale_slot(t("history.unavailable"), "history.history.unavailable", scope) }}</span>
   {% else %}
   {% set latest = history.last_change or history.first %}
   {% if latest %}
-  <div{% if not history.last_change %} title="{{ t('history.first_known_title') }}"{% endif %}><strong>{{ t("history.last_changed") }}</strong> {{ event_link(latest) }}</div>
+  <div{% if not history.last_change %} title="{{ locale_slot(t('history.first_known_title'), "history.history.first_known_title", scope) }}"{% endif %}><strong>{{ locale_slot(t("history.last_changed"), "history.history.last_changed", scope) }}</strong> {{ event_link(latest) }}</div>
   {% endif %}
   {% if history.events or history.gaps %}
-  {% if history.revisions_path %}<button type="button" class="history-open" data-revisions-path="{{ history.revisions_path }}">{{ t("history.view_revisions") }}</button><noscript>{% endif %}
+  {% if history.revisions_path %}<button type="button" class="history-open" data-revisions-path="{{ history.revisions_path }}">{{ locale_slot(t("history.view_revisions"), "history.history.view_revisions", scope) }}</button><noscript>{% endif %}
   <details>
-    <summary>{{ t("history.summary_count", count=history.events|length) }}</summary>
-    <p class="history-help">{{ t("history.help") }}</p>
+    <summary>{{ locale_slot(t("history.summary_count", count=history.events|length), "history.history.summary_count", scope) }}</summary>
+    <p class="history-help">{{ locale_slot(t("history.help"), "history.history.help", scope) }}</p>
     {% if history.gaps %}
     <ul class="history-coverage">
-      {% for gap in history.gaps %}<li>{{ t("history.coverage_gap") }} {{ event_link(gap) }} — {{ gap.reason }}</li>{% endfor %}
+      {% for gap in history.gaps %}<li>{{ locale_slot(t("history.coverage_gap"), "history.gap", scope, gap.commit, loop.index0) }} {{ event_link(gap) }} — {{ gap.reason }}</li>{% endfor %}
     </ul>
     {% endif %}
     <ol>
       {% for event in history.events|reverse %}
       <li>
         {% set event_label = t("history.event." ~ event.kind) %}
-        <strong>{{ event.kind|replace('_', ' ')|capitalize if event_label == "history.event." ~ event.kind else event_label }}</strong> — {{ event_link(event) }}
+        <strong>{{ locale_slot(event.kind|replace('_', ' ')|capitalize if event_label == "history.event." ~ event.kind else event_label, "history.event", scope, event.commit, event.kind, loop.index0) }}</strong> — {{ event_link(event) }}
         {% if event.causes %}<div>{{ event.causes|join('; ') }}</div>{% endif %}
         {% if event.changes %}
         <ul class="history-changes">
