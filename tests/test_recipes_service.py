@@ -878,7 +878,7 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
         self.assertEqual(["Armor (Not Dyed)", "Dyed: Black"], raw_by_desc["Black"]["inputs"])
         self.assertIn("Dyed: Black", raw_by_desc["Black"]["outputs"][0])
         self.assertEqual(["Armor (Dyed: Black)", "Dye Cleanser"], raw_by_desc["Remove Black"]["inputs"])
-        self.assertIn("Removes Black Dye", raw_by_desc["Remove Black"]["outputs"][0])
+        self.assertIn("Removes Dyed: Black", raw_by_desc["Remove Black"]["outputs"][0])
         self.assertIn("Required Level: 2", raw_by_desc["Tempered Weapon"]["outputs"][0])
         self.assertIn("+30-50 to Attack Rating", raw_by_desc["Tempered Weapon"]["outputs"][0])
 

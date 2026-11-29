@@ -527,11 +527,11 @@ class CubeAnalyzerService:
         if (lower in {"dyewhite1", "dyeblack1"} or lower.startswith("dye")) and (
             self._to_int(min_val) < 0 or self._to_int(max_val) < 0
         ):
+            # Negative dye values remove that dye. Use the localized dye text
+            # verbatim ("Dyed: Black"/"Gefärbt: Schwarz") rather than parsing the
+            # English-only "Dyed:" prefix, so non-enUS locales don't go untranslated.
             pos = self.resolver.resolve_property(code, param, "1", "1").get("resolved_text", "").strip()
-            if pos.lower().startswith("dyed:"):
-                color = pos.split(":", 1)[1].strip()
-                text = f"Removes {color} Dye" if color else f"Removes {pos}"
-            elif pos and not pos.startswith("Unknown property ("):
+            if pos and not pos.startswith("Unknown property ("):
                 text = f"Removes {pos}"
             else:
                 text = f"Removes {code}"
@@ -611,6 +611,8 @@ class CubeAnalyzerService:
         }
         if op in {"3", "4", "5", "6", "7", "8"}:
             if param == "12" or stat_name == "level":
+                # itemstatcost "level" (id 12) has no descstrpos, so these player-level
+                # conditions have no localized source string and fall back to English.
                 level_formats = {
                     "3": f"Character Level {value}+",
                     "4": f"Character Level <= {value}",
