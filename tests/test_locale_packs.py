@@ -2,15 +2,79 @@ import json
 import os
 import sys
 import unittest
+from jinja2 import DictLoader
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
 
 from cli import generate_wiki
 from d2lib.wiki.i18n import ALL_D2R_LOCALES
 from d2lib.wiki.locale_packs import LocalePackBuilder, parse_html, serialize_doc
+from d2lib.wiki.locale_slots import LocaleSlotEnvironment, LocaleSlots
 
 
 class TestLocalePacks(unittest.TestCase):
+    def test_direct_slots_keep_source_identity_and_fallback_for_equal_english_text(self):
+        primary = LocaleSlots(primary=True)
+        first = primary("Damage", "property-one")
+        second = primary("Damage", "property-two")
+        tooltip = primary('Roll "value"', "tooltip")
+        highlight = primary("<strong>Damage:</strong> 5", "roll", kind="html")
+        markup = f'<p title="{tooltip}"><span>{first}</span> {second}<small>{highlight}</small></p>'
+        localized = LocaleSlots(primary=False)
+        localized("Damage", "property-one")
+        localized("Schaden", "property-two")
+        localized('Wert "würfeln"', "tooltip")
+        localized("<strong>Schaden:</strong> <mark>5</mark>", "roll", kind="html")
+
+        builder = LocalePackBuilder("enUS", ["enUS", "deDE"])
+        builder.set_primary_slots("page", markup, primary.values)
+        builder.align_locale_slots("page", "deDE", localized.values)
+        packed = builder.finalize()
+        doc = parse_html(packed["pages"]["page"])
+        main = doc.children[0]
+        unchanged, translated, roll = [child for child in main.children if hasattr(child, "tag")]
+        strings = json.loads(packed["locale_packs"]["deDE.json"])["s"]
+        self.assertEqual("Damage", unchanged.children[0].text)
+        self.assertNotIn("data-t", unchanged.attr_dict())
+        self.assertEqual(" Schaden", strings[translated.attr_dict()["data-t"]])
+        self.assertEqual('Wert "würfeln"', strings[main.attr_dict()["data-ta"].split(":")[1]])
+        self.assertEqual("<strong>Schaden:</strong> <mark>5</mark>", strings[roll.attr_dict()["data-th"]])
+
+    def test_secondary_template_collects_values_without_rendering_markup(self):
+        env = LocaleSlotEnvironment(loader=DictLoader({
+            "base": '<main>{{ only_for_html() }}{% block content %}{% endblock %}</main>',
+            "page": '{% extends "base" %}{% block content %}'
+                    '{% for row in rows %}<p>{{ locale_slot(row.name, row.code) }}</p>{% endfor %}'
+                    '{% endblock %}',
+        }))
+        slots = LocaleSlots(primary=False)
+        markup = env.get_template("page").render(rows=[{"name": "Example", "code": "abc"}], locale_slot=slots)
+        self.assertEqual("", markup)
+        self.assertEqual({("text", "abc"): "Example"}, slots.values)
+
+    def test_reuses_balanced_markup_and_parses_changed_or_unbalanced_markup(self):
+        reusable = '<div class="invariant"><span title="fixed">The same source markup for every locale</span></div>'
+        changed = '<div class="localized"><span>New locale content</span></div>'
+        # This block is longer than the reuse threshold but has an unmatched
+        # closing tag that could affect a different parent.
+        unbalanced = f'<section><div>{"x" * 100}</section>'
+        primary = parse_html(reusable + unbalanced + reusable, capture_fragments=True)
+        localized = parse_html(reusable + changed + reusable, reuse_fragments=primary.fragments)
+
+        self.assertIs(primary.children[0], localized.children[0])
+        self.assertIs(localized.children[0], localized.children[2])
+        self.assertIsNone(primary.children[1].source_markup)
+        self.assertEqual(serialize_doc(parse_html(reusable + changed + reusable)), serialize_doc(localized))
+
+    def test_repeated_start_tags_keep_attributes_entities_and_raw_markup(self):
+        inline = '<span title="A &amp; B">Text &amp; value</span><br data-note="a>b"/>'
+        source = f'{inline}<svg><g><path d="M0 0"/></g></svg>{inline}<script>if (a < b) f()</script>{inline}'
+        expected = inline.replace('a>b"/>', 'a&gt;b">')
+        self.assertEqual(
+            f'{expected}<svg><g><path d="M0 0"/></g></svg>{expected}<script>if (a < b) f()</script>{expected}',
+            serialize_doc(parse_html(source)),
+        )
+
     def test_parse_locales_expands_all_d2r_locales(self):
         expanded = generate_wiki.parse_locales("enUS", "all")
         self.assertEqual(list(ALL_D2R_LOCALES), expanded)

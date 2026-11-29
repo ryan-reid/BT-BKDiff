@@ -157,9 +157,13 @@ class TestSkillComparison(unittest.TestCase):
         self.assertEqual((removed["old"], removed["new"]), ("+50% Magic Damage per Level", ""))
 
     def test_notes_preserve_different_parameter_meanings_on_each_side(self):
-        self.tables["skills"][0].update(calc1="ln12", **{"*calc1 desc": "Healing"})
+        self.tables["skills"][0].update(calc1="ln12", **{
+            "*calc10 desc": "Different parameter",
+            "*Calc-1 D.e.s.c. (old)": "Healing",
+            "*calc1 description": "Later note",
+        })
         current = copy.deepcopy(self.tables)
-        current["skills"][0].update(calc1="min(5,1+blvl/5", **{"*calc1 desc": "Projectile count"})
+        current["skills"][0].update(calc1="min(5,1+blvl/5", **{"*Calc-1 D.e.s.c. (old)": "Projectile count"})
         card = self.service(current).compare("holy bolt")
         row = next(r for r in card["formula_rows"] if r["label"] == "calc1")
         self.assertEqual("Healing", row["old_note"])

@@ -1,0 +1,57 @@
+"""Collect resolved page values using the same template that renders the HTML."""
+
+from typing import Any, NamedTuple
+
+from jinja2 import Environment, nodes
+from jinja2.visitor import NodeTransformer
+
+
+DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html"})
+SlotKey = tuple[Any, ...]
+SlotValues = dict[SlotKey, str]
+
+
+class SlottedPage(NamedTuple):
+    html: str | None
+    values: SlotValues
+
+
+def plain_locale_slot(value, *key, kind="text"):
+    return value
+
+
+class LocaleSlots:
+    def __init__(self, *, primary: bool):
+        self.primary = primary
+        self.values: SlotValues = {}
+
+    def __call__(self, value, *key, kind="text"):
+        slot = (kind, *key)
+        if slot in self.values:
+            raise ValueError(f"Duplicate locale slot {slot!r}")
+        marker = f"\ue000wiki-locale-{len(self.values)}\ue001" if self.primary else ""
+        self.values[slot] = str(value)
+        return marker
+
+
+class _KeepLocaleOutputs(NodeTransformer):
+    # These macros contain slot declarations of their own. Other rendered
+    # expressions and literal markup are irrelevant to the locale catalogs.
+    _SLOT_CALLS = frozenset({"locale_slot", "item_history", "comparison_cell", "comparison_rows", "properties"})
+
+    def visit_Output(self, node, *args, **kwargs):
+        node.nodes = [
+            part for part in node.nodes
+            if isinstance(part, nodes.Call) and isinstance(part.node, nodes.Name)
+            and part.node.name in self._SLOT_CALLS
+        ]
+        return node if node.nodes else None
+
+    def visit_For(self, node, *args, **kwargs):
+        self.generic_visit(node, *args, **kwargs)
+        return node if node.body or node.else_ else None
+
+
+class LocaleSlotEnvironment(Environment):
+    def _parse(self, source, name, filename):
+        return _KeepLocaleOutputs().visit(super()._parse(source, name, filename))

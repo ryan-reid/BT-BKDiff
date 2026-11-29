@@ -40,57 +40,57 @@
       <span class="brand-sigil"><svg aria-hidden="true"><use href="#i-sigil"/></svg></span>
       <span>
         <span class="brand-name">{{ new_label }}</span><br>
-        <span class="brand-sub">{{ t("site.brand_sub") }}</span>
+        <span class="brand-sub">{{ locale_slot(t("site.brand_sub"), "site-shell.site.brand_sub") }}</span>
       </span>
     </a>
-    <nav class="mast-nav" aria-label="{{ t('nav.aria_label') }}">
-      <a href="{{ site_root }}"{% block nav_home %}{% endblock %}>{{ t("nav.home") }}</a>
-      <a href="{{ site_root }}items/"{% block nav_items %}{% endblock %}>{{ t("nav.items") }}</a>
-      <a href="{{ site_root }}runewords/"{% block nav_runewords %}{% endblock %}>{{ t("nav.runewords") }}</a>
-      <a href="{{ site_root }}sets/"{% block nav_sets %}{% endblock %}>{{ t("nav.sets") }}</a>
-      <a href="{{ site_root }}bases/"{% block nav_bases %}{% endblock %}>{{ t("nav.bases") }}</a>
-      <a href="{{ site_root }}references/affixes/"{% block nav_affixes %}{% endblock %}>{{ t("nav.affixes") }}</a>
-      <a href="{{ site_root }}references/automagic/"{% block nav_automagic %}{% endblock %}>{{ t("nav.automagic") }}</a>
-      <a href="{{ site_root }}recipes/"{% block nav_recipes %}{% endblock %}>{{ t("nav.recipes") }}</a>
-      <a href="{{ site_root }}classes/"{% block nav_classes %}{% endblock %}>{{ t("nav.skills") }}</a>
-      <a href="{{ site_root }}areas/"{% block nav_areas %}{% endblock %}>{{ t("nav.areas") }}</a>
-      <a href="{{ site_root }}gems-runes/"{% block nav_gems %}{% endblock %}>{{ t("nav.gems_runes") }}</a>
-      <a href="{{ site_root }}misc/"{% block nav_misc %}{% endblock %}>{{ t("nav.misc") }}</a>
-      <a href="{{ site_root }}mechanics/"{% block nav_mechanics %}{% endblock %}>{{ t("nav.mechanics") }}</a>
-      <a href="{{ site_root }}mercenaries/"{% block nav_mercenaries %}{% endblock %}>{{ t("nav.mercenaries") }}</a>
-      <a href="{{ site_root }}drops/"{% block nav_drops %}{% endblock %}>{{ t("nav.drops") }}</a>
-      <a href="{{ site_root }}reports/"{% block nav_reports %}{% endblock %}>{{ t("nav.reports") }}</a>
+    <nav class="mast-nav" aria-label="{{ locale_slot(t('nav.aria_label'), "site-shell.nav.aria_label") }}">
+      <a href="{{ site_root }}"{% block nav_home %}{% endblock %}>{{ locale_slot(t("nav.home"), "site-shell.nav.home") }}</a>
+      <a href="{{ site_root }}items/"{% block nav_items %}{% endblock %}>{{ locale_slot(t("nav.items"), "site-shell.nav.items") }}</a>
+      <a href="{{ site_root }}runewords/"{% block nav_runewords %}{% endblock %}>{{ locale_slot(t("nav.runewords"), "site-shell.nav.runewords") }}</a>
+      <a href="{{ site_root }}sets/"{% block nav_sets %}{% endblock %}>{{ locale_slot(t("nav.sets"), "site-shell.nav.sets") }}</a>
+      <a href="{{ site_root }}bases/"{% block nav_bases %}{% endblock %}>{{ locale_slot(t("nav.bases"), "site-shell.nav.bases") }}</a>
+      <a href="{{ site_root }}references/affixes/"{% block nav_affixes %}{% endblock %}>{{ locale_slot(t("nav.affixes"), "site-shell.nav.affixes") }}</a>
+      <a href="{{ site_root }}references/automagic/"{% block nav_automagic %}{% endblock %}>{{ locale_slot(t("nav.automagic"), "site-shell.nav.automagic") }}</a>
+      <a href="{{ site_root }}recipes/"{% block nav_recipes %}{% endblock %}>{{ locale_slot(t("nav.recipes"), "site-shell.nav.recipes") }}</a>
+      <a href="{{ site_root }}classes/"{% block nav_classes %}{% endblock %}>{{ locale_slot(t("nav.skills"), "site-shell.nav.skills") }}</a>
+      <a href="{{ site_root }}areas/"{% block nav_areas %}{% endblock %}>{{ locale_slot(t("nav.areas"), "site-shell.nav.areas") }}</a>
+      <a href="{{ site_root }}gems-runes/"{% block nav_gems %}{% endblock %}>{{ locale_slot(t("nav.gems_runes"), "site-shell.nav.gems_runes") }}</a>
+      <a href="{{ site_root }}misc/"{% block nav_misc %}{% endblock %}>{{ locale_slot(t("nav.misc"), "site-shell.nav.misc") }}</a>
+      <a href="{{ site_root }}mechanics/"{% block nav_mechanics %}{% endblock %}>{{ locale_slot(t("nav.mechanics"), "site-shell.nav.mechanics") }}</a>
+      <a href="{{ site_root }}mercenaries/"{% block nav_mercenaries %}{% endblock %}>{{ locale_slot(t("nav.mercenaries"), "site-shell.nav.mercenaries") }}</a>
+      <a href="{{ site_root }}drops/"{% block nav_drops %}{% endblock %}>{{ locale_slot(t("nav.drops"), "site-shell.nav.drops") }}</a>
+      <a href="{{ site_root }}reports/"{% block nav_reports %}{% endblock %}>{{ locale_slot(t("nav.reports"), "site-shell.nav.reports") }}</a>
     </nav>
     <label class="mast-search">
       <svg aria-hidden="true"><use href="#i-search"/></svg>
-      <input id="mast-search-input" type="search" placeholder="{{ t('masthead.search_placeholder') }}" aria-label="{{ t('masthead.search_aria') }}">
+      <input id="mast-search-input" type="search" placeholder="{{ locale_slot(t('masthead.search_placeholder'), "site-shell.masthead.search_placeholder") }}" aria-label="{{ locale_slot(t('masthead.search_aria'), "site-shell.masthead.search_aria") }}">
     </label>
   </div>
 </header>
 
 <div class="feedback-bar">
-    <nav class="feedback-actions" aria-label="{{ t('feedback.aria_label') }}" aria-describedby="feedback-note">
-      <a href="https://github.com/ryan-reid/BT-BKDiff/issues/new?template=report_issue.yml" target="_blank" rel="noopener noreferrer">{{ t("feedback.report_issue") }}</a>
-      <a href="https://github.com/ryan-reid/BT-BKDiff/issues/new?template=request_feature.yml" target="_blank" rel="noopener noreferrer">{{ t("feedback.request_feature") }}</a>
+    <nav class="feedback-actions" aria-label="{{ locale_slot(t('feedback.aria_label'), "site-shell.feedback.aria_label") }}" aria-describedby="feedback-note">
+      <a href="https://github.com/ryan-reid/BT-BKDiff/issues/new?template=report_issue.yml" target="_blank" rel="noopener noreferrer">{{ locale_slot(t("feedback.report_issue"), "site-shell.feedback.report_issue") }}</a>
+      <a href="https://github.com/ryan-reid/BT-BKDiff/issues/new?template=request_feature.yml" target="_blank" rel="noopener noreferrer">{{ locale_slot(t("feedback.request_feature"), "site-shell.feedback.request_feature") }}</a>
     </nav>
-    <p id="feedback-note" class="feedback-note">{{ t("feedback.note") }}</p>
+    <p id="feedback-note" class="feedback-note">{{ locale_slot(t("feedback.note"), "site-shell.feedback.note") }}</p>
 </div>
 
-<div class="legend" role="note" aria-label="{{ t('legend.aria_label') }}">
-  <span style="color:var(--q-unique)"><i></i>{{ t("quality.unique") }}</span>
-  <span style="color:var(--q-set)"><i></i>{{ t("quality.set") }}</span>
-  <span style="color:var(--q-runeword)"><i></i>{{ t("quality.runeword") }}</span>
-  <span style="color:var(--q-magic)"><i></i>{{ t("quality.magic") }}</span>
-  <span style="color:var(--q-rare)"><i></i>{{ t("quality.rare") }}</span>
-  <span style="color:var(--q-crafted)"><i></i>{{ t("quality.crafted") }}</span>
+<div class="legend" role="note" aria-label="{{ locale_slot(t('legend.aria_label'), "site-shell.legend.aria_label") }}">
+  <span style="color:var(--q-unique)"><i></i>{{ locale_slot(t("quality.unique"), "site-shell.quality.unique") }}</span>
+  <span style="color:var(--q-set)"><i></i>{{ locale_slot(t("quality.set"), "site-shell.quality.set") }}</span>
+  <span style="color:var(--q-runeword)"><i></i>{{ locale_slot(t("quality.runeword"), "site-shell.quality.runeword") }}</span>
+  <span style="color:var(--q-magic)"><i></i>{{ locale_slot(t("quality.magic"), "site-shell.quality.magic") }}</span>
+  <span style="color:var(--q-rare)"><i></i>{{ locale_slot(t("quality.rare"), "site-shell.quality.rare") }}</span>
+  <span style="color:var(--q-crafted)"><i></i>{{ locale_slot(t("quality.crafted"), "site-shell.quality.crafted") }}</span>
 </div>
 
 <div class="site-shell">
   <main class="site-main">
     {% if locale_switch and locale_switch.options|length > 1 %}
     <div class="comparison-bar locale-bar">
-      <span class="comparison-caption">{{ t("nav.language") }}</span>
-      <nav class="comparison-toggle locale-toggle" aria-label="{{ t('nav.language_switcher') }}">
+      <span class="comparison-caption">{{ locale_slot(t("nav.language"), "site-shell.nav.language") }}</span>
+      <nav class="comparison-toggle locale-toggle" aria-label="{{ locale_slot(t('nav.language_switcher'), "site-shell.nav.language_switcher") }}">
         {% for option in locale_switch.options %}
         <a href="{{ option.href }}" data-locale-option="{{ option.locale }}" lang="{{ option.html_lang }}" hreflang="{{ option.html_lang }}"{% if option.active %} class="is-active" aria-current="true"{% endif %}>{{ option.label }}</a>
         {% endfor %}
@@ -100,9 +100,9 @@
     {% block comparison_bar %}
     {% if comparison_switch %}
     <div class="comparison-bar">
-      <span class="comparison-caption">{{ new_label }} <span class="muted">{{ t("comparison.compared_against") }}</span></span>
-      <nav class="comparison-toggle" aria-label="{{ t('comparison.aria_label') }}">
-        <a href="{{ comparison_switch.retail }}" data-comparison-link{% if comparison_switch.active == 'retail' %} class="is-active" aria-current="true"{% endif %}>{{ t("comparison.retail_label") }}</a>
+      <span class="comparison-caption">{{ new_label }} <span class="muted">{{ locale_slot(t("comparison.compared_against"), "site-shell.comparison.compared_against") }}</span></span>
+      <nav class="comparison-toggle" aria-label="{{ locale_slot(t('comparison.aria_label'), "site-shell.comparison.aria_label") }}">
+        <a href="{{ comparison_switch.retail }}" data-comparison-link{% if comparison_switch.active == 'retail' %} class="is-active" aria-current="true"{% endif %}>{{ locale_slot(t("comparison.retail_label"), "site-shell.comparison.retail_label") }}</a>
         <a href="{{ comparison_switch.bt }}" data-comparison-link{% if comparison_switch.active == 'bt' %} class="is-active" aria-current="true"{% endif %}>BTDiablo</a>
       </nav>
     </div>
@@ -112,17 +112,17 @@
   </main>
   <footer class="site-footer">
 
-    <p>{{ t("footer.text", new_label=new_label) }} &middot; <a href="{{ site_root }}reports/">{{ t("nav.reports") }}</a> &middot; <a href="{{ site_root }}patch-notes/full-patch-notes-draft/">{{ t("footer.patch_notes") }}</a></p>
+    <p>{{ locale_slot(t("footer.text", new_label=new_label), "site-shell.footer.text") }} &middot; <a href="{{ site_root }}reports/">{{ locale_slot(t("nav.reports"), "site-shell.nav.reports.2") }}</a> &middot; <a href="{{ site_root }}patch-notes/full-patch-notes-draft/">{{ locale_slot(t("footer.patch_notes"), "site-shell.footer.patch_notes") }}</a></p>
   </footer>
 </div>
 
 <dialog id="item-revisions-dialog" class="item-revisions-dialog" aria-labelledby="item-revisions-title">
-  <div class="revision-dialog-head"><h2 id="item-revisions-title">{{ t("history.dialog_title") }}</h2><button type="button" data-close-revisions aria-label="{{ t('history.close_aria') }}">{{ t("common.close") }}</button></div>
-  <p class="history-help">{{ t("history.dialog_help", new_label=new_label) }}</p>
+  <div class="revision-dialog-head"><h2 id="item-revisions-title">{{ locale_slot(t("history.dialog_title"), "site-shell.history.dialog_title") }}</h2><button type="button" data-close-revisions aria-label="{{ locale_slot(t('history.close_aria'), "site-shell.history.close_aria") }}">{{ locale_slot(t("common.close"), "site-shell.common.close") }}</button></div>
+  <p class="history-help">{{ locale_slot(t("history.dialog_help", new_label=new_label), "site-shell.history.dialog_help") }}</p>
   <div class="revision-nav">
-    <button type="button" class="revision-nav-btn" id="item-revision-prev" disabled>{{ t("history.prev") }}</button>
-    <select id="item-revision-select" aria-label="{{ t('history.select_aria', new_label=new_label) }}"></select>
-    <button type="button" class="revision-nav-btn" id="item-revision-next" disabled>{{ t("history.next") }}</button>
+    <button type="button" class="revision-nav-btn" id="item-revision-prev" disabled>{{ locale_slot(t("history.prev"), "site-shell.history.prev") }}</button>
+    <select id="item-revision-select" aria-label="{{ locale_slot(t('history.select_aria', new_label=new_label), "site-shell.history.select_aria") }}"></select>
+    <button type="button" class="revision-nav-btn" id="item-revision-next" disabled>{{ locale_slot(t("history.next"), "site-shell.history.next") }}</button>
   </div>
   <p id="item-revision-meta"></p>
   <div id="item-revision-content" aria-live="polite"></div>

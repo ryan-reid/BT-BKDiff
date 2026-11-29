@@ -127,13 +127,20 @@ def row_diff(old, new):
     return result
 
 
-def parameter_note(row, field):
-    normalized = re.sub(r"[^a-z0-9]", "", field.lower())
+_FIELD_PUNCTUATION = re.compile(r"[^a-z0-9]")
+_NOTE_SUFFIX = re.compile("desc")
+
+
+def parameter_notes(row):
+    notes = {}
     for key, text in (row or {}).items():
-        if key.startswith("*") and re.match(re.escape(normalized) + r"(?:description|desc)",
-                                             re.sub(r"[^a-z0-9]", "", key.lower())):
-            return str(text or "")
-    return ""
+        if key.startswith("*"):
+            normalized = _FIELD_PUNCTUATION.sub("", key.lower())
+            for suffix in _NOTE_SUFFIX.finditer(normalized):
+                # A source column starting with "<field> desc" or
+                # "<field> description" supplies the field's first note.
+                notes.setdefault(normalized[:suffix.start()], str(text or ""))
+    return notes
 
 
 class SkillSource:
@@ -344,15 +351,21 @@ class SkillComparisonService:
                 fact_entry["code"] = (b or a)["code"]
             facts.append(fact_entry)
         records = []
+        root_notes = ({}, {})
         for rid in dict.fromkeys(list(new["records"]) + list(old["records"])):
             a, b = old["records"].get(rid), new["records"].get(rid)
             r = b or a
             rows = row_diff(a["row"] if a else None, b["row"] if b else None)
+            old_notes = parameter_notes(a["row"] if a else None)
+            new_notes = parameter_notes(b["row"] if b else None)
+            if rid == "skills:" + key:
+                root_notes = (old_notes, new_notes)
             for row in rows:
                 row["group"] = group_for(r["table"], row["label"])
                 # Comments can explain a raw parameter, without turning it into a computed value.
-                row["old_note"] = parameter_note(a["row"] if a else None, row["label"])
-                row["new_note"] = parameter_note(b["row"] if b else None, row["label"])
+                field = _FIELD_PUNCTUATION.sub("", row["label"].lower()) if old_notes or new_notes else ""
+                row["old_note"] = old_notes.get(field, "")
+                row["new_note"] = new_notes.get(field, "")
             changed = sum(row["status"] == "changed" for row in rows)
             records.append({"id": rid, "table": r["table"], "key": r["key"], "rows": rows,
                             "changed": changed, "status": "added" if not a else "removed" if not b else "modified" if changed else "unchanged",
@@ -385,13 +398,13 @@ class SkillComparisonService:
                         formula["status"] = "changed"
                     formula_rows.append(formula)
                     parameters = {}
-                    for side, root in (("old", root_old), ("new", root_new)):
+                    for side, root, notes in (("old", root_old, root_notes[0]), ("new", root_new, root_notes[1])):
                         source = root["row"] if root else {}
                         for number in dict.fromkeys(PARAM_REF.findall(row[side])):
                             field = "Param" + number
                             raw = value(source, field)
                             if raw:
-                                parameters.setdefault("par" + number, {})[side] = (raw, parameter_note(source, field))
+                                parameters.setdefault("par" + number, {})[side] = (raw, notes.get("param" + number, ""))
                     for parameter_name, sides in parameters.items():
                         old_value, old_note = sides.get("old", ("", ""))
                         new_value, new_note = sides.get("new", ("", ""))

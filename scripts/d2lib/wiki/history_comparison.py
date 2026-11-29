@@ -10,9 +10,9 @@ from d2lib.services.misc import MiscAnalyzerService
 from d2lib.services.resolver import PropertyResolverService, load_property_groups
 from d2lib.utils import slugify
 from d2lib.wiki.comparison import item_comparison_context, base_item_comparison_context, gem_rune_comparison_context, runeword_compare_rows
-from d2lib.wiki.history import PRIMARY, TABLES, VERSION, Snapshot, digest, parse_table, item_history
+from d2lib.wiki.history import PRIMARY, TABLES, Snapshot, digest, item_history, load_recent_table
 from d2lib.wiki.i18n import WikiTranslator
-from d2lib.wiki.item_helpers import item_identity, item_title
+from d2lib.wiki.item_helpers import item_title
 from d2lib.wiki.renderers import WikiRenderer
 
 
@@ -116,25 +116,31 @@ def analyze_revision(tables, strings, identity, canonical, context=None, propert
     matches = [(table, row) for table, (family, key) in PRIMARY.items()
                for row in tables.get(table, [])
                if row.get(key) and canonical(f'{family}:{row[key]}') == identity]
+    def get_services():
+        if context is not None:
+            return context[1:]
+        return _revision_services(tables, strings, property_groups, locale, canonical_strings)
+
+    return _analyze_revision(matches, identity, get_services)
+
+
+def _revision_services(tables, strings, property_groups, locale, canonical_strings):
+    # Keep the snapshot's table schema checks. History collection already ran
+    # the item fingerprint validations and recorded any coverage gaps.
+    Snapshot(tables)
+    repo = HistoricalRepository(tables, strings, locale=locale, canonical_strings=canonical_strings)
+    resolver = PropertyResolverService(repo, property_groups)
+    return ItemAnalyzerService(repo, resolver), BaseItemAnalyzerService(repo, resolver), MiscAnalyzerService(repo, resolver)
+
+
+def _analyze_revision(matches, identity, get_services):
     if not matches:
         return {'status': 'absent', 'reason': 'This item is not present in this source revision.'}
     if len(matches) != 1:
         return {'status': 'unavailable', 'reason': 'This revision contains duplicate item identities.'}
     table, row = matches[0]
     try:
-        if context is None:
-            repo = HistoricalRepository(tables, strings, locale=locale, canonical_strings=canonical_strings)
-            resolver = PropertyResolverService(repo, property_groups)
-            context = (Snapshot(tables), ItemAnalyzerService(repo, resolver), BaseItemAnalyzerService(repo, resolver), MiscAnalyzerService(repo, resolver))
-        snapshot, service, base_service, misc_service = context
-        try:
-            snapshot.state(table, row)
-        except (ValueError, KeyError, TypeError, IndexError):
-            # Dependency validation is advisory for rendering: the entry analysis
-            # below is already lenient (unknown properties resolve to "Unknown
-            # property", missing bases fall back to the raw code). A commit whose
-            # dependency tables are temporarily inconsistent should still render.
-            pass
+        service, base_service, misc_service = get_services()
         if table == 'misc':
             entry = misc_service.analyze_row(row)
             if entry is None:
@@ -157,46 +163,52 @@ def analyze_revision(tables, strings, identity, canonical, context=None, propert
         return {'status': 'unavailable', 'reason': f'Stats cannot be reconstructed for this revision: {exc}'}
 
 
-def write_history_comparisons(collector, artifact, repo, items, old_index, bases, old_bases, misc_groups, retail_misc, writer, old_label, baseline_repo, new_label="BKDiablo"):
+def write_history_comparisons(collector, artifact, repo, items, bases, misc_groups, writer, old_label, new_label="BKDiablo", shared=None):
     if not artifact.get('items'):
         return
-    fallback_group_path = os.path.join(repo.repo_root, "data", "propertygroups.txt")
-    property_groups = load_property_groups(repo, fallback_group_path)
-    baseline_property_groups = load_property_groups(baseline_repo, fallback_group_path) or property_groups
     targets = {}
-    baseline_sets = {row['name']: row for row in baseline_repo.get_excel_table('sets')}
-    baseline_resolver = PropertyResolverService(baseline_repo, baseline_property_groups)
-    baseline_base_service = BaseItemAnalyzerService(baseline_repo, baseline_resolver)
-    baseline_base_rows = {row['code']: row for table in ('weapons', 'armor', 'misc')
-                          for row in baseline_repo.get_excel_table(table) if row.get('code')}
     for family, entries in items.items():
         for entry in entries:
             record = entry['history']
             if record.get('events'):
-                baseline = old_index.get(family, {}).get(item_identity(entry, family))
-                if baseline and family == 'set':
-                    baseline = with_shared_set_bonuses(baseline, baseline_sets, baseline_resolver)
-                if baseline and family in ('unique', 'set'):
-                    row = baseline.get('raw_row', {})
-                    base = baseline_base_rows.get(row.get('code' if family == 'unique' else 'item'))
-                    if base:
-                        baseline = dict(baseline, history_base=baseline_base_service._analyze_item(base, ''))
-                targets[record['id']] = (record, family, item_title(entry, family), baseline)
+                targets[record['id']] = (record, family, item_title(entry, family))
     for group in bases:
         for entry in group['members']:
             record = item_history(artifact, 'base', entry, collector.config.get('aliases'))
             if record.get('events'):
-                targets[record['id']] = (record, 'base', entry['name'], old_bases.get(entry['code']))
+                targets[record['id']] = (record, 'base', entry['name'])
     for group in misc_groups:
         for entry in group['members']:
             record = entry.get('history') or item_history(artifact, 'base', entry, collector.config.get('aliases'))
             if record.get('events'):
-                targets[record['id']] = (record, 'misc', entry['name'], retail_misc.get(entry['code']))
+                targets[record['id']] = (record, 'misc', entry['name'])
 
-    # Include each change, gap, and the exact build revision, coalescing same-commit events.
+    locale = str(getattr(repo, 'locale', None) or 'enUS').strip() or 'enUS'
+    locale_slug = slugify(locale) or 'enus'
+    if shared is None:
+        rendered = _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label)
+    else:
+        # The Retail and BT pages show the same sequence of BK revisions.
+        selection = frozenset((identity, family) for identity, (_, family, _) in targets.items())
+        key = (id(repo), artifact['source_revision'], new_label, selection)
+        if key not in shared:
+            shared[key] = _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label)
+        rendered = shared[key]
+
+    for identity, (record, family, title) in targets.items():
+        path = f'data/item-revisions/{locale_slug}/{digest(identity)[:24]}.json'
+        record['revisions_path'] = path
+        writer.write_text(path, json.dumps(dict(title=title, family=family, old_label=old_label,
+            revisions=rendered[identity]), ensure_ascii=False))
+
+
+def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label):
+    fallback_group_path = os.path.join(repo.repo_root, "data", "propertygroups.txt")
+    property_groups = load_property_groups(repo, fallback_group_path)
+    # Coalesce change and coverage gap events that share a commit.
     requests = defaultdict(set)
     revisions = {}
-    for identity, (record, _, _, _) in targets.items():
+    for identity, (record, _, _) in targets.items():
         by_commit = {}
         for event in record['events'] + record.get('gaps', []):
             sha = event['commit']
@@ -214,8 +226,6 @@ def write_history_comparisons(collector, artifact, repo, items, old_index, bases
     source_files = [Path(__file__), Path(__file__).with_name('history.py')]
     source_files += list(Path(__file__).parents[1].joinpath('services').glob('*.py'))
     analyzer_version = digest([p.read_text(encoding='utf-8') for p in sorted(source_files)])
-    locale = str(getattr(repo, 'locale', None) or 'enUS').strip() or 'enUS'
-    locale_slug = slugify(locale) or 'enus'
     canonical_strings = getattr(repo, 'canonical_strings', None) or {}
     property_groups_version = digest(property_groups)
     strings_version = digest([locale, repo.strings, canonical_strings])
@@ -224,6 +234,9 @@ def write_history_comparisons(collector, artifact, repo, items, old_index, bases
     translator = WikiTranslator(locale, repo=repo)
     # Analyze every requested commit first so consecutive revisions can be diffed.
     analyzed_by_sha = {}
+    # Adjacent commits generally reference the same table blobs. Retain one
+    # decoded version of each table while walking the history.
+    recent_tables = {}
     for sha in order:
         if sha not in requests:
             continue
@@ -235,19 +248,20 @@ def write_history_comparisons(collector, artifact, repo, items, old_index, bases
                 name = Path(line.split('\t', 1)[1]).stem
                 if name in TABLES or name == 'skilldesc':
                     blob = line.split()[2]
-                    tables[name] = collector.cached(f'table-{VERSION}-{blob}.json',
-                        lambda b=blob: parse_table(collector.git('cat-file', 'blob', b, binary=True)))
-            historical_repo = HistoricalRepository(tables, repo.strings, locale=locale, canonical_strings=canonical_strings)
-            resolver = PropertyResolverService(historical_repo, property_groups)
-            context = (Snapshot(tables), ItemAnalyzerService(historical_repo, resolver),
-                       BaseItemAnalyzerService(historical_repo, resolver), MiscAnalyzerService(historical_repo, resolver))
-            return {identity: analyze_revision(tables, repo.strings, identity, collector.canonical, context, locale=locale, canonical_strings=canonical_strings) for identity in identities}
+                    tables[name] = load_recent_table(collector, recent_tables, name, blob)
+            services = _revision_services(tables, repo.strings, property_groups, locale, canonical_strings)
+            matches = defaultdict(list)
+            for table, (family, key) in PRIMARY.items():
+                for row in tables.get(table, []):
+                    if row.get(key):
+                        matches[collector.canonical(f'{family}:{row[key]}')].append((table, row))
+            return {identity: _analyze_revision(matches[identity], identity, lambda: services) for identity in identities}
         try:
             analyzed_by_sha[sha] = collector.cached(f'presentation-{locale_slug}-{cache_key}.json', build)
         except (ValueError, UnicodeError) as exc:
             analyzed_by_sha[sha] = {identity: {'status': 'unavailable', 'reason': str(exc)} for identity in identities}
 
-    for identity, (record, family, title, _) in targets.items():
+    for identity, (_, family, _) in targets.items():
         # `order` is newest → oldest; walk it backwards to get oldest → newest.
         chronological = [sha for sha in reversed(order) if sha in revisions[identity]]
         points = []
@@ -281,13 +295,9 @@ def write_history_comparisons(collector, artifact, repo, items, old_index, bases
             point['html'] = renderer.render('history_revision.html', comparison=comparison,
                 base_comparison=base_comparison, availability=availability,
                 reason=result.get('reason'), is_first=is_first, this_date=this_date, prev_date=prev_date,
-                t=translator.t, t_stat=translator.stat_label, new_label=new_label, old_label=old_label, locale=locale)
+                t=translator.t, t_stat=translator.stat_label, new_label=new_label, locale=locale)
             point['status'] = result['status']
             points.append(point)
         rendered[identity] = points  # oldest → newest
 
-    for identity, (record, family, title, _) in targets.items():
-        path = f'data/item-revisions/{locale_slug}/{digest(identity)[:24]}.json'
-        record['revisions_path'] = path
-        writer.write_text(path, json.dumps(dict(title=title, family=family, old_label=old_label,
-            revisions=rendered[identity]), ensure_ascii=False))
+    return rendered
