@@ -602,7 +602,7 @@ class TestPropertyResolverLocalization(unittest.TestCase):
             resolver.resolve_property("res-cold", "", "-90", "-70")["resolved_text"],
         )
         # dur & state & fade
-        self.assertEqual("+20-40 Maximum Durability", resolver.resolve_property("dur", "", "20", "40")["resolved_text"])
+        self.assertEqual("Increase Maximum Durability +20-40", resolver.resolve_property("dur", "", "20", "40")["resolved_text"])
         state_dto = resolver.resolve_property("state", "fullsetgeneric", "1", "1")
         self.assertFalse(state_dto["is_unknown"])
         self.assertEqual("Full Set Visual Aura", state_dto["resolved_text"])
