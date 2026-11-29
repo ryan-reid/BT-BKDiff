@@ -4,6 +4,7 @@ from itertools import zip_longest
 from typing import Any, Dict, List, Optional, Tuple
 
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties
+from d2lib.utils import slugify
 
 
 def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
@@ -206,6 +207,12 @@ def _has_structured_prop(prop: Dict[str, Any]) -> bool:
     return any(key in prop for key in ("min_val", "max_val", "numeric_values", "parameter_key"))
 
 
+def _prop_match_param(prop: Dict[str, Any]) -> str:
+    if "parameter_key" in prop:
+        return str(prop.get("parameter_key") or "").strip().lower()
+    return str(prop.get("param", "")).strip()
+
+
 def _property_signature(prop: Dict[str, Any]) -> Tuple[Any, ...]:
     code = str(prop.get("canonical_code") or prop.get("code") or "").strip().lower()
     if _has_structured_prop(prop):
@@ -213,6 +220,8 @@ def _property_signature(prop: Dict[str, Any]) -> Tuple[Any, ...]:
         if param_raw in (None, ""):
             param_raw = prop.get("param", "")
         param = str(param_raw).strip().lower()
+        if code.startswith("randclassskill") and not str(prop.get("parameter_key") or "").strip():
+            return ("struct", code, "", tuple(prop.get("numeric_values") or ()))
         min_v = str(prop.get("min_val", "")).strip()
         max_v = str(prop.get("max_val", "")).strip()
         return ("struct", code, param, min_v, max_v)
@@ -242,11 +251,13 @@ def _is_runeword_entry(entry: Dict[str, Any]) -> bool:
 
 def _entry_property_signatures(
     entry: Dict[str, Any],
-) -> Tuple[Tuple[Tuple[Any, ...], ...], Tuple[Tuple[int, Tuple[Tuple[Any, ...], ...]], ...]]:
+) -> Tuple[Tuple[Tuple[Any, ...], ...], Tuple[Tuple[Any, Tuple[Tuple[Any, ...], ...]], ...]]:
     main = tuple(_property_signature(prop) for prop in entry.get("properties", []))
     partial = tuple(
         (
-            int(group.get("count", 0) or 0),
+            ("partner", str(group.get("partner_id", "")).strip().lower())
+            if group.get("partner_id")
+            else int(group.get("count", 0) or 0),
             tuple(_property_signature(prop) for prop in group.get("properties", [])),
         )
         for group in (entry.get("partial_set_properties") or [])
@@ -254,10 +265,22 @@ def _entry_property_signatures(
     return main, partial
 
 
+def _entry_rune_property_signatures(entry: Dict[str, Any]) -> Tuple[Tuple[str, Tuple[Any, ...]], ...]:
+    signatures = []
+    for rune_entry in entry.get("rune_properties", []) or []:
+        socket_group = str(rune_entry.get("socket_group") or "").strip().lower()
+        for prop in rune_entry.get("properties", []) or []:
+            if not str(prop.get("resolved_text", "")).strip():
+                continue
+            signatures.append((socket_group, _property_signature(prop)))
+    return tuple(sorted(signatures))
+
+
 def entries_match(entry: Dict[str, Any], old_entry: Dict[str, Any]) -> bool:
     raw_new = entry.get("raw_row") or {}
     raw_old = old_entry.get("raw_row") or {}
-    if _is_runeword_entry(entry) or _is_runeword_entry(old_entry):
+    is_runeword = _is_runeword_entry(entry) or _is_runeword_entry(old_entry)
+    if is_runeword:
         new_has_runes, new_runes = _raw_sequence(raw_new, "Rune", 6)
         old_has_runes, old_runes = _raw_sequence(raw_old, "Rune", 6)
         if new_has_runes and old_has_runes:
@@ -297,7 +320,11 @@ def entries_match(entry: Dict[str, Any], old_entry: Dict[str, Any]) -> bool:
             if any(str(entry.get(key, "")) != str(old_entry.get(key, "")) for key in keys):
                 return False
 
-    return _entry_property_signatures(entry) == _entry_property_signatures(old_entry)
+    if _entry_property_signatures(entry) != _entry_property_signatures(old_entry):
+        return False
+    if is_runeword and _entry_rune_property_signatures(entry) != _entry_rune_property_signatures(old_entry):
+        return False
+    return True
 
 
 def property_texts(entry: Dict[str, Any]) -> List[str]:
@@ -310,21 +337,28 @@ def property_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple[str, str, int],
 
     for prop in entry.get("properties", []):
         code = str(prop.get("code", "")).strip() or "unknown"
-        param = str(prop.get("param", "")).strip()
+        param = _prop_match_param(prop)
         base_key = (code, param)
         occurrences[base_key] = occurrences.get(base_key, 0) + 1
         values[(code, param, occurrences[base_key])] = str(prop.get("resolved_text", "")).strip()
 
     for partial in entry.get("partial_set_properties", []) or []:
         count = partial.get("count", 0)
+        partner_id = str(partial.get("partner_id") or "").strip()
+        partner_name = str(partial.get("partner_name") or partner_id).strip()
         for prop in partial.get("properties", []):
             code = str(prop.get("code", "")).strip() or "unknown"
-            param = str(prop.get("param", "")).strip()
-            code_key = f"partial-{count}-{code}"
+            param = _prop_match_param(prop)
+            if partner_id:
+                code_key = f"partial-item-{slugify(partner_id)}-{code}"
+                suffix_text = f"(With {partner_name})"
+            else:
+                code_key = f"partial-{count}-{code}"
+                suffix_text = f"(With {count} Items)"
             base_key = (code_key, param)
             occurrences[base_key] = occurrences.get(base_key, 0) + 1
             resolved = str(prop.get("resolved_text", "")).strip()
-            values[(code_key, param, occurrences[base_key])] = f"{resolved} (With {count} Items)"
+            values[(code_key, param, occurrences[base_key])] = f"{resolved} {suffix_text}"
 
     return values
 
@@ -335,20 +369,26 @@ def _property_signature_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple[str,
 
     for prop in entry.get("properties", []):
         code = str(prop.get("code", "")).strip() or "unknown"
-        param = str(prop.get("param", "")).strip()
+        param = _prop_match_param(prop)
         base_key = (code, param)
         occurrences[base_key] = occurrences.get(base_key, 0) + 1
         signatures[(code, param, occurrences[base_key])] = (("main",), _property_signature(prop))
 
     for partial in entry.get("partial_set_properties", []) or []:
         count = partial.get("count", 0)
+        partner_id = str(partial.get("partner_id") or "").strip()
         for prop in partial.get("properties", []):
             code = str(prop.get("code", "")).strip() or "unknown"
-            param = str(prop.get("param", "")).strip()
-            code_key = f"partial-{count}-{code}"
+            param = _prop_match_param(prop)
+            if partner_id:
+                code_key = f"partial-item-{slugify(partner_id)}-{code}"
+                scope_key: Tuple[Any, ...] = ("partial-item", partner_id.lower())
+            else:
+                code_key = f"partial-{count}-{code}"
+                scope_key = ("partial", int(count or 0))
             base_key = (code_key, param)
             occurrences[base_key] = occurrences.get(base_key, 0) + 1
-            signatures[(code_key, param, occurrences[base_key])] = (("partial", int(count or 0)), _property_signature(prop))
+            signatures[(code_key, param, occurrences[base_key])] = (scope_key, _property_signature(prop))
 
     return signatures
 
@@ -357,15 +397,19 @@ def rune_property_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple[str, str, 
     occurrences: Dict[Tuple[str, str], int] = {}
     values: Dict[Tuple[str, str, int], str] = {}
     for rune_entry in entry.get("rune_properties", []):
+        socket_group = str(rune_entry.get("socket_group") or "").strip().lower()
+        slot_label = str(rune_entry.get("slot_label") or "").strip()
         for prop in rune_entry.get("properties", []):
             code = str(prop.get("code", "")).strip() or "unknown"
-            param = str(prop.get("param", "")).strip()
+            param = _prop_match_param(prop)
             text = str(prop.get("resolved_text", "")).strip()
             if not text:
                 continue
-            base_key = (code, param)
+            code_key = f"{socket_group}:{code}" if socket_group else code
+            display_text = f"{slot_label}: {text}" if socket_group and slot_label else text
+            base_key = (code_key, param)
             occurrences[base_key] = occurrences.get(base_key, 0) + 1
-            values[(code, param, occurrences[base_key])] = text
+            values[(code_key, param, occurrences[base_key])] = display_text
     return values
 
 
@@ -373,16 +417,45 @@ def _rune_property_signature_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple
     occurrences: Dict[Tuple[str, str], int] = {}
     signatures: Dict[Tuple[str, str, int], Tuple[Any, ...]] = {}
     for rune_entry in entry.get("rune_properties", []):
+        socket_group = str(rune_entry.get("socket_group") or "").strip().lower()
         for prop in rune_entry.get("properties", []):
             code = str(prop.get("code", "")).strip() or "unknown"
-            param = str(prop.get("param", "")).strip()
+            param = _prop_match_param(prop)
             text = str(prop.get("resolved_text", "")).strip()
             if not text:
                 continue
-            base_key = (code, param)
+            code_key = f"{socket_group}:{code}" if socket_group else code
+            base_key = (code_key, param)
             occurrences[base_key] = occurrences.get(base_key, 0) + 1
-            signatures[(code, param, occurrences[base_key])] = _property_signature(prop)
+            signatures[(code_key, param, occurrences[base_key])] = _property_signature(prop)
     return signatures
+
+
+def rune_property_comparison_rows(
+    entry: Dict[str, Any],
+    old_entry: Optional[Dict[str, Any]],
+) -> List[Dict[str, str]]:
+    old_rune = rune_property_occurrence_map(old_entry or {})
+    new_rune = rune_property_occurrence_map(entry)
+    old_sigs = _rune_property_signature_occurrence_map(old_entry or {})
+    new_sigs = _rune_property_signature_occurrence_map(entry)
+
+    def _row_status(key: Tuple[str, str, int]) -> str:
+        old_v = old_rune.get(key, "")
+        new_v = new_rune.get(key, "")
+        if old_v and new_v:
+            old_sig = old_sigs.get(key)
+            new_sig = new_sigs.get(key)
+            if old_sig is not None and new_sig is not None and old_sig[0] == "struct" and new_sig[0] == "struct":
+                return "changed" if old_sig != new_sig else "same"
+            return "changed" if old_v != new_v else "same"
+        return "added" if new_v else "removed" if old_v else "same"
+
+    keys = list(new_rune.keys()) + [k for k in old_rune if k not in new_rune]
+    return [
+        {"old": old_rune.get(k, ""), "new": new_rune.get(k, ""), "status": _row_status(k)}
+        for k in keys
+    ]
 
 
 def comparison_property_label(
@@ -531,21 +604,10 @@ def runeword_compare_rows(
         for k in keys
     ]
 
-    old_rune = rune_property_occurrence_map(old_entry or {})
-    new_rune = rune_property_occurrence_map(entry)
-    old_rune_sigs = _rune_property_signature_occurrence_map(old_entry or {})
-    new_rune_sigs = _rune_property_signature_occurrence_map(entry)
-    if old_rune or new_rune:
+    rune_rows = rune_property_comparison_rows(entry, old_entry)
+    if rune_rows:
         rows.append({"old": "", "new": "", "status": "separator"})
-        rune_keys = list(new_rune.keys()) + [k for k in old_rune if k not in new_rune]
-        rows.extend(
-            {
-                "old": old_rune.get(k, ""),
-                "new": new_rune.get(k, ""),
-                "status": _status(old_rune.get(k, ""), new_rune.get(k, ""), old_rune_sigs.get(k), new_rune_sigs.get(k)),
-            }
-            for k in rune_keys
-        )
+        rows.extend(rune_rows)
     return rows
 
 
@@ -602,13 +664,18 @@ def item_comparison_context(
             "status": status,
         })
 
-    has_changes = any(r["status"] != "same" for r in stat_rows + property_rows)
-    return {
+    rune_property_rows = rune_property_comparison_rows(entry, old_entry) if family == "runeword" else []
+    diff_candidates = stat_rows + property_rows + rune_property_rows
+    has_changes = any(r["status"] != "same" for r in diff_candidates)
+    context: Dict[str, Any] = {
         "state": "added" if not old_entry else "modified" if has_changes else "unchanged",
         "stat_rows": stat_rows,
         "property_rows": property_rows,
-        "rows": [r for r in stat_rows + property_rows if r["status"] != "same"],
+        "rows": [r for r in diff_candidates if r["status"] != "same"],
     }
+    if family == "runeword":
+        context["rune_property_rows"] = rune_property_rows
+    return context
 
 
 def base_item_comparison_context(
@@ -633,9 +700,22 @@ def base_item_comparison_context(
         stat_rows.append({"key": stat_key, "label": label, "old": old_v, "new": new_v, "status": status})
 
     add_stat("defense", "Def", range_text(old_item, "defense_min", "defense_max"), range_text(item, "defense_min", "defense_max"))
+    damage_kind = str(item.get("damage_kind") or (old_item or {}).get("damage_kind") or "").strip().lower()
+    if not damage_kind:
+        is_armor_like = item.get("defense_min") is not None or (old_item is not None and old_item.get("defense_min") is not None)
+        type_codes = set(item.get("type_codes") or (old_item or {}).get("type_codes") or ())
+        if is_armor_like:
+            if type_codes & {"shld", "shie", "ashd"}:
+                damage_kind = "smite"
+            elif "boot" in type_codes:
+                damage_kind = "kick"
+    primary_damage_key, primary_damage_label = {
+        "smite": ("smite_damage", "Smite Damage"),
+        "kick": ("kick_damage", "Kick Damage"),
+    }.get(damage_kind, ("one_hand_damage", "One-Hand Damage"))
     has_damage = False
     for stat_key, label, min_key, max_key in [
-        ("one_hand_damage", "One-Hand Damage", "damage_min", "damage_max"),
+        (primary_damage_key, primary_damage_label, "damage_min", "damage_max"),
         ("two_hand_damage", "Two-Hand Damage", "two_hand_damage_min", "two_hand_damage_max"),
         ("throw_damage", "Throwing Damage", "throw_damage_min", "throw_damage_max"),
     ]:
@@ -743,53 +823,110 @@ def set_bonus_comparison(
 ) -> List[Dict[str, Any]]:
     bonus_rows: List[Dict[str, Any]] = []
 
-    def _resolve_tuple(resolver: PropertyResolverService, prop_tuple: Tuple[str, str, str, str]) -> str:
-        code, param, min_v, max_v = prop_tuple
-        if not code:
-            return ""
-        return resolver.resolve_property(code, param, min_v, max_v)["resolved_text"]
-
-    def _status(o: str, n: str) -> str:
-        return "same" if o == n else "added" if n and not o else "removed" if o and not n else "changed"
-
-    def _append(
-        label: str,
-        o_val: str,
-        n_val: str,
-        is_sep: bool,
-        bonus_count: Optional[int] = None,
-        is_full_set: bool = False,
-    ) -> None:
-        if o_val or n_val:
-            entry: Dict[str, Any] = {"label": label, "old": o_val, "new": n_val, "status": _status(o_val, n_val), "is_separator": is_sep}
-            if bonus_count is not None:
-                entry["bonus_count"] = bonus_count
-            if is_full_set:
-                entry["is_full_set"] = True
-            bonus_rows.append(entry)
-
-    def _collapsed_slots(row: Dict[str, str], slot_defs: List[Tuple[str, str, str, str]]) -> List[Tuple[str, str, str, str]]:
+    def _resolve_tier(
+        resolver: PropertyResolverService,
+        row: Dict[str, str],
+        slot_defs: List[Tuple[str, str, str, str]],
+    ) -> List[Dict[str, Any]]:
         raw = [
             (row.get(ck, "").strip(), row.get(pk, ""), row.get(mnk, ""), row.get(mxk, ""))
             for ck, pk, mnk, mxk in slot_defs
         ]
-        return collapse_raw_properties(raw, preserve_slots=True)
+        props: List[Dict[str, Any]] = []
+        for code, param, min_v, max_v in collapse_raw_properties(raw, preserve_slots=False):
+            clean_code = str(code or "").strip()
+            if not clean_code or clean_code.lower() == "xxx":
+                continue
+            prop = resolver.resolve_property(clean_code, param, min_v, max_v)
+            if str(prop.get("resolved_text", "")).strip():
+                props.append(prop)
+        return props
+
+    def _tier_match_key(prop: Dict[str, Any]) -> Tuple[str, str]:
+        code = str(prop.get("canonical_code") or prop.get("code") or "").strip().lower()
+        param = "" if code in {"dmg-pois", "dmg-cold"} else _prop_match_param(prop).lower()
+        return code, param
+
+    def _align_props(rt_props: List[Dict[str, Any]], bk_props: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        rt_sigs = [_property_signature(prop) for prop in rt_props]
+        bk_sigs = [_property_signature(prop) for prop in bk_props]
+        rt_keys = [_tier_match_key(prop) for prop in rt_props]
+        bk_keys = [_tier_match_key(prop) for prop in bk_props]
+        matched_rt: Dict[int, int] = {}
+        used_rt: set[int] = set()
+
+        for b_idx, b_prop in enumerate(bk_props):
+            b_sig = bk_sigs[b_idx]
+            b_txt = str(b_prop.get("resolved_text", "")).strip()
+            for r_idx, r_prop in enumerate(rt_props):
+                if r_idx in used_rt:
+                    continue
+                if rt_sigs[r_idx] == b_sig or (b_txt and b_txt == str(r_prop.get("resolved_text", "")).strip()):
+                    matched_rt[b_idx] = r_idx
+                    used_rt.add(r_idx)
+                    break
+
+        for b_idx in range(len(bk_props)):
+            if b_idx in matched_rt:
+                continue
+            b_key = bk_keys[b_idx]
+            if not b_key[0]:
+                continue
+            for r_idx in range(len(rt_props)):
+                if r_idx in used_rt:
+                    continue
+                if rt_keys[r_idx] == b_key:
+                    matched_rt[b_idx] = r_idx
+                    used_rt.add(r_idx)
+                    break
+
+        aligned: List[Dict[str, Any]] = []
+        for b_idx, b_prop in enumerate(bk_props):
+            n_val = str(b_prop.get("resolved_text", "")).strip()
+            if b_idx in matched_rt:
+                r_idx = matched_rt[b_idx]
+                r_prop = rt_props[r_idx]
+                o_val = str(r_prop.get("resolved_text", "")).strip()
+                if _has_structured_prop(r_prop) and _has_structured_prop(b_prop):
+                    row_status = "same" if rt_sigs[r_idx] == bk_sigs[b_idx] else "changed"
+                else:
+                    row_status = "same" if o_val == n_val else "changed"
+                aligned.append({"label": "", "old": o_val, "new": n_val, "status": row_status, "is_separator": False})
+            elif n_val:
+                aligned.append({"label": "", "old": "", "new": n_val, "status": "added", "is_separator": False})
+
+        for r_idx, r_prop in enumerate(rt_props):
+            if r_idx not in used_rt:
+                o_val = str(r_prop.get("resolved_text", "")).strip()
+                if o_val:
+                    aligned.append({"label": "", "old": o_val, "new": "", "status": "removed", "is_separator": False})
+        return aligned
 
     for count in range(2, 6):
         slot_defs = [(f"PCode{count}{s}", f"PParam{count}{s}", f"PMin{count}{s}", f"PMax{count}{s}") for s in ("a", "b")]
-        rt_slots = _collapsed_slots(rt_row, slot_defs)
-        bk_slots = _collapsed_slots(bk_row, slot_defs)
-        for idx, suffix in enumerate(["a", "b"]):
-            o = _resolve_tuple(resolver_rt, rt_slots[idx])
-            n = _resolve_tuple(resolver_bk, bk_slots[idx])
-            _append(f"{count} Pieces" if suffix == "a" else "", o, n, suffix == "a", bonus_count=count if suffix == "a" else None)
+        aligned_tier = _align_props(_resolve_tier(resolver_rt, rt_row, slot_defs), _resolve_tier(resolver_bk, bk_row, slot_defs))
+        if aligned_tier:
+            bonus_rows.append({
+                "label": f"{count} Pieces",
+                "old": "",
+                "new": "",
+                "status": "same",
+                "is_separator": True,
+                "bonus_count": count,
+            })
+            bonus_rows.extend(aligned_tier)
 
     full_defs = [(f"FCode{i}", f"FParam{i}", f"FMin{i}", f"FMax{i}") for i in range(1, 9)]
-    rt_full = _collapsed_slots(rt_row, full_defs)
-    bk_full = _collapsed_slots(bk_row, full_defs)
-    for idx in range(8):
-        o = _resolve_tuple(resolver_rt, rt_full[idx])
-        n = _resolve_tuple(resolver_bk, bk_full[idx])
-        _append("Full Set" if idx == 0 else "", o, n, idx == 0, is_full_set=(idx == 0))
+    aligned_full = _align_props(_resolve_tier(resolver_rt, rt_row, full_defs), _resolve_tier(resolver_bk, bk_row, full_defs))
+    if aligned_full:
+        bonus_rows.append({
+            "label": "Full Set",
+            "old": "",
+            "new": "",
+            "status": "same",
+            "is_separator": True,
+            "is_full_set": True,
+        })
+        bonus_rows.extend(aligned_full)
 
     return bonus_rows

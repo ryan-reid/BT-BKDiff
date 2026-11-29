@@ -10,7 +10,7 @@ from d2lib.services.misc import MiscAnalyzerService
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, load_property_groups
 from d2lib.utils import slugify
 from d2lib.wiki.comparison import item_comparison_context, base_item_comparison_context, gem_rune_comparison_context, runeword_compare_rows
-from d2lib.wiki.history import PRIMARY, TABLES, VERSION, Snapshot, digest, parse_table, item_history
+from d2lib.wiki.history import PRIMARY, TABLES, VERSION, Snapshot, digest, parse_table, item_history, disambiguated_table_keys
 from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.item_helpers import item_identity, item_title
 from d2lib.wiki.renderers import WikiRenderer
@@ -138,8 +138,9 @@ def comparison_has_changes(comparison, base_comparison=None, availability=None):
 
 def analyze_revision(tables, strings, identity, canonical, context=None, property_groups=None, locale="enUS", canonical_strings=None):
     matches = [(table, row) for table, (family, key) in PRIMARY.items()
-               for row in tables.get(table, [])
-               if row.get(key) and canonical(f'{family}:{row[key]}') == identity]
+               for row_key, row in disambiguated_table_keys(table, tables.get(table, []), key)
+               if row.get(key) and row_key and row_key.lower() not in ('expansion', 'null')
+               and canonical(f'{family}:{row_key}') == identity]
     if not matches:
         return {'status': 'absent', 'reason': 'This item is not present in this source revision.'}
     if len(matches) != 1:

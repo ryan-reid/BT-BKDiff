@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "片手持ちダメージ",
   "stat.two_hand_damage": "両手持ちダメージ",
   "stat.throw_damage": "投てきダメージ",
+  "stat.smite_damage": "盾攻撃ダメージ",
+  "stat.kick_damage": "キックダメージ",
   "stat.base_level": "ベースLv",
   "stat.level_req": "必要レベル",
   "stat.required_level": "必要レベル",

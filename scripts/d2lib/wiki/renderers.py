@@ -28,10 +28,12 @@ def clear_highlight_cache() -> None:
     _HIGHLIGHT_CACHE.clear()
 
 
-def highlight_comparison(value: str, other: str, side: str) -> Markup:
+def highlight_comparison(value: str, other: str, side: str, status: str = "") -> Markup:
     text, baseline = str(value or ""), str(other or "")
     if not text:
         return Markup('<span class="diff-empty">&mdash;</span>')
+    if status == "same":
+        return escape(text)
     cache_key = (text, baseline, side)
     cached = _HIGHLIGHT_CACHE.get(cache_key)
     if cached is not None:

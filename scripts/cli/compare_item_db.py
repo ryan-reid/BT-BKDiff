@@ -4,9 +4,12 @@ import json
 import glob
 import shutil
 import argparse
-from typing import Dict, Any
+from typing import Any, Dict, List
 from d2lib.services import ItemComparisonService
 from d2lib.exporters import HtmlReportExporter, JsonExporter
+from d2lib.wiki.item_helpers import index_items_by_identity
+
+_DB_FAMILY_MAP = {'uniques': 'unique', 'sets': 'set', 'runewords': 'runeword'}
 
 
 def remove_stale_markdown_reports(report_dir: str) -> None:
@@ -26,40 +29,50 @@ def remove_stale_html_reports(report_dir: str) -> None:
         if os.path.isdir(sub_path):
             shutil.rmtree(sub_path)
 
-def load_json_db(db_dir: str) -> Dict[str, Dict[str, Any]]:
-    # type -> id -> item
-    types = {'uniques': {}, 'sets': {}, 'runewords': {}}
+def load_json_db_lists(db_dir: str) -> Dict[str, List[Dict[str, Any]]]:
+    types: Dict[str, List[Dict[str, Any]]] = {'uniques': [], 'sets': [], 'runewords': []}
     for t in types:
         pattern = os.path.join(db_dir, t, "**", "*.json")
-        for filepath in glob.glob(pattern, recursive=True):
+        for filepath in sorted(glob.glob(pattern, recursive=True)):
             try:
                 with open(filepath, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                     if isinstance(data, list):
-                        for item in data:
-                            item_id = item.get('id') or item.get('name')
-                            types[t][item_id] = item
+                        types[t].extend(data)
                     elif isinstance(data, dict):
-                        # Some files might be dict of items directly
-                        for k, v in data.items():
+                        for v in data.values():
                             if isinstance(v, list):
-                                for item in v:
-                                    item_id = item.get('id') or item.get('name')
-                                    types[t][item_id] = item
+                                types[t].extend(v)
                             else:
-                                item_id = v.get('id') or v.get('name')
-                                types[t][item_id] = v
+                                types[t].append(v)
             except Exception as e:
                 print(f"Error loading {filepath}: {e}", file=sys.stderr)
     return types
+
+
+def load_json_db(db_dir: str) -> Dict[str, Dict[str, Any]]:
+    lists = load_json_db_lists(db_dir)
+    return {
+        t: index_items_by_identity(lists[t], _DB_FAMILY_MAP[t])
+        for t in ('uniques', 'sets', 'runewords')
+    }
+
 
 def run(new_db_dir: str, old_db_dir: str, out_dir: str):
     remove_stale_markdown_reports(out_dir)
     remove_stale_html_reports(out_dir)
 
     print("Loading Item Databases...")
-    bk_db = load_json_db(new_db_dir)
-    bt_db = load_json_db(old_db_dir)
+    bk_lists = load_json_db_lists(new_db_dir)
+    bt_lists = load_json_db_lists(old_db_dir)
+    bk_db = {
+        t: index_items_by_identity(bk_lists[t], _DB_FAMILY_MAP[t], peer_entries=bt_lists[t])
+        for t in ('uniques', 'sets', 'runewords')
+    }
+    bt_db = {
+        t: index_items_by_identity(bt_lists[t], _DB_FAMILY_MAP[t], peer_entries=bk_lists[t])
+        for t in ('uniques', 'sets', 'runewords')
+    }
 
     service = ItemComparisonService()
     

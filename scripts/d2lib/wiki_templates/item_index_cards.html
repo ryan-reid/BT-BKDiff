@@ -1,6 +1,6 @@
 {% from "history.html" import item_history with context %}
 {% macro comparison_cell(label, value, other, note, other_note, status, side) %}
-<span class="sp-cell is-{{ status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ value|comparison_highlight(other, side) }}{% if note %}<small class="comparison-note">{{ note|comparison_highlight(other_note, side) }}</small>{% endif %}</span>
+<span class="sp-cell is-{{ status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ value|comparison_highlight(other, side, status) }}{% if note %}<small class="comparison-note">{{ note|comparison_highlight(other_note, side, status) }}</small>{% endif %}</span>
 {% endmacro %}
 
 {% macro comparison_rows(rows, show_labels=true) %}

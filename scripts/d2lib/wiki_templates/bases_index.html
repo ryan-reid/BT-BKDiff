@@ -153,8 +153,8 @@
           {% for row in comp.stat_rows %}
           {% set label = t_stat(row) %}
           <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.old | comparison_highlight(row.new, "old") }}</span>
-            <span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.new | comparison_highlight(row.old, "new") }}</span>
+            <span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.old | comparison_highlight(row.new, "old", row.status) }}</span>
+            <span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.new | comparison_highlight(row.old, "new", row.status) }}</span>
           </div>
           {% endfor %}
 
@@ -163,8 +163,8 @@
           {% for row in comp.property_rows %}
           {% set label = t_stat(row) %}
           <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ row.old | comparison_highlight(row.new, "old") }}</span>
-            <span class="sp-cell is-{{ row.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ row.new | comparison_highlight(row.old, "new") }}</span>
+            <span class="sp-cell is-{{ row.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ row.old | comparison_highlight(row.new, "old", row.status) }}</span>
+            <span class="sp-cell is-{{ row.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ row.new | comparison_highlight(row.old, "new", row.status) }}</span>
           </div>
           {% endfor %}
           {% endif %}

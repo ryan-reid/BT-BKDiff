@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "Obrażenia jednorącz",
   "stat.two_hand_damage": "Obrażenia dwurącz",
   "stat.throw_damage": "Obrażenia przy rzucie",
+  "stat.smite_damage": "Obrażenia od Pchnięcia",
+  "stat.kick_damage": "Obrażenia od kopnięcia",
   "stat.base_level": "Poziom bazowy",
   "stat.level_req": "Wymagany poziom",
   "stat.required_level": "Wymagany poziom",

@@ -447,6 +447,18 @@ class PropertyResolverService:
             return None
         return self.skills_by_id.get(clean) if clean.isdigit() else self.skills.get(clean.lower())
 
+    def canonical_skill_key(self, param: str) -> str:
+        """Return canonical lowercase skill name so shifted numeric skill IDs still match."""
+        clean = str(param or "").strip()
+        if not clean:
+            return ""
+        row = self._resolve_skill_row(clean)
+        if row:
+            skill_name = str(row.get("skill", "")).strip()
+            if skill_name:
+                return skill_name.lower()
+        return clean.lower()
+
     def resolve_skill_name(self, skill_name_or_id: str) -> str:
         clean = str(skill_name_or_id).strip()
         if not clean or clean == "0":
@@ -589,7 +601,7 @@ class PropertyResolverService:
                 text = _INT_FMT_RE.sub(lambda _: level, text, count=1)
                 text = text.replace("%s", skill_name)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(chance, level), str(param).strip()
+            return text, label, self._parse_numeric_values(chance, level), self.canonical_skill_key(param)
 
         # 6. Aura when equipped (descfunc 16)
         if desc_func == "16":
@@ -600,7 +612,7 @@ class PropertyResolverService:
             else:
                 text = self._substitute_numeric(fmt_string, range_str, v_min).replace("%s", skill_name)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(min_val, max_val), str(param).strip()
+            return text, label, self._parse_numeric_values(min_val, max_val), self.canonical_skill_key(param)
 
         # 7. Attack Rating / Damage vs Monster Type (descfunc 22)
         if desc_func == "22":
@@ -641,7 +653,7 @@ class PropertyResolverService:
                 text = _INT_FMT_RE.sub(lambda _: charges, text, count=1)
                 text = _INT_FMT_RE.sub(lambda _: charges, text, count=1)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(level, charges), str(param).strip()
+            return text, label, self._parse_numeric_values(level, charges), self.canonical_skill_key(param)
 
         # 10. Single class skill + class-only qualifier (descfunc 27)
         if desc_func == "27":
@@ -659,7 +671,7 @@ class PropertyResolverService:
                 text = re.sub(r"\(\(([^()]*)\)\)", r"(\1)", text)
             text = re.sub(r"\s+", " ", text).strip()
             label = self.label_from_template(text, protected_names=[skill_name, qualifier])
-            return text, label, self._parse_numeric_values(min_val, max_val), str(param).strip()
+            return text, label, self._parse_numeric_values(min_val, max_val), self.canonical_skill_key(param)
 
         # 11. Oskill (descfunc 28)
         if desc_func == "28":
@@ -670,7 +682,7 @@ class PropertyResolverService:
             else:
                 text = self._substitute_numeric(fmt_string, range_str, v_min).replace("%s", skill_name)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(min_val, max_val), str(param).strip()
+            return text, label, self._parse_numeric_values(min_val, max_val), self.canonical_skill_key(param)
 
         # 12. Freeze Target / Blinds Target (descfunc 12)
         if desc_func == "12":
@@ -792,7 +804,7 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             res_text = res_text.replace("[Skill]", skill_name).replace("%s", skill_name)
             protected.append(skill_name)
-            param_key = str(param).strip()
+            param_key = self.canonical_skill_key(param)
 
         label = self.label_from_template(tooltip.replace("[Class Skill Tab]", f"Tab {param}").replace("[Skill]", self.resolve_skill_name(param) if "[Skill]" in tooltip else "").replace("%s", self.resolve_skill_name(param) if "%s" in tooltip else ""), protected_names=protected)
         if "[Skill]" in tooltip or "%s" in tooltip or "[Class Skill Tab]" in tooltip or "[Class]" in tooltip:
@@ -1491,7 +1503,7 @@ class PropertyResolverService:
                 canonical_code=code_lower, stats=stats or [code_lower],
                 label=self.label_from_template(text, protected_names=[skill_name]),
                 numeric_values=self._parse_numeric_values(min_val, max_val),
-                parameter_key=str(param).strip(),
+                parameter_key=self.canonical_skill_key(param),
             )
 
         # 7. Final code-name string lookup

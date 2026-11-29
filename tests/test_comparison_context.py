@@ -508,6 +508,190 @@ class TestStructuredCrossLocaleComparison(unittest.TestCase):
         helm_rows = {row["key"]: row for row in comparison_stat_row_entries(helm_entry, "set", old_entry)}
         self.assertEqual("changed", helm_rows["item_type"]["status"])
 
+    def test_set_bonus_comparison_separators_keep_first_slots_and_align_fcode(self):
+        from d2lib.services.resolver import PropertyResolverService
+        from d2lib.wiki.comparison import set_bonus_comparison
+
+        class DummyRepo:
+            def __init__(self, tables, strings):
+                self.tables = tables
+                self.strings = {k.lower(): v for k, v in strings.items()}
+
+            def get_excel_table(self, name):
+                return list(self.tables.get(name, []))
+
+            def get_string(self, key):
+                return self.strings.get(str(key).lower(), str(key))
+
+        tables = {
+            "properties": [
+                {"code": "att%", "func1": "1", "stat1": "item_tohit_percent"},
+                {"code": "mag%", "func1": "1", "stat1": "item_magicbonus"},
+                {"code": "res-all", "func1": "3", "stat1": "fireresist", "stat2": "coldresist", "stat3": "lightresist", "stat4": "poisonresist"},
+                {"code": "allskills", "func1": "1", "stat1": "item_allskills"},
+                {"code": "swing3", "func1": "1", "stat1": "item_fasterattackrate"},
+                {"code": "hp", "func1": "1", "stat1": "maxhp"},
+                {"code": "gold%", "func1": "1", "stat1": "item_goldbonus"},
+                {"code": "stam", "func1": "1", "stat1": "maxstamina"},
+            ],
+            "itemstatcost": [
+                {"Stat": "item_tohit_percent", "descfunc": "2", "descval": "1", "descstrpos": "ModStr1e"},
+                {"Stat": "item_magicbonus", "descfunc": "2", "descval": "1", "descstrpos": "ModStr2f"},
+                {"Stat": "fireresist", "dgrp": "1", "dgrpfunc": "1", "dgrpval": "2", "dgrpstrpos": "strModAllResistances"},
+                {"Stat": "coldresist", "dgrp": "1", "dgrpfunc": "1", "dgrpval": "2", "dgrpstrpos": "strModAllResistances"},
+                {"Stat": "lightresist", "dgrp": "1", "dgrpfunc": "1", "dgrpval": "2", "dgrpstrpos": "strModAllResistances"},
+                {"Stat": "poisonresist", "dgrp": "1", "dgrpfunc": "1", "dgrpval": "2", "dgrpstrpos": "strModAllResistances"},
+                {"Stat": "item_allskills", "descfunc": "1", "descval": "1", "descstrpos": "ModStr3k"},
+                {"Stat": "item_fasterattackrate", "descfunc": "4", "descval": "1", "descstrpos": "ModStr4m"},
+                {"Stat": "maxhp", "descfunc": "1", "descval": "1", "descstrpos": "ModStr1c"},
+                {"Stat": "item_goldbonus", "descfunc": "2", "descval": "1", "descstrpos": "ModStr1w"},
+                {"Stat": "maxstamina", "descfunc": "1", "descval": "1", "descstrpos": "ModStr5a"},
+            ],
+        }
+        strings = {
+            "ModStr1e": "Bonus to Attack Rating",
+            "ModStr2f": "Better Chance of Getting Magic Items",
+            "strModAllResistances": "All Resistances",
+            "ModStr3k": "to All Skills",
+            "ModStr4m": "Increased Attack Speed",
+            "ModStr1c": "to Life",
+            "ModStr1w": "Extra Gold from Monsters",
+            "ModStr5a": "Maximum Stamina",
+        }
+        resolver = PropertyResolverService(DummyRepo(tables, strings), property_groups=[])
+        rt_row = {
+            "PCode2a": "att%", "PMin2a": "150", "PMax2a": "150",
+            "PCode3a": "mag%", "PMin3a": "50", "PMax3a": "50",
+            "FCode1": "res-all", "FMin1": "50", "FMax1": "50",
+            "FCode2": "stam", "FMin2": "100", "FMax2": "100",
+            "FCode3": "gold%", "FMin3": "100", "FMax3": "100",
+            "FCode4": "swing3", "FMin4": "30", "FMax4": "30",
+            "FCode5": "hp", "FMin5": "100", "FMax5": "100",
+            "FCode6": "allskills", "FMin6": "1", "FMax6": "1",
+        }
+        bk_row = {
+            "PCode2a": "att%", "PMin2a": "150", "PMax2a": "150",
+            "PCode3a": "mag%", "PMin3a": "100", "PMax3a": "100",
+            "FCode1": "res-all", "FMin1": "50", "FMax1": "50",
+            "FCode2": "gold%", "FMin2": "100", "FMax2": "100",
+            "FCode3": "swing3", "FMin3": "30", "FMax3": "30",
+            "FCode4": "hp", "FMin4": "100", "FMax4": "100",
+            "FCode5": "allskills", "FMin5": "3", "FMax5": "3",
+        }
+        rows = set_bonus_comparison("Test Set", bk_row, rt_row, resolver, resolver)
+        self.assertTrue(all(not (r["old"] or r["new"]) for r in rows if r["is_separator"]))
+        data_rows = [r for r in rows if not r["is_separator"]]
+        by_new = {r["new"]: r for r in data_rows if r["new"]}
+        self.assertEqual("same", by_new["150% Bonus to Attack Rating"]["status"])
+        self.assertEqual("changed", by_new["100% Better Chance of Getting Magic Items"]["status"])
+        self.assertEqual("same", by_new["All Resistances +50"]["status"])
+        self.assertEqual("same", by_new["100% Extra Gold from Monsters"]["status"])
+        self.assertEqual("same", by_new["+30% Increased Attack Speed"]["status"])
+        self.assertEqual("same", by_new["+100 to Life"]["status"])
+        self.assertEqual("changed", by_new["+3 to All Skills"]["status"])
+        self.assertEqual("+1 to All Skills", by_new["+3 to All Skills"]["old"])
+        removed = [r for r in data_rows if r["status"] == "removed"]
+        self.assertEqual(["+100 Maximum Stamina"], [r["old"] for r in removed])
+
+    def test_runeword_star_name_and_duplicate_unique_disambiguation(self):
+        from d2lib.wiki.item_helpers import assign_disambiguated_identities, index_items_by_identity
+
+        bk_mosaic = {"id": "Runeword173", "name": "Mosaic", "raw_row": {"Name": "Runeword173", "*Rune Name": "Mosaic"}}
+        bt_hustle_w = {"id": "Runeword173", "name": "Hustle", "raw_row": {"Name": "Runeword173", "*Rune Name": "Hustle (weapon)"}}
+        bt_mosaic = {"id": "Runeword174", "name": "Mosaic", "raw_row": {"Name": "Runeword174", "*Rune Name": "Mosaic"}}
+        self.assertEqual(item_identity(bk_mosaic, "runeword"), item_identity(bt_mosaic, "runeword"))
+        self.assertNotEqual(item_identity(bk_mosaic, "runeword"), item_identity(bt_hustle_w, "runeword"))
+
+        new_uniques = [
+            {"id": "Azurewrath", "raw_row": {"index": "Azurewrath", "code": "crs"}},
+            {"id": "Azurewrath", "raw_row": {"index": "Azurewrath", "code": "7cr"}},
+            {"id": "Rainbow Facet", "raw_row": {"index": "Rainbow Facet", "code": "jew", "prop1": "dmg-ltng", "prop4": "death-skill"}},
+            {"id": "Rainbow Facet", "raw_row": {"index": "Rainbow Facet", "code": "jew", "prop1": "dmg-cold", "prop4": "levelup-skill"}},
+            {"id": "Shaftstop", "raw_row": {"index": "Shaftstop", "code": "uhn"}},
+        ]
+        old_uniques = [
+            {"id": "Azurewrath", "raw_row": {"index": "Azurewrath", "code": "crs"}},
+            {"id": "Azurewrath", "raw_row": {"index": "Azurewrath", "code": "7cr"}},
+            {"id": "Rainbow Facet", "raw_row": {"index": "Rainbow Facet", "code": "jew", "prop1": "dmg-ltng", "prop4": "death-skill"}},
+            {"id": "Rainbow Facet", "raw_row": {"index": "Rainbow Facet", "code": "jew", "prop1": "dmg-cold", "prop4": "levelup-skill"}},
+            {"id": "Shaftstop", "raw_row": {"index": "Shaftstop", "code": "xhn"}},
+        ]
+        assign_disambiguated_identities(new_uniques, old_uniques, "unique")
+        old_idx = index_items_by_identity(old_uniques, "unique")
+        self.assertEqual(5, len(old_idx))
+        for item in new_uniques:
+            self.assertIn(item_identity(item, "unique"), old_idx)
+        self.assertEqual("unique|shaftstop", item_identity(new_uniques[-1], "unique"))
+        used = {}
+        s1 = item_slug(new_uniques[2], "unique", "Rainbow Facet", used)
+        s2 = item_slug(new_uniques[3], "unique", "Rainbow Facet", used)
+        self.assertNotEqual(s1, s2)
+        self.assertIn("cold-levelup", s2)
+
+    def test_aura_randclassskill_rune_diffs_and_no_mark_on_same_highlight(self):
+        from d2lib.services.resolver import PropertyResolverService
+        from d2lib.wiki.renderers import highlight_comparison
+
+        class SkillRepo:
+            def __init__(self, tables, strings):
+                self.tables = tables
+                self.strings = {k.lower(): v for k, v in strings.items()}
+
+            def get_excel_table(self, name):
+                return list(self.tables.get(name, []))
+
+            def get_string(self, key):
+                return self.strings.get(str(key).lower(), str(key))
+
+        base_tables = {
+            "properties": [
+                {"code": "aura", "func1": "22", "stat1": "item_aura"},
+                {"code": "randclassskill2", "func1": "36", "stat1": "item_addclassskills", "val1": "2"},
+            ],
+            "itemstatcost": [
+                {"Stat": "item_aura", "descfunc": "16", "descstrpos": "ModStrAura"},
+            ],
+            "skilldesc": [],
+            "charstats": [],
+        }
+        strings = {
+            "ModStrAura": "Level %d %s Aura When Equipped",
+            "chronicleRandomClassSkillLevel": "+%d to a Random Class' Skill Levels",
+        }
+        bt_res = PropertyResolverService(SkillRepo({**base_tables, "skills": [{"skill": "Magic Conviction", "*Id": "376"}]}, strings), property_groups=[])
+        bk_res = PropertyResolverService(SkillRepo({**base_tables, "skills": [{"skill": "Magic Conviction", "*Id": "431"}]}, strings), property_groups=[])
+
+        old_u = {
+            "base_item": "Staff", "item_type": "Staves", "lvl_req": "60",
+            "properties": [
+                bt_res.resolve_property("aura", "376", "3", "5"),
+                bt_res.resolve_property("randclassskill2", "2", "0", "6"),
+            ],
+        }
+        new_u = {
+            "base_item": "Staff", "item_type": "Staves", "lvl_req": "60",
+            "properties": [
+                bk_res.resolve_property("aura", "431", "3", "5"),
+                bk_res.resolve_property("randclassskill2", "", "0", "7"),
+            ],
+        }
+        self.assertTrue(entries_match(new_u, old_u))
+        self.assertEqual("unchanged", item_comparison_context(new_u, "unique", old_u)["state"])
+
+        rw_old = {
+            "runes": ["Pul", "Vex"], "base_items": ["Helms"], "required_level": "55",
+            "properties": [],
+            "rune_properties": [{"rune": "Pul", "properties": [{"code": "ac%", "canonical_code": "ac%", "param": "", "min_val": "30", "max_val": "30", "resolved_text": "+30% Enhanced Defense"}]}],
+        }
+        rw_new = {
+            "runes": ["Pul", "Vex"], "base_items": ["Helms"], "required_level": "55",
+            "properties": [],
+            "rune_properties": [{"rune": "Pul", "properties": [{"code": "ac%", "canonical_code": "ac%", "param": "", "min_val": "50", "max_val": "50", "resolved_text": "+50% Enhanced Defense"}]}],
+        }
+        self.assertFalse(entries_match(rw_new, rw_old))
+        self.assertEqual("modified", item_comparison_context(rw_new, "runeword", rw_old)["state"])
+        self.assertEqual("Body Armor", str(highlight_comparison("Body Armor", "Armor", "new", "same")))
+
 
 if __name__ == "__main__":
     unittest.main()

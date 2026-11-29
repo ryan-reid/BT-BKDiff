@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "Einhandschaden",
   "stat.two_hand_damage": "Zweihandschaden",
   "stat.throw_damage": "Wurfschaden",
+  "stat.smite_damage": "Niederstrecken-Schaden",
+  "stat.kick_damage": "Trittschaden",
   "stat.base_level": "Grundstufe",
   "stat.level_req": "Benötigte Stufe",
   "stat.required_level": "Benötigte Stufe",

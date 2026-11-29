@@ -4,7 +4,7 @@ from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_canonic
 from d2lib.models import MiscItemDTO, MiscGroupDTO
 from d2lib.services.item_types import ItemTypeTaxonomy
 from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
-from d2lib.services.base import _status_for_row
+from d2lib.services.base import _status_for_row, socket_slot_labels
 from d2lib.utils import slugify
 
 _SENTINEL_UI_CATEGORIES = frozenset({"", "null", "dns", "quest", "misc"})
@@ -95,6 +95,11 @@ class MiscAnalyzerService:
         self.item_types = {row['Code']: row for row in repo.get_excel_table('itemtypes') if row.get('Code')}
         self.taxonomy = ItemTypeTaxonomy(repo)
 
+    @staticmethod
+    def _is_quest_row(row: Dict[str, str]) -> bool:
+        quest_val = str(row.get('quest', '') or '').strip()
+        return bool(quest_val) and quest_val != '0'
+
     def analyze_misc_items(self) -> List[MiscGroupDTO]:
         items: List[MiscItemDTO] = []
         source_categories: Dict[str, set[str]] = {}
@@ -108,7 +113,7 @@ class MiscAnalyzerService:
             uicat = row.get('UICatOverride', '').strip()
             is_rune = type_code == 'rune'
             is_gem = type_code.startswith('gem')
-            is_quest = row.get('quest', '0') != '0'
+            is_quest = self._is_quest_row(row)
             cat_key = item["category_key"]
             category_labels[cat_key] = item["category"]
             source_category = uicat or ("rune" if is_rune else "gem" if is_gem else "quest" if is_quest else type_code or "other")
@@ -148,15 +153,17 @@ class MiscAnalyzerService:
         if not code or code == '0':
             return None
 
-        # Filter: UICatOverride (BK specific) or specific types like Runes, Gems, Quest
+        # Filter: exclude unused internal beta/non-spawnable potion stubs while admitting valid misc rows.
         uicat = row.get('UICatOverride', '').strip()
         type_code = row.get('type', '').strip()
         is_rune = type_code == 'rune'
         is_gem = type_code.startswith('gem')
-        is_quest = row.get('quest', '0') != '0'
+        is_quest = self._is_quest_row(row)
+        spawnable = str(row.get('spawnable', '') or '').strip()
 
-        if not uicat and not is_rune and not is_gem and not is_quest:
-            return None
+        if spawnable == '0' and not is_quest:
+            if uicat.lower() in ('null', 'dns') or type_code.lower() in ('hpot', 'mpot'):
+                return None
 
         name_str = row.get('namestr') or row.get('name')
         name = self.repo.get_string(name_str) or name_str or code
@@ -243,15 +250,7 @@ class MiscAnalyzerService:
         return "other", "Other Materials"
 
     def _socket_slot_labels(self) -> Dict[str, str]:
-        weapon = (resolve_localized_string(self.repo, "StrGemX3") or "Weapons").rstrip(":： ").strip()
-        armor = (resolve_localized_string(self.repo, "StrGemX4") or "Armor").rstrip(":： ").strip()
-        helm = (resolve_localized_string(self.repo, "StrGemX1") or "Helms").rstrip(":： ").strip()
-        shield = (resolve_localized_string(self.repo, "StrGemX2") or "Shields").rstrip(":： ").strip()
-        return {
-            "weapon": weapon,
-            "helm": f"{armor}/{helm}",
-            "shield": shield,
-        }
+        return socket_slot_labels(self.repo)
 
     def _socket_effects_with_slots(
         self,

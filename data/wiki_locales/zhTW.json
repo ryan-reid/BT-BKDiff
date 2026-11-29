@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "單手傷害",
   "stat.two_hand_damage": "雙手傷害",
   "stat.throw_damage": "投擲傷害",
+  "stat.smite_damage": "重擊傷害",
+  "stat.kick_damage": "踢擊傷害",
   "stat.base_level": "基底等級",
   "stat.level_req": "需要等級",
   "stat.required_level": "需要等級",

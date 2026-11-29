@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "One-Hand Damage",
   "stat.two_hand_damage": "Two-Hand Damage",
   "stat.throw_damage": "Throw Damage",
+  "stat.smite_damage": "Smite Damage",
+  "stat.kick_damage": "Kick Damage",
   "stat.base_level": "Base Lvl",
   "stat.level_req": "Level Requirement",
   "stat.required_level": "Required Level",

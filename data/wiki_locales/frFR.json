@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "Dégâts à une main",
   "stat.two_hand_damage": "Dégâts à deux mains",
   "stat.throw_damage": "Dégâts au lancer",
+  "stat.smite_damage": "Dégâts de frappe",
+  "stat.kick_damage": "Dégâts du coup de pied",
   "stat.base_level": "Niveau de base",
   "stat.level_req": "Niveau nécessaire",
   "stat.required_level": "Niveau nécessaire",

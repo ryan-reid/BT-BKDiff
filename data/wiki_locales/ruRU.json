@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "Урон (1 рука)",
   "stat.two_hand_damage": "Урон (2 руки)",
   "stat.throw_damage": "Урон (метание)",
+  "stat.smite_damage": "Урон от щита",
+  "stat.kick_damage": "Урон от пинков",
   "stat.base_level": "Базовый ур.",
   "stat.level_req": "Требуемый уровень",
   "stat.required_level": "Требуемый уровень",

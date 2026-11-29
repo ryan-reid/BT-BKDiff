@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "Danni a una mano",
   "stat.two_hand_damage": "Danni a due mani",
   "stat.throw_damage": "Danni da lancio",
+  "stat.smite_damage": "Danni di Espiazione",
+  "stat.kick_damage": "Danni da calcio",
   "stat.base_level": "Livello base",
   "stat.level_req": "Livello richiesto",
   "stat.required_level": "Livello richiesto",

@@ -75,8 +75,8 @@
     {% for r in comp.stat_rows %}
     {% set label = t_stat(r) %}
     <div class="sp-row">
-      <span class="sp-cell is-{{ r.status }}"><strong>{{ label }}:</strong> {{ r.old | comparison_highlight(r.new, "old") }}</span>
-      <span class="sp-cell is-{{ r.status }}"><strong>{{ label }}:</strong> {{ r.new | comparison_highlight(r.old, "new") }}</span>
+      <span class="sp-cell is-{{ r.status }}"><strong>{{ label }}:</strong> {{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
+      <span class="sp-cell is-{{ r.status }}"><strong>{{ label }}:</strong> {{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
     </div>
     {% endfor %}
 
@@ -84,8 +84,8 @@
     <div class="sp-sep">{{ t("common.properties") }}</div>
     {% for r in comp.property_rows %}
     <div class="sp-row">
-      <span class="sp-cell is-{{ r.status }}">{{ r.old | comparison_highlight(r.new, "old") }}</span>
-      <span class="sp-cell is-{{ r.status }}">{{ r.new | comparison_highlight(r.old, "new") }}</span>
+      <span class="sp-cell is-{{ r.status }}">{{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
+      <span class="sp-cell is-{{ r.status }}">{{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
     </div>
     {% endfor %}
     {% endif %}
@@ -94,8 +94,8 @@
     <div class="sp-sep">{{ t("runewords.properties_from_runes") }}</div>
     {% for r in comp.rune_property_rows %}
     <div class="sp-row">
-      <span class="sp-cell is-{{ r.status }}">{{ r.old | comparison_highlight(r.new, "old") }}</span>
-      <span class="sp-cell is-{{ r.status }}">{{ r.new | comparison_highlight(r.old, "new") }}</span>
+      <span class="sp-cell is-{{ r.status }}">{{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
+      <span class="sp-cell is-{{ r.status }}">{{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
     </div>
     {% endfor %}
     {% endif %}

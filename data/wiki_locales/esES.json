@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "Daño a una mano",
   "stat.two_hand_damage": "Daño a dos manos",
   "stat.throw_damage": "Daño al lanzar",
+  "stat.smite_damage": "Daño de Fulminar",
+  "stat.kick_damage": "Daño de patada",
   "stat.base_level": "Nivel base",
   "stat.level_req": "Nivel necesario",
   "stat.required_level": "Nivel necesario",

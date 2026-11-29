@@ -160,6 +160,45 @@ class TestReportCliOutputs(unittest.TestCase):
             self.assertEqual("hd/global/excel/desecratedzones.json", summary["files"][0]["old_path"])
             self.assertTrue(summary["files"][0]["diff_href"].endswith(".html"))
 
+    def test_item_comparison_preserves_duplicate_uniques_and_matches_runeword_star_names(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            old_db = os.path.join(temp_dir, "old_db")
+            new_db = os.path.join(temp_dir, "new_db")
+            out_dir = os.path.join(temp_dir, "report")
+            for sub in ("uniques", "runewords"):
+                os.makedirs(os.path.join(old_db, sub))
+                os.makedirs(os.path.join(new_db, sub))
+
+            old_uniques = [
+                {"id": "Azurewrath", "display_name": "Azurewrath", "base_item": "Crystal Sword", "item_type": "Sword", "lvl_req": "13", "properties": [{"code": "dmg%", "param": "", "min_val": "100", "max_val": "100", "resolved_text": "+100% Enhanced Damage"}], "raw_row": {"index": "Azurewrath", "code": "crs"}},
+                {"id": "Azurewrath", "display_name": "Azurewrath", "base_item": "Phase Blade", "item_type": "Sword", "lvl_req": "85", "properties": [{"code": "dmg%", "param": "", "min_val": "230", "max_val": "230", "resolved_text": "+230% Enhanced Damage"}], "raw_row": {"index": "Azurewrath", "code": "7cr"}},
+            ]
+            new_uniques = [
+                old_uniques[0],
+                {**old_uniques[1], "properties": [{"code": "dmg%", "param": "", "min_val": "250", "max_val": "250", "resolved_text": "+250% Enhanced Damage"}]},
+            ]
+            old_runewords = [
+                {"id": "Runeword174", "name": "Mosaic", "base_items": ["Weapons"], "runes": ["Mal", "Gul", "Amn"], "required_level": "53", "properties": [{"code": "dmg%", "param": "", "min_val": "200", "max_val": "200", "resolved_text": "+200% Enhanced Damage"}], "raw_row": {"Name": "Runeword174", "*Rune Name": "Mosaic", "Rune1": "r23", "itype1": "weap"}},
+            ]
+            new_runewords = [
+                {"id": "Runeword173", "name": "Mosaic", "base_items": ["Weapons"], "runes": ["Mal", "Gul", "Amn"], "required_level": "53", "properties": [{"code": "dmg%", "param": "", "min_val": "200", "max_val": "200", "resolved_text": "+200% Enhanced Damage"}], "raw_row": {"Name": "Runeword173", "*Rune Name": "Mosaic", "Rune1": "r23", "itype1": "weap"}},
+            ]
+
+            with open(os.path.join(old_db, "uniques", "swords.json"), "w", encoding="utf-8") as f:
+                json.dump(old_uniques, f)
+            with open(os.path.join(new_db, "uniques", "swords.json"), "w", encoding="utf-8") as f:
+                json.dump(new_uniques, f)
+            with open(os.path.join(old_db, "runewords", "weapons.json"), "w", encoding="utf-8") as f:
+                json.dump(old_runewords, f)
+            with open(os.path.join(new_db, "runewords", "weapons.json"), "w", encoding="utf-8") as f:
+                json.dump(new_runewords, f)
+
+            run_cli(compare_item_db.main, ["--new-db", new_db, "--old-db", old_db, "--out", out_dir])
+            with open(os.path.join(out_dir, "diff.json"), "r", encoding="utf-8") as f:
+                report = json.load(f)
+            self.assertEqual({"uniques": {"added": 0, "removed": 0, "modified": 1}, "sets": {"added": 0, "removed": 0, "modified": 0}, "runewords": {"added": 0, "removed": 0, "modified": 0}}, report["type_counts"])
+            self.assertIn("unique|azurewrath|7cr", report["diff"]["modified"])
+
 
 if __name__ == "__main__":
     unittest.main()

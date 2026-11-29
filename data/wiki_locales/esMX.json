@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "Daño de una mano",
   "stat.two_hand_damage": "Daño de dos manos",
   "stat.throw_damage": "Daño de arrojamiento",
+  "stat.smite_damage": "Daño de Escarmiento",
+  "stat.kick_damage": "Daño por patada",
   "stat.base_level": "Nivel base",
   "stat.level_req": "Nivel requerido",
   "stat.required_level": "Nivel requerido",

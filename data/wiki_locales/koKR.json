@@ -69,6 +69,8 @@
   "stat.one_hand_damage": "한손 피해",
   "stat.two_hand_damage": "양손 피해",
   "stat.throw_damage": "투척 피해",
+  "stat.smite_damage": "강타 피해",
+  "stat.kick_damage": "발차기 피해",
   "stat.base_level": "기본 레벨",
   "stat.level_req": "요구 레벨",
   "stat.required_level": "요구 레벨",
