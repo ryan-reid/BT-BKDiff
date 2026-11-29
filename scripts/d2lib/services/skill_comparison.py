@@ -127,13 +127,34 @@ def row_diff(old, new):
     return result
 
 
-def parameter_note(row, field):
-    normalized = re.sub(r"[^a-z0-9]", "", field.lower())
-    for key, text in (row or {}).items():
-        if key.startswith("*") and re.match(re.escape(normalized) + r"(?:description|desc)",
-                                             re.sub(r"[^a-z0-9]", "", key.lower())):
-            return str(text or "")
-    return ""
+_FIELD_PUNCTUATION = re.compile(r"[^a-z0-9]")
+
+
+def parameter_notes(row):
+    notes = {}
+    row = row or {}
+    # Non-comment columns name the fields that a "<field> desc" or
+    # "<field> description" comment annotates. Matching each comment against
+    # those known names keeps a field that itself contains "desc" (for example
+    # "skilldesc") attached to its full name instead of the leading fragment.
+    # Longest first, so "skilldesc desc" resolves to "skilldesc" rather than
+    # the shorter "skill" column.
+    fields = sorted(
+        (_FIELD_PUNCTUATION.sub("", key.lower()) for key in row
+         if not key.startswith("*") and key != "None"),
+        key=len,
+        reverse=True,
+    )
+    for key, text in row.items():
+        if not key.startswith("*"):
+            continue
+        normalized = _FIELD_PUNCTUATION.sub("", key.lower())
+        for field in fields:
+            # "desc" also prefixes "description", so one check covers both.
+            if normalized.startswith(field + "desc"):
+                notes.setdefault(field, str(text or ""))
+                break
+    return notes
 
 
 class SkillSource:
@@ -344,15 +365,21 @@ class SkillComparisonService:
                 fact_entry["code"] = (b or a)["code"]
             facts.append(fact_entry)
         records = []
+        root_notes = ({}, {})
         for rid in dict.fromkeys(list(new["records"]) + list(old["records"])):
             a, b = old["records"].get(rid), new["records"].get(rid)
             r = b or a
             rows = row_diff(a["row"] if a else None, b["row"] if b else None)
+            old_notes = parameter_notes(a["row"] if a else None)
+            new_notes = parameter_notes(b["row"] if b else None)
+            if rid == "skills:" + key:
+                root_notes = (old_notes, new_notes)
             for row in rows:
                 row["group"] = group_for(r["table"], row["label"])
                 # Comments can explain a raw parameter, without turning it into a computed value.
-                row["old_note"] = parameter_note(a["row"] if a else None, row["label"])
-                row["new_note"] = parameter_note(b["row"] if b else None, row["label"])
+                field = _FIELD_PUNCTUATION.sub("", row["label"].lower()) if old_notes or new_notes else ""
+                row["old_note"] = old_notes.get(field, "")
+                row["new_note"] = new_notes.get(field, "")
             changed = sum(row["status"] == "changed" for row in rows)
             records.append({"id": rid, "table": r["table"], "key": r["key"], "rows": rows,
                             "changed": changed, "status": "added" if not a else "removed" if not b else "modified" if changed else "unchanged",
@@ -385,13 +412,13 @@ class SkillComparisonService:
                         formula["status"] = "changed"
                     formula_rows.append(formula)
                     parameters = {}
-                    for side, root in (("old", root_old), ("new", root_new)):
+                    for side, root, notes in (("old", root_old, root_notes[0]), ("new", root_new, root_notes[1])):
                         source = root["row"] if root else {}
                         for number in dict.fromkeys(PARAM_REF.findall(row[side])):
                             field = "Param" + number
                             raw = value(source, field)
                             if raw:
-                                parameters.setdefault("par" + number, {})[side] = (raw, parameter_note(source, field))
+                                parameters.setdefault("par" + number, {})[side] = (raw, notes.get("param" + number, ""))
                     for parameter_name, sides in parameters.items():
                         old_value, old_note = sides.get("old", ("", ""))
                         new_value, new_note = sides.get("new", ("", ""))
