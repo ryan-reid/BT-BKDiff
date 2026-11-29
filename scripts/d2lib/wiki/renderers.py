@@ -4,7 +4,7 @@ import difflib
 import re
 from markupsafe import Markup, escape
 import shutil
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -16,6 +16,10 @@ ASSET_SOURCE_DIR = os.path.join(D2LIB_DIR, "wiki_assets")
 
 from d2lib.utils import slugify
 from d2lib.wiki.i18n import WikiTranslator
+from d2lib.wiki.locale_slots import (
+    DIRECT_LOCALE_TEMPLATES, LocaleSlotEnvironment, LocaleSlots, PlainLocaleEnvironment, SlottedPage,
+    plain_locale_slot,
+)
 from d2lib.wiki.publication import WikiPageDTO, WikiSiteDTO
 from d2lib.wiki.routes import WikiRoutes
 
@@ -32,7 +36,7 @@ def highlight_comparison(value: str, other: str, side: str, status: str = "") ->
     text, baseline = str(value or ""), str(other or "")
     if not text:
         return Markup('<span class="diff-empty">&mdash;</span>')
-    if status == "same":
+    if text == baseline or status == "same":
         return escape(text)
     cache_key = (text, baseline, side)
     cached = _HIGHLIGHT_CACHE.get(cache_key)
@@ -52,9 +56,20 @@ def highlight_comparison(value: str, other: str, side: str, status: str = "") ->
     return result
 
 
+def comparison_cell_content(label, value, other, side, note="", other_note="", *, always_label=False, status=""):
+    content = highlight_comparison(value, other, side, status)
+    if label or always_label:
+        content = Markup("<strong>{}:</strong> ").format(escape(label)) + content
+    if note:
+        content += Markup('<small class="comparison-note">{}</small>').format(
+            highlight_comparison(note, other_note, side, status)
+        )
+    return content
+
+
 class WikiRenderer:
-    def __init__(self, template_dir: str = TEMPLATE_DIR):
-        self.environment = Environment(
+    def __init__(self, template_dir: str = TEMPLATE_DIR, *, environment_type=PlainLocaleEnvironment):
+        self.environment = environment_type(
             loader=FileSystemLoader(template_dir),
             autoescape=select_autoescape(["html", "xml"]),
             trim_blocks=True,
@@ -66,6 +81,8 @@ class WikiRenderer:
         self.environment.globals["t"] = default_translator.t
         self.environment.globals["t_or"] = default_translator.t_or
         self.environment.globals["t_stat"] = default_translator.stat_label
+        self.environment.globals["locale_slot"] = plain_locale_slot
+        self.environment.globals["comparison_cell_content"] = comparison_cell_content
         self.environment.globals["new_label"] = "BKDiablo"
         self.environment.globals["old_label"] = "Retail"
         self.environment.globals["locale"] = "enUS"
@@ -81,32 +98,69 @@ class HtmlWikiRenderer:
 
     def __init__(self, template_dir: str = TEMPLATE_DIR):
         self.renderer = WikiRenderer(template_dir)
+        self.template_dir = template_dir
+        self._slot_html_renderer = None
+        self._slot_renderer = None
 
     def render_page(self, page: WikiPageDTO, site: WikiSiteDTO) -> str:
+        translator = self._site_translator(site)
+        return self._render_page(page, site, translator, translator.js_json(site["new_label"], site["old_label"]))
+
+    def render_pages(self, site: WikiSiteDTO) -> Iterator[tuple[str, str]]:
+        translator = self._site_translator(site)
+        catalog = translator.js_json(site["new_label"], site["old_label"])
+        for page in site["pages"]:
+            yield page["output_path"], self._render_page(page, site, translator, catalog)
+
+    def render_packed_pages(self, site: WikiSiteDTO, *, primary: bool) -> Iterator[tuple[str, str | SlottedPage]]:
+        translator = self._site_translator(site)
+        catalog = translator.js_json(site["new_label"], site["old_label"])
+        for page in site["pages"]:
+            path = page["output_path"]
+            if page["template_name"] not in DIRECT_LOCALE_TEMPLATES:
+                yield path, self._render_page(page, site, translator, catalog)
+                continue
+
+            slots = LocaleSlots(primary=primary)
+            if primary:
+                if self._slot_html_renderer is None:
+                    self._slot_html_renderer = WikiRenderer(self.template_dir, environment_type=Environment)
+                renderer = self._slot_html_renderer
+            else:
+                if self._slot_renderer is None:
+                    self._slot_renderer = WikiRenderer(self.template_dir, environment_type=LocaleSlotEnvironment)
+                renderer = self._slot_renderer
+            html = self._render_page(page, site, translator, catalog, renderer=renderer, locale_slot=slots)
+            if not primary and html:
+                raise ValueError(f"Locale collection emitted markup on '{path}'")
+            yield path, SlottedPage(html if primary else None, slots.values)
+
+    @staticmethod
+    def _site_translator(site: WikiSiteDTO) -> WikiTranslator:
+        return WikiTranslator(site.get("locale", "enUS"), resolved_strings=site.get("ui_strings") or None)
+
+    def _render_page(self, page: WikiPageDTO, site: WikiSiteDTO, translator: WikiTranslator, catalog: str,
+                     *, renderer=None, locale_slot=plain_locale_slot) -> str:
         output_path = page["output_path"]
         site_root = WikiRoutes.site_root_for_output_path(output_path)
         asset_prefix = str(site.get("asset_root_prefix", "") or "").strip().replace("\\", "/")
         if asset_prefix and not asset_prefix.endswith("/"):
             asset_prefix = f"{asset_prefix}/"
         asset_root = f"{site_root}{asset_prefix}"
-        locale = site.get("locale", "enUS")
-        translator = WikiTranslator(
-            locale,
-            resolved_strings=site.get("ui_strings") or None,
-        )
-        return self.renderer.render(
+        return (renderer or self.renderer).render(
             page["template_name"],
             title=page["title"],
             site_root=site_root,
             asset_root=asset_root,
             old_label=site["old_label"],
             new_label=site["new_label"],
-            locale=locale,
+            locale=site.get("locale", "enUS"),
             html_lang=site.get("html_lang", "en"),
             t=translator.t,
             t_or=translator.t_or,
             t_stat=translator.stat_label,
-            wiki_i18n_json=translator.js_json(site["new_label"], site["old_label"]),
+            locale_slot=locale_slot,
+            wiki_i18n_json=catalog,
             **page["payload"],
         )
 

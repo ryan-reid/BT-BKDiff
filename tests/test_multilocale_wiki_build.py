@@ -295,7 +295,8 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 game_data_dir=bk_data,
                 retail_data_dir=rt_data,
                 bt_data_dir=bt_data,
-                locales=["enUS", "koKR"],
+                locales=["enUS", "koKR", "frFR"],
+                locale_workers=2,
             )
 
             for stale in stale_paths:
@@ -311,6 +312,7 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             self.assertTrue(Path(out_dir, "assets", "locales", "manifest.json").is_file())
             self.assertTrue(Path(out_dir, "assets", "locales", "enUS.json").is_file())
             self.assertTrue(Path(out_dir, "assets", "locales", "koKR.json").is_file())
+            self.assertTrue(Path(out_dir, "assets", "locales", "frFR.json").is_file())
             self.assertFalse(Path(out_dir, "compare-bt", "assets").exists())
 
             # Locale metadata & asset roots on canonical Retail + compare-bt trees.
@@ -383,6 +385,7 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 def __init__(self) -> None:
                     self.config = {"excel_path": "data/global/excel"}
                     self.excel_path = "data/global/excel"
+                    self.revision_traversals = 0
 
                 @staticmethod
                 def canonical(identity: str) -> str:
@@ -391,6 +394,7 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 def git(self, *args: Any, binary: bool = False):
                     cmd = args[0]
                     if cmd == "rev-list":
+                        self.revision_traversals += 1
                         return f"{sha}\n"
                     if cmd == "ls-tree":
                         return "\n".join(
@@ -449,15 +453,21 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                     "set": [],
                     "runeword": [],
                 }
-                write_history_comparisons(
-                    collector, artifact, repo, items,
-                    {"unique": {}, "set": {}, "runeword": {}},
-                    [], {}, [], {}, writer, "Retail", repo,
-                )
+                shared = {}
+                write_history_comparisons(collector, artifact, repo, items, [], [], writer, "Retail", shared=shared)
                 rev_path = items["unique"][0]["history"]["revisions_path"]
                 rev_file = next(df for df in site["data_files"] if df["relative_path"] == rev_path)
                 outputs[locale] = {"path": rev_path, "content": rev_file["content"]}
 
+                bt_site = empty_wiki_site("BTDiablo", "BKDiablo", locale=locale)
+                write_history_comparisons(
+                    collector, artifact, repo, items, [], [], WikiSiteRecordingWriter(bt_site), "BTDiablo",
+                    shared=shared,
+                )
+                bt_revision = json.loads(bt_site["data_files"][0]["content"])
+                self.assertEqual(dict(json.loads(rev_file["content"]), old_label="BTDiablo"), bt_revision)
+
+            self.assertEqual(2, collector.revision_traversals)
             self.assertTrue(outputs["enUS"]["path"].startswith("data/item-revisions/enus/"))
             self.assertTrue(outputs["koKR"]["path"].startswith("data/item-revisions/kokr/"))
             self.assertIn("테스트 고유", outputs["koKR"]["content"])

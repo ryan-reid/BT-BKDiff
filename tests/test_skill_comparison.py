@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
 from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.wiki.comparison import skill_card_context
-from d2lib.wiki.renderers import WikiRenderer
+from d2lib.wiki.renderers import WikiRenderer, comparison_cell_content
 from d2lib.wiki.generator import WikiContentBuilder
 from d2lib.repository import D2Repository
 
@@ -139,6 +139,11 @@ class TestSkillComparison(unittest.TestCase):
         self.assertIn('class="base-item-card item-index-card"', rendered)
         self.assertIn('id="holy-bolt" data-skill-card', rendered)
 
+    def test_comparison_cell_content_escapes_stat_label(self):
+        content = comparison_cell_content("<script>alert(1)</script>", "old value", "new value", "new")
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", str(content))
+        self.assertNotIn("<script>alert", str(content))
+
     def test_synergies_compare_source_parameters_and_preserve_removals(self):
         current = copy.deepcopy(self.tables)
         current["skills"][0].update(Param8="15", mana="0")
@@ -157,14 +162,25 @@ class TestSkillComparison(unittest.TestCase):
         self.assertEqual((removed["old"], removed["new"]), ("+50% Magic Damage per Level", ""))
 
     def test_notes_preserve_different_parameter_meanings_on_each_side(self):
-        self.tables["skills"][0].update(calc1="ln12", **{"*calc1 desc": "Healing"})
+        self.tables["skills"][0].update(calc1="ln12", **{
+            "*calc10 desc": "Different parameter",
+            "*Calc-1 D.e.s.c. (old)": "Healing",
+            "*calc1 description": "Later note",
+        })
         current = copy.deepcopy(self.tables)
-        current["skills"][0].update(calc1="min(5,1+blvl/5", **{"*calc1 desc": "Projectile count"})
+        current["skills"][0].update(calc1="min(5,1+blvl/5", **{"*Calc-1 D.e.s.c. (old)": "Projectile count"})
         card = self.service(current).compare("holy bolt")
         row = next(r for r in card["formula_rows"] if r["label"] == "calc1")
         self.assertEqual("Healing", row["old_note"])
         self.assertEqual("Projectile count", row["new_note"])
         self.assertEqual("min(5,1+blvl/5", row["new"])
+
+    def test_notes_anchor_full_field_name_when_field_contains_desc(self):
+        self.tables["skills"][0]["*skilldesc desc"] = "Skill description note"
+        card = self.service().compare("holy bolt")
+        skill_rec = next(rec for rec in card["records"] if rec["id"] == "skills:holy bolt")
+        row = next(r for r in skill_rec["rows"] if r["label"] == "skilldesc")
+        self.assertEqual("Skill description note", row["old_note"])
 
     def test_numeric_links_use_ids_and_legacy_markdown_is_not_read(self):
         self.tables["skills"][0]["srvmissile"] = "55"

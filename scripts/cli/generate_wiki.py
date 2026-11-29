@@ -3,17 +3,35 @@ import gc
 import json
 import os
 import re
+import time
 import warnings
-from typing import Any, Dict, List, Optional, Tuple
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
+from functools import partial
+from multiprocessing import get_context
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from d2lib.repository import D2Repository, locale_to_html_lang
 from d2lib.wiki import MediaWikiPublisher, WikiGenerator
+from d2lib.wiki.generator import DEFAULT_GAME_DATA_DIR
 from d2lib.wiki.i18n import ALL_D2R_LOCALES, WikiTranslator, locale_display_name
 from d2lib.wiki.locale_packs import LocalePackBuilder
+from d2lib.wiki.locale_slots import SlottedPage
 from d2lib.wiki.renderers import HtmlWikiRenderer, WikiOutputWriter, WikiPublisher, clear_highlight_cache
 from d2lib.wiki.routes import WikiRoutes
 
 _REVISIONS_DATA_RE = re.compile(r"^data/item-revisions/[^/]+/([^/]+)$")
+
+
+class _RenderedLocale(NamedTuple):
+    ui_strings: Optional[Dict[str, str]]
+    retail_revisions: Dict[str, str]
+    retail_areas: Optional[List[Dict[str, Any]]]
+    retail_pages: Dict[str, str | SlottedPage]
+    bt_revisions: Dict[str, str]
+    bt_areas: Optional[List[Dict[str, Any]]]
+    bt_pages: Optional[Dict[str, str | SlottedPage]]
 
 
 def parse_locales(locale: str = "enUS", locales: str = "") -> List[str]:
@@ -75,6 +93,115 @@ def _write_site_static_outputs(
         writer.write_text(data_file["relative_path"], data_file["content"])
 
 
+def _build_locale_sites(locale, *, locales, options, bt_options, is_primary=False):
+    if bt_options is not None:
+        repo = options["repo"]
+        if repo is None or getattr(repo, "locale", locale) != locale:
+            repo = D2Repository(options["game_data_dir"] or DEFAULT_GAME_DATA_DIR, locale=locale)
+        revisions = {}
+        options = dict(options, repo=repo, shared_revisions=revisions)
+        bt_options = dict(bt_options, repo=repo, shared_revisions=revisions)
+
+    def build(settings):
+        localized = dict(settings, locale=locale)
+        for key in ("repo", "retail_repo"):
+            supplied = localized[key]
+            if supplied is not None and getattr(supplied, "locale", locale) != locale:
+                localized[key] = None
+        item_db = localized.pop("item_db_dir")
+        skill_trees = localized.pop("skill_tree_dir")
+        output = localized.pop("output_dir")
+        return WikiGenerator(item_db, skill_trees, output, **localized).build_site()
+
+    site = build(dict(options, emit_shared_assets=is_primary))
+    bt_site = build(bt_options) if bt_options is not None else None
+    if bt_site is not None:
+        add_comparison_links(site, bt_site)
+        attach_locale_switch(bt_site, locales)
+    attach_locale_switch(site, locales)
+    return site, bt_site
+
+
+def _render_secondary_locale(build, locale) -> _RenderedLocale:
+    started = time.perf_counter()
+    site, bt_site = build(locale)
+    renderer = HtmlWikiRenderer()
+    revisions, areas, _ = _split_special_data_files(site)
+    bt_revisions, bt_areas, _ = _split_special_data_files(bt_site) if bt_site is not None else ({}, None, [])
+    result = _RenderedLocale(
+        site.get("ui_strings"),
+        revisions,
+        areas,
+        dict(renderer.render_packed_pages(site, primary=False)),
+        bt_revisions if not revisions else {},
+        bt_areas,
+        dict(renderer.render_packed_pages(bt_site, primary=False)) if bt_site is not None else None,
+    )
+    clear_highlight_cache()
+    print(f"Rendered wiki locale {locale} in {time.perf_counter() - started:.1f}s", flush=True)
+    return result
+
+
+@contextmanager
+def _render_secondary_locales(build, locales, workers):
+    if workers == 1 or len(locales) <= 1:
+        yield ((locale, _render_secondary_locale(build, locale)) for locale in locales)
+        return
+
+    # Bound the number of large rendered locales in memory and consume them in
+    # the requested order, which determines how DOM differences are combined.
+    worker_count = min(workers, len(locales))
+    with ProcessPoolExecutor(max_workers=worker_count, mp_context=get_context("spawn")) as executor:
+        remaining = iter(locales[worker_count:])
+        pending = deque(
+            (locale, executor.submit(_render_secondary_locale, build, locale))
+            for locale in locales[:worker_count]
+        )
+
+        def completed_locales():
+            while pending:
+                locale, future = pending.popleft()
+                result = future.result()
+                next_locale = next(remaining, None)
+                if next_locale is not None:
+                    pending.append((next_locale, executor.submit(_render_secondary_locale, build, next_locale)))
+                yield locale, result
+
+        yield completed_locales()
+
+
+@contextmanager
+def _defer_cycle_collection():
+    # The packer's temporary DOMs have no parent links. Refcounting releases
+    # them while we avoid repeatedly walking the much larger canonical DOM.
+    enabled = gc.isenabled()
+    if enabled:
+        gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
+def _register_primary_pages(packer, renderer, variant, site):
+    for path, page in renderer.render_packed_pages(site, primary=True):
+        key = f"{variant}:{path}"
+        if isinstance(page, SlottedPage):
+            packer.set_primary_slots(key, page.html, page.values)
+        else:
+            packer.set_primary_html(key, page)
+
+
+def _register_locale_pages(packer, variant, locale, pages):
+    for path, page in pages.items():
+        key = f"{variant}:{path}"
+        if isinstance(page, SlottedPage):
+            packer.align_locale_slots(key, locale, page.values)
+        else:
+            packer.align_locale_html(key, locale, page)
+
+
 def run(
     item_db_dir: Optional[str] = None,
     skill_tree_dir: str = "",
@@ -93,7 +220,10 @@ def run(
     repo: Optional[D2Repository] = None,
     retail_repo: Optional[D2Repository] = None,
     bt_repo: Optional[D2Repository] = None,
+    locale_workers: int = 1,
 ):
+    if locale_workers < 1:
+        raise ValueError("Locale worker count must be positive")
     if bt_item_db_dir and not bt_data_dir:
         raise ValueError("BT data path is required when BT item database path is provided")
     bt_compare = bool(bt_data_dir)
@@ -105,44 +235,24 @@ def run(
     target_locales = parse_locales(locale, ",".join(locales)) if locales is not None else parse_locales(locale)
     multi_locale = len(target_locales) > 1
 
+    options = dict(
+        item_db_dir=item_db_dir, skill_tree_dir=skill_tree_dir, output_dir=output_dir,
+        old_item_db_dir=old_item_db_dir, old_label=old_label, new_label=new_label,
+        game_data_dir=game_data_dir, retail_data_dir=retail_data_dir, layout_data_dir=layout_data_dir,
+        repo=repo, retail_repo=retail_repo,
+    )
+    bt_options = dict(
+        options, old_item_db_dir=bt_item_db_dir, old_label="BTDiablo",
+        retail_data_dir=bt_data_dir, retail_repo=bt_repo, asset_root_prefix="../", emit_shared_assets=False,
+    ) if bt_compare else None
+
     if not multi_locale:
         primary_loc = target_locales[0]
-        loc_repo = repo if repo is not None and getattr(repo, "locale", primary_loc) == primary_loc else None
-        loc_retail_repo = retail_repo if retail_repo is not None and getattr(retail_repo, "locale", primary_loc) == primary_loc else None
-        loc_bt_repo = bt_repo if bt_repo is not None and getattr(bt_repo, "locale", primary_loc) == primary_loc else None
-
-        generator = WikiGenerator(
-            item_db_dir,
-            skill_tree_dir,
-            output_dir,
-            old_item_db_dir=old_item_db_dir,
-            old_label=old_label,
-            new_label=new_label,
-            game_data_dir=game_data_dir,
-            retail_data_dir=retail_data_dir,
-            layout_data_dir=layout_data_dir,
-            locale=primary_loc,
-            repo=loc_repo,
-            retail_repo=loc_retail_repo,
-            asset_root_prefix="",
-            emit_shared_assets=True,
+        site, bt_site = _build_locale_sites(
+            primary_loc, locales=target_locales, options=options, bt_options=bt_options, is_primary=True,
         )
-        site = generator.build_site()
-
         preserved = ["compare-bt"] if bt_compare else []
         bt_output = os.path.join(output_dir, "compare-bt") if bt_compare else None
-        bt_site = None
-        if bt_compare:
-            bt_site = WikiGenerator(
-                item_db_dir, skill_tree_dir, output_dir,
-                old_item_db_dir=bt_item_db_dir, old_label="BTDiablo", new_label=new_label,
-                game_data_dir=game_data_dir, retail_data_dir=bt_data_dir,
-                layout_data_dir=layout_data_dir, locale=primary_loc,
-                repo=loc_repo, retail_repo=loc_bt_repo,
-                asset_root_prefix="../",
-                emit_shared_assets=False,
-            ).build_site()
-            add_comparison_links(site, bt_site)
 
         renderer = HtmlWikiRenderer()
         if bt_compare and bt_site is not None and bt_output is not None:
@@ -163,123 +273,86 @@ def run(
     retail_writer = WikiOutputWriter(output_dir)
     bt_output = os.path.join(output_dir, "compare-bt") if bt_compare else None
     bt_writer = WikiOutputWriter(bt_output) if bt_output is not None else None
-    retail_paths: Dict[str, frozenset[str]] = {}
-    bt_paths: Dict[str, frozenset[str]] = {}
-    primary_has_revisions = False
 
-    for index, loc in enumerate(target_locales):
-        is_primary = index == 0
-        loc_repo = repo if repo is not None and getattr(repo, "locale", loc) == loc else None
-        loc_retail_repo = retail_repo if retail_repo is not None and getattr(retail_repo, "locale", loc) == loc else None
-        loc_bt_repo = bt_repo if bt_repo is not None and getattr(bt_repo, "locale", loc) == loc else None
-
-        generator = WikiGenerator(
-            item_db_dir,
-            skill_tree_dir,
-            output_dir,
-            old_item_db_dir=old_item_db_dir,
-            old_label=old_label,
-            new_label=new_label,
-            game_data_dir=game_data_dir,
-            retail_data_dir=retail_data_dir,
-            layout_data_dir=layout_data_dir,
-            locale=loc,
-            repo=loc_repo,
-            retail_repo=loc_retail_repo,
-            asset_root_prefix="",
-            emit_shared_assets=is_primary,
-        )
-        site = generator.build_site()
-
-        bt_site = None
-        if bt_compare:
-            bt_site = WikiGenerator(
-                # Both builders discover source reports beside the main wiki output.
-                # Only the publisher changes the destination to compare-bt/.
-                item_db_dir, skill_tree_dir, output_dir,
-                old_item_db_dir=bt_item_db_dir, old_label="BTDiablo", new_label=new_label,
-                game_data_dir=game_data_dir, retail_data_dir=bt_data_dir,
-                layout_data_dir=layout_data_dir, locale=loc,
-                repo=loc_repo, retail_repo=loc_bt_repo,
-                asset_root_prefix="../",
-                emit_shared_assets=False,
-            ).build_site()
-            add_comparison_links(site, bt_site)
-
-        attach_locale_switch(site, target_locales, active_locale=primary_locale)
-        if bt_compare and bt_site is not None:
-            attach_locale_switch(bt_site, target_locales, active_locale=primary_locale)
-
-        retail_paths[loc] = frozenset(page["output_path"] for page in site.get("pages", []))
-        if not is_primary and retail_paths[loc] != retail_paths[primary_locale]:
-            missing = sorted(retail_paths[primary_locale] - retail_paths[loc])
-            extra = sorted(retail_paths[loc] - retail_paths[primary_locale])
-            raise ValueError(f"Retail page path mismatch for '{loc}': missing={missing[:5]}, extra={extra[:5]}")
-        if bt_compare and bt_site is not None:
-            bt_paths[loc] = frozenset(page["output_path"] for page in bt_site.get("pages", []))
-            if not is_primary and bt_paths[loc] != bt_paths[primary_locale]:
-                missing = sorted(bt_paths[primary_locale] - bt_paths[loc])
-                extra = sorted(bt_paths[loc] - bt_paths[primary_locale])
-                raise ValueError(f"BT page path mismatch for '{loc}': missing={missing[:5]}, extra={extra[:5]}")
-
-        loc_translator = WikiTranslator(loc, resolved_strings=site.get("ui_strings") or None)
-        pack_builder.register_ui_catalog(loc, loc_translator.js_catalog(new_label, old_label))
-
-        rev_files, areas_data, other_data_files = _split_special_data_files(site)
-        bt_rev_files: Dict[str, str] = {}
-        bt_areas_data: Optional[List[Dict[str, Any]]] = None
-        bt_other_data_files: List[Dict[str, str]] = []
-        if bt_site is not None:
-            bt_rev_files, bt_areas_data, bt_other_data_files = _split_special_data_files(bt_site)
+    started = time.perf_counter()
+    print(f"Building canonical wiki locale {primary_locale}", flush=True)
+    site, bt_site = _build_locale_sites(
+        primary_locale, locales=target_locales, options=options, bt_options=bt_options, is_primary=True,
+    )
+    secondary_locales = target_locales[1:]
+    for settings in (options, bt_options):
+        if settings is not None:
+            for key in ("repo", "retail_repo"):
+                supplied = settings[key]
+                if supplied is not None and getattr(supplied, "locale", None) == primary_locale:
+                    settings[key] = None
+    build = partial(_build_locale_sites, locales=target_locales, options=options, bt_options=bt_options)
+    with _render_secondary_locales(build, secondary_locales, locale_workers) as localized_sites:
+        loc_translator = WikiTranslator(primary_locale, resolved_strings=site.get("ui_strings") or None)
+        pack_builder.register_ui_catalog(primary_locale, loc_translator.js_catalog(new_label, old_label))
 
         renderer = HtmlWikiRenderer()
-        if is_primary:
-            _write_site_static_outputs(retail_writer, site, other_data_files)
-            if rev_files:
-                primary_has_revisions = True
-                pack_builder.set_primary_revisions(rev_files)
-            if areas_data is not None:
-                pack_builder.set_primary_areas("retail", areas_data)
-            for page in site.get("pages", []):
-                pack_builder.set_primary_html(f"retail:{page['output_path']}", renderer.render_page(page, site))
+        revisions, areas, other_data_files = _split_special_data_files(site)
+        _write_site_static_outputs(retail_writer, site, other_data_files)
+        if revisions:
+            pack_builder.set_primary_revisions(revisions)
+        if areas is not None:
+            pack_builder.set_primary_areas("retail", areas)
+        primary_paths = frozenset(page["output_path"] for page in site["pages"])
+        _register_primary_pages(pack_builder, renderer, "retail", site)
 
-            if bt_compare and bt_site is not None and bt_writer is not None:
-                _write_site_static_outputs(bt_writer, bt_site, bt_other_data_files)
-                if not primary_has_revisions and bt_rev_files:
-                    primary_has_revisions = True
-                    pack_builder.set_primary_revisions(bt_rev_files)
-                if bt_areas_data is not None:
-                    pack_builder.set_primary_areas("bt", bt_areas_data)
-                for page in bt_site.get("pages", []):
-                    pack_builder.set_primary_html(f"bt:{page['output_path']}", renderer.render_page(page, bt_site))
+        bt_primary_paths = frozenset()
+        if bt_site is not None and bt_writer is not None:
+            bt_revisions, bt_areas, bt_other_files = _split_special_data_files(bt_site)
+            _write_site_static_outputs(bt_writer, bt_site, bt_other_files)
+            if bt_revisions and not revisions:
+                pack_builder.set_primary_revisions(bt_revisions)
+                revisions = bt_revisions
+            if bt_areas is not None:
+                pack_builder.set_primary_areas("bt", bt_areas)
+            bt_primary_paths = frozenset(page["output_path"] for page in bt_site["pages"])
+            _register_primary_pages(pack_builder, renderer, "bt", bt_site)
+            del bt_revisions, bt_areas, bt_other_files
 
-            if mediawiki_output_dir and site is not None:
-                MediaWikiPublisher(mediawiki_output_dir).publish(site)
-                print(f"Generated MediaWiki pages in {mediawiki_output_dir}")
-        else:
-            if rev_files or primary_has_revisions:
-                pack_builder.align_locale_revisions(loc, rev_files or bt_rev_files)
-            if areas_data is not None:
-                pack_builder.align_locale_areas("retail", loc, areas_data)
-            for page in site.get("pages", []):
-                pack_builder.align_locale_html(f"retail:{page['output_path']}", loc, renderer.render_page(page, site))
-
-            if bt_compare and bt_site is not None:
-                if bt_areas_data is not None:
-                    pack_builder.align_locale_areas("bt", loc, bt_areas_data)
-                for page in bt_site.get("pages", []):
-                    pack_builder.align_locale_html(f"bt:{page['output_path']}", loc, renderer.render_page(page, bt_site))
-
-        site = None
-        bt_site = None
-        generator = None
-        renderer = None
-        rev_files = {}
-        bt_rev_files = {}
+        if mediawiki_output_dir:
+            MediaWikiPublisher(mediawiki_output_dir).publish(site)
+            print(f"Generated MediaWiki pages in {mediawiki_output_dir}")
+        primary_has_revisions = bool(revisions)
+        del site, bt_site, renderer, revisions, areas, other_data_files
         clear_highlight_cache()
         gc.collect()
+        print(f"Completed canonical wiki locale {primary_locale} in {time.perf_counter() - started:.1f}s", flush=True)
 
+        for loc, localized in localized_sites:
+            started = time.perf_counter()
+            for label, canonical, translated in (
+                ("Retail", primary_paths, localized.retail_pages), ("BT", bt_primary_paths, localized.bt_pages)
+            ):
+                if translated is not None and canonical != translated.keys():
+                    missing = sorted(canonical - translated.keys())
+                    extra = sorted(translated.keys() - canonical)
+                    raise ValueError(f"{label} page path mismatch for '{loc}': missing={missing[:5]}, extra={extra[:5]}")
+
+            loc_translator = WikiTranslator(loc, resolved_strings=localized.ui_strings or None)
+            pack_builder.register_ui_catalog(loc, loc_translator.js_catalog(new_label, old_label))
+            with _defer_cycle_collection():
+                if localized.retail_revisions or primary_has_revisions:
+                    pack_builder.align_locale_revisions(loc, localized.retail_revisions or localized.bt_revisions)
+                if localized.retail_areas is not None:
+                    pack_builder.align_locale_areas("retail", loc, localized.retail_areas)
+                _register_locale_pages(pack_builder, "retail", loc, localized.retail_pages)
+
+                if localized.bt_pages is not None:
+                    if localized.bt_areas is not None:
+                        pack_builder.align_locale_areas("bt", loc, localized.bt_areas)
+                    _register_locale_pages(pack_builder, "bt", loc, localized.bt_pages)
+
+            del localized, translated
+            print(f"Aligned wiki locale {loc} in {time.perf_counter() - started:.1f}s", flush=True)
+
+    started = time.perf_counter()
     packed = pack_builder.finalize()
+    print(f"Packed {len(target_locales)} wiki locales in {time.perf_counter() - started:.1f}s", flush=True)
     for page_key, html_str in packed["pages"].items():
         if page_key.startswith("retail:"):
             retail_writer.write_text(page_key[7:], html_str)
@@ -368,6 +441,7 @@ def main() -> None:
     parser.add_argument("--bt-item-db", default="", help="Optional legacy path to structured BT item database JSON exports")
     parser.add_argument("--bt-data", default="../mods/BTDiablo/btdiablo.mpq")
     parser.add_argument("--locale", default="enUS", help="Target string locale code (e.g. enUS, deDE, koKR)")
+    parser.add_argument("--locale-workers", type=int, default=1, help="Processes for rendering secondary wiki locales")
     parser.add_argument(
         "--locales",
         default="",
@@ -407,6 +481,7 @@ def main() -> None:
         bt_data_dir=os.path.normpath(os.path.join(scripts_root, args.bt_data)) if args.compare_bt else None,
         locale=target_locales[0],
         locales=target_locales,
+        locale_workers=args.locale_workers,
     )
 
 
