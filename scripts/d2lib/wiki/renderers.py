@@ -59,7 +59,7 @@ def highlight_comparison(value: str, other: str, side: str) -> Markup:
 def comparison_cell_content(label, value, other, side, note="", other_note="", *, always_label=False):
     content = highlight_comparison(value, other, side)
     if label or always_label:
-        content = Markup("<strong>{}:</strong> ").format(label) + content
+        content = Markup("<strong>{}:</strong> ").format(escape(label)) + content
     if note:
         content += Markup('<small class="comparison-note">{}</small>').format(
             highlight_comparison(note, other_note, side)

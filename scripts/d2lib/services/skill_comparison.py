@@ -128,18 +128,32 @@ def row_diff(old, new):
 
 
 _FIELD_PUNCTUATION = re.compile(r"[^a-z0-9]")
-_NOTE_SUFFIX = re.compile("desc")
 
 
 def parameter_notes(row):
     notes = {}
-    for key, text in (row or {}).items():
-        if key.startswith("*"):
-            normalized = _FIELD_PUNCTUATION.sub("", key.lower())
-            for suffix in _NOTE_SUFFIX.finditer(normalized):
-                # A source column starting with "<field> desc" or
-                # "<field> description" supplies the field's first note.
-                notes.setdefault(normalized[:suffix.start()], str(text or ""))
+    row = row or {}
+    # Non-comment columns name the fields that a "<field> desc" or
+    # "<field> description" comment annotates. Matching each comment against
+    # those known names keeps a field that itself contains "desc" (for example
+    # "skilldesc") attached to its full name instead of the leading fragment.
+    # Longest first, so "skilldesc desc" resolves to "skilldesc" rather than
+    # the shorter "skill" column.
+    fields = sorted(
+        (_FIELD_PUNCTUATION.sub("", key.lower()) for key in row
+         if not key.startswith("*") and key != "None"),
+        key=len,
+        reverse=True,
+    )
+    for key, text in row.items():
+        if not key.startswith("*"):
+            continue
+        normalized = _FIELD_PUNCTUATION.sub("", key.lower())
+        for field in fields:
+            # "desc" also prefixes "description", so one check covers both.
+            if normalized.startswith(field + "desc"):
+                notes.setdefault(field, str(text or ""))
+                break
     return notes
 
 
