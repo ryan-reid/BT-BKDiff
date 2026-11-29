@@ -498,6 +498,7 @@
   "drop_sources.picks_prefix": "Sorteios {picks}",
   "drop_sources.nodrop_prefix": "Sem queda {no_drop}",
   "drop_sources.weight_inline": ", peso {prob}",
+  "drop_sources.count_inline": ", quantidade {prob}",
   "drop_sources.more_entries": "+{count} mais entradas",
   "drop_sources.no_entries": "Sem entradas",
   "drop_sources.more_sources": "+{count} mais fontes",

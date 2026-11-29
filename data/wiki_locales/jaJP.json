@@ -498,6 +498,7 @@
   "drop_sources.picks_prefix": "抽選数 {picks}",
   "drop_sources.nodrop_prefix": "NoDrop {no_drop}",
   "drop_sources.weight_inline": ", 重み {prob}",
+  "drop_sources.count_inline": ", 個数 {prob}",
   "drop_sources.more_entries": "+{count} 件",
   "drop_sources.no_entries": "アイテムなし",
   "drop_sources.more_sources": "+{count} 件の参照元",

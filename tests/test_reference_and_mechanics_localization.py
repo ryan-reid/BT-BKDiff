@@ -4,9 +4,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from d2lib.repository import strip_d2_formatting
+from d2lib.services.base import _summarize_excel_diff
+from d2lib.services.drops import DropSourceAnalyzerService
 from d2lib.services.mechanics import MechanicsAnalyzerService
 from d2lib.services.references import REFERENCE_GROUPS, ReferenceAnalyzerService
 from d2lib.services.resolver import PropertyResolverService
+from d2lib.wiki.i18n import WikiTranslator
+from d2lib.wiki.renderers import HtmlWikiRenderer
 
 
 class _FakeRepo:
@@ -427,6 +431,133 @@ class TestReferenceAndMechanicsLocalization(unittest.TestCase):
         broken_card, = affix_card_contexts(sfx_rows["of Broken"])
         self.assertTrue(amp_card["affix_spawnable"])
         self.assertFalse(broken_card["affix_spawnable"])
+
+    def test_drop_sources_resolves_uniques_quoted_gold_normal_nm_sources_and_guaranteed_picks(self):
+        tables = {
+            "weapons": [],
+            "armor": [],
+            "misc": [{"code": "gld", "name": "Gold", "namestr": "gld", "type": "gold"}],
+            "uniqueitems": [{"index": "Annihilus", "code": "cm1"}],
+            "setitems": [{"index": "Tal Rasha's Adjudication", "item": "amu"}],
+            "monstats": [
+                {"Id": "diablo", "NameStr": "Diablo", "TreasureClass": "DiabloNorm", "TreasureClass(N)": "DiabloNM", "TreasureClass(H)": "DiabloHell"},
+            ],
+            "superuniques": [
+                {"Name": "The Countess", "TC": "Countess", "TC(N)": "Countess (N)", "TC(H)": "Countess (H)"},
+            ],
+            "treasureclassex": [
+                {"Treasure Class": "ROP (H)", "Picks": "1", "Item1": "Annihilus", "Prob1": "1", "Item2": "Tal Rasha's Adjudication", "Prob2": "1"},
+                {"Treasure Class": "Act 1 (H) Citem A", "Picks": "1", "Item1": '"gld,mul=1280"', "Prob1": "11"},
+                {"Treasure Class": "Countess", "Picks": "-2", "Item1": "Countess Rune", "Prob1": "1", "Item2": "Countess Item", "Prob2": "2"},
+                {"Treasure Class": "Countess (N)", "Picks": "-2", "Item1": "Countess Rune (N)", "Prob1": "1"},
+                {"Treasure Class": "Countess (H)", "Picks": "-2", "Item1": "Countess Rune (H)", "Prob1": "1"},
+                {"Treasure Class": "Countess Rune", "Picks": "1", "Item1": '"gld,mul=100"', "Prob1": "1"},
+                {"Treasure Class": "Countess Item", "Picks": "1", "Item1": '"gld,mul=100"', "Prob1": "1"},
+                {"Treasure Class": "Countess Rune (N)", "Picks": "1", "Item1": '"gld,mul=200"', "Prob1": "1"},
+                {"Treasure Class": "Countess Rune (H)", "Picks": "1", "Item1": '"gld,mul=300"', "Prob1": "1"},
+                {"Treasure Class": "DiabloNorm", "Picks": "1", "Item1": '"gld,mul=50"', "Prob1": "1"},
+                {"Treasure Class": "DiabloNM", "Picks": "1", "Item1": '"gld,mul=150"', "Prob1": "1"},
+                {"Treasure Class": "DiabloHell", "Picks": "1", "Item1": "ROP (H)", "Prob1": "1"},
+            ],
+        }
+        strings = {"gld": "Gold", "Annihilus": "Annihilus", "Tal Rasha's Adjudication": "Tal Rasha's Adjudication", "Diablo": "Diablo", "The Countess": "The Countess"}
+        data = DropSourceAnalyzerService(_FakeRepo(tables, strings)).analyze_drop_sources()
+        by_tc = {row["name"]: row for row in data["rows"]}
+
+        self.assertEqual([("item", "Unique", "Annihilus"), ("item", "Set", "Tal Rasha's Adjudication")], [(e["kind"], e["source"], e["label"]) for e in by_tc["ROP (H)"]["entries"]])
+        self.assertEqual(9, data["summary"]["direct_item_refs"])
+
+        gold_entry = by_tc["Act 1 (H) Citem A"]["entries"][0]
+        self.assertEqual(("gld", "item", "Gold", "mul=1280"), (gold_entry["code"], gold_entry["kind"], gold_entry["label"], gold_entry["modifiers"]))
+
+        self.assertEqual([("Diablo", "Normal")], [(s["name"], s["label"]) for s in by_tc["DiabloNorm"]["sources"]])
+        self.assertEqual([("Diablo", "Nightmare")], [(s["name"], s["label"]) for s in by_tc["DiabloNM"]["sources"]])
+        self.assertEqual([("The Countess", "Normal")], [(s["name"], s["label"]) for s in by_tc["Countess"]["sources"]])
+        self.assertEqual([("The Countess", "Nightmare")], [(s["name"], s["label"]) for s in by_tc["Countess (N)"]["sources"]])
+
+        self.assertTrue(by_tc["Countess"]["guaranteed_picks"])
+        self.assertEqual("Nested parent, count 1", by_tc["Countess Rune (H)"]["sources"][0]["label"])
+        self.assertEqual("Nested parent, weight 1", by_tc["ROP (H)"]["sources"][0]["label"])
+
+        html_out = HtmlWikiRenderer().render_page(
+            {
+                "kind": "drop_sources",
+                "title": "Drop Sources",
+                "output_path": "drops/sources/index.html",
+                "template_name": "drop_sources.html",
+                "category": "index",
+                "source_files": [],
+                "payload": {"summary": data["summary"], "rows": [by_tc["Countess"], by_tc["ROP (H)"]]},
+            },
+            {"old_label": "Retail", "new_label": "BKDiablo", "locale": "enUS", "site_root": "../../", "ui_strings": WikiTranslator("enUS").strings},
+        )
+        self.assertIn(", count 2", html_out)
+        self.assertIn(", weight 1", html_out)
+
+    def test_mechanics_includes_added_exp_skips_expansion_disambiguates_gamble_and_balances_summary(self):
+        bk_tables = {
+            "experience": [
+                {"Level": "MaxLvl", "Amazon": "125", "ExpRatio": "10"},
+                {"Level": "99", "Amazon": "3540000000", "ExpRatio": "61"},
+                {"Level": "100", "Amazon": "3560000000", "ExpRatio": "113"},
+                {"Level": "101", "Amazon": "3580000000", "ExpRatio": "101"},
+            ],
+            "difficultylevels": [],
+            "charstats": [
+                {"class": "Amazon", "str": "25"},
+                {"class": "Expansion", "item10count": "1"},
+            ],
+            "gamble": [
+                {"name": "Cestus", "code": "ces"},
+                {"name": "Cestus", "code": "ces"},
+                {"name": "Claws", "code": "clw"},
+            ],
+            "skills": [],
+            "missiles": [],
+            "properties": [],
+            "itemstatcost": [],
+        }
+        rt_tables = {
+            "experience": [
+                {"Level": "MaxLvl", "Amazon": "99", "ExpRatio": "10"},
+                {"Level": "99", "Amazon": "3837739017", "ExpRatio": "5"},
+            ],
+            "difficultylevels": [],
+            "charstats": [
+                {"class": "Amazon", "str": "20"},
+                {"class": "Expansion", "item10count": ""},
+            ],
+            "gamble": [
+                {"name": "Cestus", "code": "ces"},
+            ],
+            "skills": [],
+            "missiles": [],
+            "properties": [],
+            "itemstatcost": [],
+        }
+        summary = MechanicsAnalyzerService(_FakeRepo(bk_tables), _FakeRepo(rt_tables)).analyze_mechanics()
+
+        exp_levels_in_order = [row["level"] for row in summary["experience_changes"]]
+        self.assertEqual(["MaxLvl", "99", "99", "100", "100", "101", "101"], exp_levels_in_order)
+        added_100 = [r for r in summary["experience_changes"] if r["level"] == "100" and r["property"] == "Amazon"]
+        self.assertEqual([{"level": "100", "property": "Amazon", "retail": "—", "bk": "3560000000"}], added_100)
+
+        self.assertEqual(["amazon"], [c["name"] for c in summary["charstat_changes"]])
+        self.assertEqual(["cestus (ces) #2", "claws (clw)"], sorted(c["name"] for c in summary["gamble_changes"]))
+
+        synthetic_diff = {
+            "filename": "skills.txt",
+            "key_used": "skill",
+            "added_cols": [],
+            "removed_cols": [],
+            "added_rows": [f"add-{i}" for i in range(30)],
+            "removed_rows": [f"rem-{i}" for i in range(10)],
+            "modified_rows": {f"mod-{i}": {"Param1": {"bk_new": "2", "bt_old": "1"}} for i in range(30)},
+        }
+        balanced = _summarize_excel_diff(synthetic_diff, limit=24)
+        self.assertEqual(24, len(balanced))
+        self.assertEqual({"added", "removed", "modified"}, {r["status"] for r in balanced})
+        self.assertGreater(sum(1 for r in balanced if r["status"] == "modified"), 0)
 
 
 if __name__ == "__main__":

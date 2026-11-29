@@ -498,6 +498,7 @@
   "drop_sources.picks_prefix": "Losowania {picks}",
   "drop_sources.nodrop_prefix": "NoDrop {no_drop}",
   "drop_sources.weight_inline": ", waga {prob}",
+  "drop_sources.count_inline": ", liczba {prob}",
   "drop_sources.more_entries": "+{count} więcej wpisów",
   "drop_sources.no_entries": "Brak wpisów",
   "drop_sources.more_sources": "+{count} więcej źródeł",

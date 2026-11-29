@@ -447,3 +447,347 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
             self.assertIn('<option value="52">52+</option>', items_html)
             self.assertNotIn('<option value="60">60+</option>', items_html)
             self.assertNotIn('<option value="85">85+</option>', items_html)
+
+    def test_bestiary_includes_bosses_reads_lowercase_minhp_and_applies_monlvl_scaling(self):
+        tables = {
+            "levels": [
+                {
+                    "Id": "10",
+                    "Name": "Act 1 - Cold Cave",
+                    "LevelName": "Cold Cave",
+                    "Act": "0",
+                    "nmon1": "doomknight2",
+                }
+            ],
+            "monstats": [
+                {
+                    "Id": "doomknight2",
+                    "NameStr": "AbyssKnight",
+                    "Level": "27",
+                    "Level(N)": "57",
+                    "Level(H)": "84",
+                    "minHP": "129",
+                    "maxHP": "172",
+                    "MinHP(N)": "120",
+                    "MaxHP(N)": "150",
+                    "MinHP(H)": "120",
+                    "MaxHP(H)": "150",
+                    "noRatio": "",
+                    "boss": "",
+                },
+                {
+                    "Id": "baalcrab",
+                    "NameStr": "Baal",
+                    "Level": "60",
+                    "Level(N)": "75",
+                    "Level(H)": "99",
+                    "minHP": "6336",
+                    "maxHP": "6336",
+                    "MinHP(N)": "6336",
+                    "MaxHP(N)": "6336",
+                    "MinHP(H)": "6336",
+                    "MaxHP(H)": "6336",
+                    "noRatio": "",
+                    "boss": "1",
+                },
+                {
+                    "Id": "fixedmob",
+                    "NameStr": "FixedBoss",
+                    "Level": "50",
+                    "Level(N)": "70",
+                    "Level(H)": "90",
+                    "minHP": "200",
+                    "maxHP": "300",
+                    "MinHP(N)": "400",
+                    "MaxHP(N)": "500",
+                    "MinHP(H)": "1000",
+                    "MaxHP(H)": "1200",
+                    "noRatio": "1",
+                    "boss": "1",
+                },
+                {
+                    "Id": "baalcrabstairs",
+                    "NameStr": "Baal",
+                    "Level": "60",
+                    "Level(N)": "70",
+                    "Level(H)": "96",
+                    "minHP": "",
+                    "maxHP": "",
+                    "MinHP(N)": "",
+                    "MaxHP(N)": "",
+                    "MinHP(H)": "",
+                    "MaxHP(H)": "",
+                    "noRatio": "",
+                    "boss": "1",
+                },
+            ],
+            "monlvl": [
+                {"Level": "27", "L-HP": "113", "L-HP(N)": "1000", "L-HP(H)": "1000"},
+                {"Level": "57", "L-HP": "300", "L-HP(N)": "1241", "L-HP(H)": "3000"},
+                {"Level": "60", "L-HP": "418", "L-HP(N)": "1300", "L-HP(H)": "4000"},
+                {"Level": "75", "L-HP": "600", "L-HP(N)": "1856", "L-HP(H)": "5000"},
+                {"Level": "84", "L-HP": "732", "L-HP(N)": "2163", "L-HP(H)": "6067"},
+                {"Level": "99", "L-HP": "964", "L-HP(N)": "2675", "L-HP(H)": "7792"},
+            ],
+            "monstats2": [],
+        }
+        strings = {"Cold Cave": "Cold Cave", "AbyssKnight": "Abyss Knight", "Baal": "Baal", "FixedBoss": "Fixed Boss"}
+        groups = MonsterAnalyzerService(_FrozenRepo(tables, strings)).analyze_monsters()
+        by_id = {m["id"]: m for m in groups[0]["monsters"]}
+
+        self.assertEqual({"doomknight2", "baalcrab", "fixedmob", "baalcrabstairs"}, set(by_id))
+        self.assertFalse(by_id["doomknight2"]["is_boss"])
+        self.assertTrue(by_id["baalcrab"]["is_boss"])
+        self.assertTrue(by_id["fixedmob"]["is_boss"])
+        self.assertEqual("145-194", by_id["doomknight2"]["hp_norm"])
+        self.assertEqual("1489-1861", by_id["doomknight2"]["hp_nm"])
+        self.assertEqual("7280-9100", by_id["doomknight2"]["hp_hell"])
+        self.assertEqual("26484", by_id["baalcrab"]["hp_norm"])
+        self.assertEqual("117596", by_id["baalcrab"]["hp_nm"])
+        self.assertEqual("493701", by_id["baalcrab"]["hp_hell"])
+        self.assertEqual("1000-1200", by_id["fixedmob"]["hp_hell"])
+        self.assertEqual("-", by_id["baalcrabstairs"]["hp_norm"])
+        self.assertEqual("-", by_id["baalcrabstairs"]["hp_hell"])
+
+    def test_areas_excludes_umon_handles_negative_and_drlg2_sizes_and_counts_chests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_dir = root / "mod"
+            _write_ds1(game_dir / "data" / "global" / "tiles" / "act3" / "kurast" / "slums16x16_1.ds1", [(2, 2), (2, 2), (2, 2)])
+            for variant in range(1, 7):
+                _write_ds1(game_dir / "data" / "global" / "tiles" / "act3" / "jungle" / f"dungrm{variant}a.ds1", [(2, 111)])
+
+            tables = {
+                "levels": [
+                    {
+                        "Id": "102",
+                        "Name": "Act 3 - Mephisto 3",
+                        "LevelName": "Durance of Hate Level 3",
+                        "Act": "2",
+                        "DrlgType": "2",
+                        "MonLvl(H)": "83",
+                        "MonDen(H)": "500",
+                        "MonUMin(H)": "2",
+                        "MonUMax(H)": "4",
+                        "SizeX(H)": "22",
+                        "SizeY(H)": "31",
+                        "nmon1": "coldbeast",
+                        "umon1": "poisonfetish",
+                    },
+                    {
+                        "Id": "111",
+                        "Name": "Act 5 - Barricade 1",
+                        "LevelName": "Frigid Highlands",
+                        "Act": "4",
+                        "DrlgType": "3",
+                        "MonLvl(H)": "81",
+                        "MonDen(H)": "1200",
+                        "MonUMin(H)": "3",
+                        "MonUMax(H)": "5",
+                        "SizeX(H)": "-1",
+                        "SizeY(H)": "-1",
+                        "nmon1": "coldbeast",
+                    },
+                    {
+                        "Id": "79",
+                        "Name": "Act 3 - Kurast 1",
+                        "LevelName": "Lower Kurast",
+                        "Act": "2",
+                        "DrlgType": "3",
+                        "MonLvl(H)": "80",
+                        "MonDen(H)": "1200",
+                        "SizeX": "80",
+                        "SizeY": "64",
+                        "nmon1": "coldbeast",
+                    },
+                    {
+                        "Id": "90",
+                        "Name": "Act 3 - Dungeon 1 Treasure",
+                        "LevelName": "Swampy Pit Level 3",
+                        "Act": "2",
+                        "DrlgType": "2",
+                        "MonLvl(H)": "80",
+                        "MonDen(H)": "1200",
+                        "SizeX(H)": "40",
+                        "SizeY(H)": "40",
+                        "nmon1": "coldbeast",
+                    },
+                ],
+                "lvlmaze": [
+                    {"Level": "102", "Rooms(H)": "18", "SizeX": "12", "SizeY": "12"},
+                    {"Level": "90", "Rooms(H)": "4", "SizeX": "14", "SizeY": "14"},
+                ],
+                "monstats": [
+                    {"Id": "coldbeast", "NameStr": "coldbeast", "ResCo(H)": "100"},
+                    {"Id": "poisonfetish", "NameStr": "poisonfetish", "ResPo(H)": "100"},
+                ],
+                "weapons": [{"code": "7gm", "level": "83"}],
+                "armor": [],
+                "uniqueitems": [],
+                "setitems": [],
+                "objects": [
+                    {"*ID": "397", "Class": "ConsolationChest", "Name": "chest", "*Description": "sparklychest", "InitFn": "57"},
+                    {"*ID": "584", "Class": "PlaceUniqueChest", "Name": "chest", "*Description": "unique chest", "InitFn": "79"},
+                ],
+                "objpreset": [
+                    {"Act": "3", "Index": "2", "ObjectClass": "PlaceUniqueChest"},
+                    {"Act": "3", "Index": "111", "ObjectClass": "ConsolationChest"},
+                ],
+                "lvlprest": [
+                    {"Def": "618", "LevelId": "0", "Name": "Act 3 - Slums 16x16", "File1": "Act3/Kurast/Slums16x16_1.ds1"},
+                    {
+                        "Def": "703",
+                        "LevelId": "90",
+                        "Name": "Act 3 - Dungeon Treasure 1",
+                        "File1": "Act3/Jungle/DungRm1A.ds1",
+                        "File2": "Act3/Jungle/DungRm2A.ds1",
+                        "File3": "Act3/Jungle/DungRm3A.ds1",
+                        "File4": "Act3/Jungle/DungRm4A.ds1",
+                        "File5": "Act3/Jungle/DungRm5A.ds1",
+                        "File6": "Act3/Jungle/DungRm6A.ds1",
+                    },
+                ],
+                "monstats2": [],
+            }
+            strings = {
+                **_locale_strings("enUS"),
+                "Durance of Hate Level 3": "Durance of Hate Level 3",
+                "Frigid Highlands": "Frigid Highlands",
+                "Swampy Pit Level 3": "Swampy Pit Level 3",
+                "poisonfetish": "Poison Fetish",
+            }
+            builder = AreaFarmingDataBuilder(str(game_dir), repository=_FrozenRepo(tables, strings), retail_data_dir=str(root / "missing_retail"))
+            areas = {a["level_id"]: a for a in builder.build()}
+
+            # Normal-only umon1 not mixed into Hell nmon1 area
+            self.assertEqual(["cold"], areas[102]["possible_immunities"])
+            self.assertEqual(["coldbeast"], [m["id"] for m in areas[102]["monster_pool"]])
+            # DrlgType=2 ignores stale lvlmaze
+            self.assertEqual("levels", areas[102]["maze_source"])
+            self.assertEqual(682, areas[102]["estimated_area_tiles"])
+            # Negative SizeX(H)/SizeY(H) yields 0 instead of 1
+            self.assertEqual(0, areas[111]["estimated_area_tiles"])
+            self.assertEqual(0, areas[111]["maze_rooms"])
+            self.assertEqual(0, areas[111]["maze_chunk_width"])
+            # 3 chests in one ds1 counts as 3; 6 mutually exclusive File1..6 variants of 1 chest counts as 1
+            self.assertEqual(3, areas[79]["super_chest_count"])
+            self.assertEqual(1, areas[90]["super_chest_count"])
+
+    def test_compare_bt_areas_preserves_retail_super_chests_and_icon_base_fallback(self):
+        from cli import generate_wiki as generate_wiki_cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bk_dir = root / "bk"
+            bt_dir = root / "bt"
+            retail_dir = root / "retail"
+            out_dir = root / "wiki"
+            skill_trees = root / "skills"
+            skill_trees.mkdir(parents=True, exist_ok=True)
+            item_db = root / "item_db"
+            bt_item_db = root / "bt_item_db"
+            (item_db / "uniques").mkdir(parents=True, exist_ok=True)
+            (bt_item_db / "uniques").mkdir(parents=True, exist_ok=True)
+            (item_db / "uniques" / "misc.json").write_text("[]", encoding="utf-8")
+            (bt_item_db / "uniques" / "misc.json").write_text("[]", encoding="utf-8")
+
+            tables = _frozen_tables()
+            for base_dir in (bk_dir / "data", retail_dir, bt_dir):
+                excel = base_dir / "global" / "excel"
+                _write_tsv(excel / "levels.txt", list(tables["levels"][0].keys()), tables["levels"])
+                _write_tsv(excel / "monstats.txt", ["Id", "NameStr", "Level", "Level(N)", "Level(H)", "MinHP(H)", "MaxHP(H)", "MinGrp", "MaxGrp", "Rarity", "ResCo(H)", "ResDm(H)"], tables["monstats"])
+                _write_tsv(excel / "objects.txt", ["*ID", "Class", "Name", "*Description", "InitFn"], tables["objects"])
+                _write_tsv(excel / "objpreset.txt", ["Act", "Index", "ObjectClass"], tables["objpreset"])
+                _write_tsv(excel / "lvlprest.txt", ["Def", "LevelId", "Name", "File1"], tables["lvlprest"])
+                _write_tsv(excel / "lvlmaze.txt", ["Level"], [])
+                _write_tsv(excel / "monstats2.txt", ["Id"], [])
+                _write_tsv(excel / "monlvl.txt", ["Level"], [])
+                _write_tsv(excel / "weapons.txt", ["code", "level", "name", "namestr", "type"], [{"code": "7gm", "level": "68", "name": "Axe", "namestr": "7gm", "type": "axe"}])
+                _write_tsv(excel / "armor.txt", ["code", "name", "type"], [])
+                _write_tsv(excel / "misc.txt", ["code", "name", "type"], [])
+                _write_tsv(excel / "itemtypes.txt", ["ItemType", "Code", "Equiv1", "UICategory"], [{"ItemType": "Axe", "Code": "axe", "UICategory": "axes"}])
+                _write_tsv(excel / "properties.txt", ["code", "func1"], [])
+                _write_tsv(excel / "itemstatcost.txt", ["Stat", "descfunc"], [])
+                _write_tsv(excel / "cubemain.txt", ["description", "enabled"], [])
+                _write_tsv(excel / "skills.txt", ["skill", "charclass"], [])
+                _write_tsv(excel / "missiles.txt", ["Missile"], [])
+                _write_tsv(excel / "charstats.txt", ["class"], [])
+                _write_tsv(excel / "gamble.txt", ["name"], [])
+                _write_tsv(excel / "gems.txt", ["name", "code"], [])
+                _write_tsv(excel / "sets.txt", ["index", "name", "version"], [])
+                _write_tsv(excel / "setitems.txt", ["index", "set", "item", "rarity", "lvl", "spawnable"], [])
+                _write_tsv(excel / "uniqueitems.txt", ["index", "code", "rarity", "lvl", "spawnable"], [])
+                _write_tsv(excel / "runes.txt", ["Name", "complete"], [])
+                _write_tsv(excel / "superuniques.txt", ["Name"], [])
+                _write_tsv(excel / "treasureclassex.txt", ["Treasure Class"], [])
+                _write_tsv(excel / "automagic.txt", ["Name", "group"], [])
+                _write_tsv(excel / "magicprefix.txt", ["Name", "group", "spawnable"], [])
+                _write_tsv(excel / "magicsuffix.txt", ["Name", "group", "spawnable"], [])
+                _write_tsv(excel / "qualityitems.txt", ["mod1code"], [])
+                _write_tsv(excel / "hireling.txt", ["Hireling", "Version", "Level"], [])
+                _write_tsv(excel / "experience.txt", ["Level"], [])
+                _write_tsv(excel / "difficultylevels.txt", ["Name"], [])
+            # Tiles only live in retail_dir (neither bk nor bt has .ds1 tiles)
+            _write_ds1(retail_dir / "global" / "tiles" / "Act3" / "Kurast" / "Slums16x16_1.ds1", [(2, 2)])
+            _write_strings(bk_dir, "localized.json", [{"Key": k, "enUS": v} for k, v in _locale_strings("enUS").items()])
+
+            generate_wiki_cli.run(
+                item_db_dir=str(item_db),
+                skill_tree_dir=str(skill_trees),
+                output_dir=str(out_dir),
+                old_item_db_dir=str(item_db),
+                game_data_dir=str(bk_dir),
+                retail_data_dir=str(retail_dir),
+                bt_item_db_dir=str(bt_item_db),
+                bt_data_dir=str(bt_dir),
+                locale="enUS",
+            )
+
+            retail_areas = {a["level_id"]: a for a in json.loads((out_dir / "data" / "areas-index.json").read_text(encoding="utf-8"))}
+            bt_areas = {a["level_id"]: a for a in json.loads((out_dir / "compare-bt" / "data" / "areas-index.json").read_text(encoding="utf-8"))}
+            self.assertTrue(retail_areas[88]["has_super_chest"])
+            self.assertTrue(bt_areas[88]["has_super_chest"])
+
+            # ItemIconExporter (#92): base-item PNG fallback when unique-<key>.png and HD sprites are absent
+            repo_icons = root / "repo_icons"
+            repo_icons.mkdir()
+            fake_base_png = ItemIconExporter._png_rgba(1, 1, b"\x01\x02\x03\xff")
+            (repo_icons / "ulb.png").write_bytes(fake_base_png)
+            exporter = ItemIconExporter(
+                WikiOutputWriter(str(root / "icon_out")),
+                game_data_dir=str(root / "missing_mod"),
+                retail_data_dir=str(root / "missing_retail"),
+                repo_icon_dir=str(repo_icons),
+            )
+            icon_rel = exporter.export_entry_icon(
+                {"display_name": "Merman's Sprocket", "raw_row": {"index": "Merman's Sprocket", "code": "ulb"}},
+                "unique",
+            )
+            self.assertEqual("assets/item-icons/unique-merman-s-sprocket.png", icon_rel)
+            self.assertEqual(fake_base_png, (root / "icon_out" / icon_rel).read_bytes())
+
+            # HD quality override sprite still takes precedence over base-item repo PNG
+            hd_mod = root / "hd_mod"
+            hd_manifest = hd_mod / "data" / "hd" / "items" / "uniques.json"
+            hd_manifest.parent.mkdir(parents=True, exist_ok=True)
+            hd_manifest.write_text(json.dumps([{"Merman's Sprocket": {"normal": "boot_custom"}}]), encoding="utf-8")
+            sprite_path = hd_mod / "data" / "hd" / "global" / "ui" / "items" / "armor" / "boot_custom.sprite"
+            sprite_path.parent.mkdir(parents=True, exist_ok=True)
+            hdr = bytearray(40)
+            hdr[:4] = b"SpA1"
+            hdr[6:8] = (2).to_bytes(2, "little")
+            hdr[8:10] = (2).to_bytes(2, "little")
+            hdr[12:16] = (2).to_bytes(4, "little")
+            sprite_path.write_bytes(bytes(hdr) + (b"\x00\xff\x00\xff" * 4))
+            hd_exporter = ItemIconExporter(
+                WikiOutputWriter(str(root / "hd_icon_out")),
+                game_data_dir=str(hd_mod),
+                retail_data_dir=str(root / "missing_retail"),
+                repo_icon_dir=str(repo_icons),
+            )
+            hd_rel = hd_exporter.export_entry_icon(
+                {"display_name": "Merman's Sprocket", "raw_row": {"index": "Merman's Sprocket", "code": "ulb"}},
+                "unique",
+            )
+            self.assertNotEqual(fake_base_png, (root / "hd_icon_out" / hd_rel).read_bytes())
+

@@ -133,12 +133,13 @@ class AreaFarmingDataBuilder:
             damage_type: resolve_immunity_label(self.repository, damage_type)
             for damage_type, _ in DAMAGE_TYPES
         }
-        super_chests_by_level_id = self._super_chests_by_level_id(levels)
+        super_chests_by_level_id, super_chest_counts_by_level_id = self._collect_super_chests_by_level_id(levels)
         records = [
             self._area_record(
                 row,
                 monsters,
                 super_chests_by_level_id,
+                super_chest_counts_by_level_id,
                 maze_by_level_id,
                 immunity_element_labels,
                 immunity_descriptions,
@@ -184,6 +185,7 @@ class AreaFarmingDataBuilder:
         row: Dict[str, str],
         monsters: Dict[str, Dict[str, str]],
         super_chests_by_level_id: Dict[int, List[Dict[str, Any]]],
+        super_chest_counts_by_level_id: Dict[int, int],
         maze_by_level_id: Dict[int, Dict[str, str]],
         immunity_element_labels: Dict[str, str],
         immunity_descriptions: Dict[str, str],
@@ -219,6 +221,7 @@ class AreaFarmingDataBuilder:
         elite_avg = (elite_min + elite_max) / 2
         display_name = self._level_display_name(row)
         super_chests = super_chests_by_level_id.get(level_id, [])
+        super_chest_count = super_chest_counts_by_level_id.get(level_id, len(super_chests))
         maze_info = self._maze_info(row, maze_by_level_id.get(level_id))
 
         return {
@@ -245,8 +248,8 @@ class AreaFarmingDataBuilder:
             "immunity_counts": immunity_counts,
             "immunity_labels": area_immunity_labels,
             "immunity_descriptions": area_immunity_descriptions,
-            "has_super_chest": len(super_chests) > 0,
-            "super_chest_count": len(super_chests),
+            "has_super_chest": super_chest_count > 0,
+            "super_chest_count": super_chest_count,
             "super_chest_sources": super_chests,
             "monster_pool": monster_pool,
             "farm_score": 0,
@@ -283,28 +286,29 @@ class AreaFarmingDataBuilder:
         return self._to_int(row.get("MonLvlEx(H)")) or self._to_int(row.get("MonLvl(H)"))
 
     def _maze_info(self, level_row: Dict[str, str], maze_row: Optional[Dict[str, str]]) -> Dict[str, Any]:
-        if maze_row:
-            rooms = self._to_int(maze_row.get("Rooms(H)")) or self._to_int(maze_row.get("Rooms"))
-            chunk_width = self._to_int(maze_row.get("SizeX"))
-            chunk_height = self._to_int(maze_row.get("SizeY"))
-            chunk_tiles = chunk_width * chunk_height if chunk_width and chunk_height else 0
-            estimated_area_tiles = rooms * chunk_tiles if rooms and chunk_tiles else 0
+        drlg_type = str(level_row.get("DrlgType", "")).strip()
+        if maze_row and (not drlg_type or drlg_type == "1"):
+            rooms = self._positive_int(maze_row.get("Rooms(H)")) or self._positive_int(maze_row.get("Rooms"))
+            chunk_width = self._positive_int(maze_row.get("SizeX"))
+            chunk_height = self._positive_int(maze_row.get("SizeY"))
+            chunk_tiles = chunk_width * chunk_height if chunk_width > 0 and chunk_height > 0 else 0
+            estimated_area_tiles = rooms * chunk_tiles if rooms > 0 and chunk_tiles > 0 else 0
             return {
-                "rooms": rooms,
-                "chunk_width": chunk_width,
-                "chunk_height": chunk_height,
+                "rooms": rooms if estimated_area_tiles > 0 else 0,
+                "chunk_width": chunk_width if chunk_tiles > 0 else 0,
+                "chunk_height": chunk_height if chunk_tiles > 0 else 0,
                 "chunk_tiles": chunk_tiles,
                 "estimated_area_tiles": estimated_area_tiles,
                 "source": "lvlmaze",
             }
 
-        width = self._to_int(level_row.get("SizeX(H)")) or self._to_int(level_row.get("SizeX"))
-        height = self._to_int(level_row.get("SizeY(H)")) or self._to_int(level_row.get("SizeY"))
-        chunk_tiles = width * height if width and height else 0
+        width = self._positive_int(level_row.get("SizeX(H)")) or self._positive_int(level_row.get("SizeX"))
+        height = self._positive_int(level_row.get("SizeY(H)")) or self._positive_int(level_row.get("SizeY"))
+        chunk_tiles = width * height if width > 0 and height > 0 else 0
         return {
-            "rooms": 1 if chunk_tiles else 0,
-            "chunk_width": width,
-            "chunk_height": height,
+            "rooms": 1 if chunk_tiles > 0 else 0,
+            "chunk_width": width if chunk_tiles > 0 else 0,
+            "chunk_height": height if chunk_tiles > 0 else 0,
             "chunk_tiles": chunk_tiles,
             "estimated_area_tiles": chunk_tiles,
             "source": "levels",
@@ -324,7 +328,7 @@ class AreaFarmingDataBuilder:
 
     def _monster_pool_ids(self, row: Dict[str, str]) -> List[str]:
         ids: List[str] = []
-        prefixes = ("nmon", "umon") if any(str(row.get(f"nmon{index}", "")).strip() for index in range(1, 26)) else ("mon", "umon")
+        prefixes: Tuple[str, ...] = ("nmon",) if any(str(row.get(f"nmon{index}", "")).strip() for index in range(1, 26)) else ("mon", "umon")
         for prefix in prefixes:
             for index in range(1, 26):
                 monster_id = str(row.get(f"{prefix}{index}", "")).strip()
@@ -386,15 +390,27 @@ class AreaFarmingDataBuilder:
             return None
         if os.path.basename(os.path.normpath(path)).lower() == "tiles":
             return path
-        return os.path.join(path, "global", "tiles")
+        direct = os.path.join(path, "global", "tiles")
+        if os.path.isdir(direct):
+            return direct
+        nested = os.path.join(path, "data", "global", "tiles")
+        if os.path.isdir(nested):
+            return nested
+        return direct
 
     def _super_chests_by_level_id(self, levels: List[Dict[str, str]]) -> Dict[int, List[Dict[str, Any]]]:
+        return self._collect_super_chests_by_level_id(levels)[0]
+
+    def _collect_super_chests_by_level_id(
+        self,
+        levels: List[Dict[str, str]],
+    ) -> Tuple[Dict[int, List[Dict[str, Any]]], Dict[int, int]]:
         if not self.layout_roots:
-            return {}
+            return {}, {}
 
         objects_by_class, objects_by_id = self._super_chest_objects()
         if not objects_by_class and not objects_by_id:
-            return {}
+            return {}, {}
 
         preset_map = self._objpreset_map()
         kurast_preset_ids = self._dynamic_kurast_preset_level_ids(levels)
@@ -406,47 +422,68 @@ class AreaFarmingDataBuilder:
                 level_act_by_id[level_id] = act_id
 
         chests_by_level_id: Dict[int, List[Dict[str, Any]]] = {}
+        preset_max_counts: Dict[Tuple[int, str], int] = {}
         seen = set()
-        for row in self.repository.get_excel_table("lvlprest"):
+        for row_idx, row in enumerate(self.repository.get_excel_table("lvlprest")):
             level_ids = self._preset_level_ids(row, kurast_preset_ids)
             if not level_ids:
                 continue
 
+            preset_key = str(row.get("Def", "")).strip() or str(row.get("Name", "")).strip() or f"row:{row_idx}"
             for ds1_file in self._preset_files(row):
                 ds1_path = self._resolve_ds1_path(ds1_file)
                 if not ds1_path:
                     continue
-                for object_type, ds1_object_id in self._read_ds1_typed_objects(ds1_path):
-                    if object_type != 2:
-                        continue
-                    for level_id in level_ids:
+                typed_objects = self._read_ds1_typed_objects(ds1_path)
+                for level_id in level_ids:
+                    act_id = level_act_by_id.get(level_id)
+                    per_object_counts: Dict[int, int] = {}
+                    sources_by_id: Dict[int, Dict[str, Any]] = {}
+                    variant_total = 0
+                    for object_type, ds1_object_id in typed_objects:
+                        if object_type != 2:
+                            continue
                         source = self._resolve_preset_super_chest_object(
                             ds1_object_id,
-                            level_act_by_id.get(level_id),
+                            act_id,
                             preset_map,
                             objects_by_class,
                             objects_by_id,
                         )
                         if not source:
                             continue
-                        source_key = (level_id, source["object_id"], ds1_file)
+                        obj_id = source["object_id"]
+                        variant_total += 1
+                        per_object_counts[obj_id] = per_object_counts.get(obj_id, 0) + 1
+                        sources_by_id.setdefault(obj_id, source)
+                    if variant_total <= 0:
+                        continue
+                    preset_count_key = (level_id, preset_key)
+                    if variant_total > preset_max_counts.get(preset_count_key, 0):
+                        preset_max_counts[preset_count_key] = variant_total
+                    for obj_id, source in sources_by_id.items():
+                        source_key = (level_id, obj_id, ds1_file)
                         if source_key in seen:
                             continue
                         seen.add(source_key)
                         chests_by_level_id.setdefault(level_id, []).append(
                             {
-                                "object_id": source["object_id"],
+                                "object_id": obj_id,
                                 "object_class": source["object_class"],
                                 "object_name": source["object_name"],
                                 "chest_kind": source["chest_kind"],
                                 "description": source["description"],
                                 "file": ds1_file.replace("\\", "/"),
+                                "count": per_object_counts[obj_id],
                             }
                         )
 
         for sources in chests_by_level_id.values():
             sources.sort(key=lambda source: (source["object_class"], source["file"]))
-        return chests_by_level_id
+        counts_by_level_id: Dict[int, int] = {}
+        for (level_id, _preset_key), preset_count in preset_max_counts.items():
+            counts_by_level_id[level_id] = counts_by_level_id.get(level_id, 0) + preset_count
+        return chests_by_level_id, counts_by_level_id
 
     def _objpreset_map(self) -> Dict[Tuple[int, int], str]:
         mapping: Dict[Tuple[int, int], str] = {}
@@ -698,6 +735,11 @@ class AreaFarmingDataBuilder:
         except ValueError:
             return 0
 
+    @classmethod
+    def _positive_int(cls, value: Optional[str]) -> int:
+        parsed = cls._to_int(value)
+        return parsed if parsed > 0 else 0
+
 
 class ItemIconExporter:
     def __init__(
@@ -708,12 +750,18 @@ class ItemIconExporter:
         output_prefix: str = "assets/item-icons",
         repository: Optional[D2RepositoryProtocol] = None,
         emit_assets: bool = True,
+        repo_icon_dir: Optional[str] = None,
     ):
         self.writer = writer
         self.game_data_dir = game_data_dir
         self.retail_data_dir = retail_data_dir
         self.output_prefix = output_prefix
         self.emit_assets = emit_assets
+        self.repo_icon_dir = (
+            repo_icon_dir
+            if repo_icon_dir is not None
+            else os.path.join(REPO_ROOT, "docs", "wiki", "assets", "item-icons")
+        )
         self._written: set[str] = set()
         self._item_asset_maps = [self._load_item_asset_map(path) for path in self._hd_item_manifest_paths()]
         self._unique_asset_maps = [self._load_quality_asset_map(path) for path in self._hd_quality_manifest_paths("uniques.json")]
@@ -791,7 +839,7 @@ class ItemIconExporter:
         # Priority 1: Check for pre-existing icons in the repo (docs/wiki/assets/item-icons/)
         # This ensures GitHub Actions builds use the high-quality icons we've tracked.
         repo_icon_name = self._safe_icon_name(output_key or item_code or icon_key or quality_key)
-        repo_icon_path = os.path.join(REPO_ROOT, "docs", "wiki", "assets", "item-icons", f"{repo_icon_name}.png")
+        repo_icon_path = os.path.join(self.repo_icon_dir, f"{repo_icon_name}.png")
         if os.path.isfile(repo_icon_path):
             try:
                 with open(repo_icon_path, "rb") as f:
@@ -817,6 +865,17 @@ class ItemIconExporter:
         sprite_path = self._find_sprite(icon_key)
         if sprite_path:
             return self._sprite_to_png(sprite_path)
+
+        # Priority 4b: Fall back to committed base-item PNG in docs/wiki/assets/item-icons/{item_code}.png
+        base_icon_name = self._safe_icon_name(item_code) if item_code else ""
+        if base_icon_name and base_icon_name != repo_icon_name:
+            base_icon_path = os.path.join(self.repo_icon_dir, f"{base_icon_name}.png")
+            if os.path.isfile(base_icon_path):
+                try:
+                    with open(base_icon_path, "rb") as f:
+                        return f.read()
+                except OSError:
+                    pass
 
         # Priority 5: Procedural fallback for runes
         if re.fullmatch(r"r\d{2}", item_code.lower()):
