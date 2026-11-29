@@ -15,6 +15,7 @@ from d2lib.repository import (
 _NUMBER_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
 _PERCENT_FMT_RE = re.compile(r"%\+[diDI]")
 _INT_FMT_RE = re.compile(r"%[diDI]")
+_POSITIONAL_FMT_RE = re.compile(r"%(\+?)(\d+)")
 _TIME_WRAPPER_KEYS: Dict[str, str] = {
     "0": "ModStre9e",  # Increases During Daytime
     "1": "ModStre9g",  # Increases Near Dusk
@@ -29,6 +30,109 @@ _MISSING_PROPERTY_GROUP_FALLBACKS: Dict[str, str] = {
     "breaching-affix5": "(Missing Affix 5 data)",
     "mystical-affix5": "(Missing Affix 5 data)",
 }
+
+POISON_BITRATE_DIVISOR = 256
+POISON_FRAMES_PER_SECOND = 25
+
+
+def calculate_poison_damage_total(bitrate: float, frames: int) -> float:
+    """Convert raw D2 poison bitrate (1/256 per frame) over `frames` into total damage."""
+    if frames <= 0:
+        return float(bitrate)
+    return (float(bitrate) * int(frames)) / POISON_BITRATE_DIVISOR
+
+
+def round_poison_damage_total(bitrate: int, frames: int) -> int:
+    """Round D2 poison bitrate * frames / 256 to displayed total poison damage."""
+    if frames <= 0:
+        return int(bitrate)
+    total = (int(bitrate) * int(frames) + (POISON_BITRATE_DIVISOR // 2)) // POISON_BITRATE_DIVISOR
+    if bitrate > 0 and total == 0:
+        return 1
+    return total
+
+
+def format_poison_duration_seconds(frames: int) -> str:
+    """Format poison duration frames (25 frames/sec) as displayed seconds."""
+    if frames >= POISON_FRAMES_PER_SECOND:
+        return str(frames // POISON_FRAMES_PER_SECOND)
+    seconds = frames / POISON_FRAMES_PER_SECOND
+    return f"{seconds:.3f}".rstrip("0").rstrip(".") or "0"
+
+
+def _parse_int_safe(raw: Any, default: int = 0) -> int:
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def collapse_raw_properties(
+    raw_props: Sequence[Tuple[str, str, str, str]],
+    *,
+    preserve_slots: bool = False,
+) -> List[Tuple[str, str, str, str]]:
+    """Combine split poison modifier tuples (`pois-min`, `pois-max`, `pois-len`, `dmg-pois`) into unified `dmg-pois`."""
+    entries = [
+        (str(code or "").strip(), str(param or "").strip(), str(min_v or "").strip(), str(max_v or "").strip())
+        for code, param, min_v, max_v in raw_props
+    ]
+    codes_lower = [c.lower() for c, _, _, _ in entries]
+    has_min_max = "pois-min" in codes_lower or "pois-max" in codes_lower
+    len_idx = next((idx for idx, c in enumerate(codes_lower) if c == "pois-len"), None)
+    dmg_pois_idx = next((idx for idx, c in enumerate(codes_lower) if c == "dmg-pois"), None)
+
+    if has_min_max and len_idx is not None:
+        len_tuple = entries[len_idx]
+        frames = _parse_int_safe(len_tuple[2] or len_tuple[3] or len_tuple[1], 0)
+        if frames > 0:
+            min_tuple = next((entries[i] for i, c in enumerate(codes_lower) if c == "pois-min"), None)
+            max_tuple = next((entries[i] for i, c in enumerate(codes_lower) if c == "pois-max"), None)
+            raw_min = (min_tuple[2] or min_tuple[3]) if min_tuple else (max_tuple[2] or max_tuple[3] if max_tuple else "0")
+            raw_max = (max_tuple[3] or max_tuple[2]) if max_tuple else (min_tuple[3] or min_tuple[2] if min_tuple else raw_min)
+            first_idx = min(i for i, c in enumerate(codes_lower) if c in {"pois-min", "pois-max", "pois-len"})
+            collapsed: List[Tuple[str, str, str, str]] = []
+            for idx, entry in enumerate(entries):
+                if codes_lower[idx] in {"pois-min", "pois-max", "pois-len"}:
+                    if idx == first_idx:
+                        collapsed.append(("dmg-pois", str(frames), raw_min, raw_max))
+                    elif preserve_slots:
+                        collapsed.append(("", "", "", ""))
+                else:
+                    collapsed.append(entry)
+            return collapsed
+
+    if dmg_pois_idx is not None and len_idx is not None:
+        dmg_entry = entries[dmg_pois_idx]
+        if _parse_int_safe(dmg_entry[1], 0) <= 0:
+            len_tuple = entries[len_idx]
+            frames = _parse_int_safe(len_tuple[2] or len_tuple[3] or len_tuple[1], 0)
+            if frames > 0:
+                collapsed = []
+                for idx, entry in enumerate(entries):
+                    if idx == dmg_pois_idx:
+                        collapsed.append((dmg_entry[0], str(frames), dmg_entry[2], dmg_entry[3]))
+                    elif idx == len_idx:
+                        if preserve_slots:
+                            collapsed.append(("", "", "", ""))
+                    else:
+                        collapsed.append(entry)
+                return collapsed
+
+    return entries
+
+
+def resolve_property_sequence(resolver: Any, raw_props: Sequence[Tuple[str, str, str, str]]) -> List[PropertyDTO]:
+    """Collapse split property sets and resolve through any resolver (full service or test stub)."""
+    method = getattr(resolver, "resolve_property_list", None)
+    if callable(method):
+        return method(raw_props)
+    resolved: List[PropertyDTO] = []
+    for code, param, min_val, max_val in collapse_raw_properties(raw_props):
+        clean = code.strip()
+        if clean and clean.lower() != "xxx" and clean != "0":
+            resolved.append(resolver.resolve_property(code, param, min_val, max_val))
+    return resolved
 
 
 def load_property_groups(
@@ -151,6 +255,17 @@ class PropertyResolverService:
             if localized:
                 self.montypes[mtype] = localized
 
+        self.states_by_id: Dict[str, str] = {}
+        self.states_by_name: Dict[str, Dict[str, str]] = {}
+        for row in repo.get_excel_table("states"):
+            state_name = str(row.get("state", "")).strip()
+            if not state_name:
+                continue
+            self.states_by_name[state_name.lower()] = row
+            state_id = str(row.get("*ID") or row.get("ID") or row.get("Id") or "").strip()
+            if state_id:
+                self.states_by_id[state_id] = state_name
+
         # Legacy empty attribute left for backwards compatibility with callers/tests.
         self.manual_overrides: Dict[str, str] = {}
 
@@ -170,6 +285,16 @@ class PropertyResolverService:
             return min_val
         if not min_val:
             return max_val
+        try:
+            n_min = float(min_val)
+            n_max = float(max_val)
+        except ValueError:
+            n_min = n_max = 0.0
+        if n_min < 0 and n_max < 0:
+            abs_min = min_val.lstrip("-")
+            abs_max = max_val.lstrip("-")
+            lo, hi = (abs_min, abs_max) if abs(n_min) <= abs(n_max) else (abs_max, abs_min)
+            return f"-({lo}-{hi})"
         return f"{min_val}-{max_val}"
 
     @staticmethod
@@ -195,16 +320,47 @@ class PropertyResolverService:
     @staticmethod
     def _substitute_numeric(fmt_string: str, range_str: str, v_min: int) -> str:
         text = fmt_string
-        sign = "+" if v_min >= 0 else ""
+        is_neg = range_str.startswith("-") or v_min < 0
+        sign = "" if is_neg else "+"
         if _PERCENT_FMT_RE.search(text):
             replacement = range_str if range_str.startswith(("+", "-")) else f"{sign}{range_str}"
             text = _PERCENT_FMT_RE.sub(lambda _: replacement, text)
         elif _INT_FMT_RE.search(text):
-            if "-%d" in text.lower() and range_str.startswith("-"):
+            if range_str.startswith("-") and re.search(r"\+%[diDI]", text):
+                text = re.sub(r"\+%[diDI]", lambda _: range_str, text)
+            elif "-%d" in text.lower() and range_str.startswith("-"):
                 text = re.sub(r"-%[diDI]", lambda _: range_str, text)
             else:
                 text = _INT_FMT_RE.sub(lambda _: range_str, text)
         return text.replace("%%", "%")
+
+    @staticmethod
+    def _substitute_positional(fmt_string: str, args: Sequence[str]) -> Optional[str]:
+        """Substitute D2 positional tokens (`%0`, `%1`, `%+0`, ...) when present."""
+        if not _POSITIONAL_FMT_RE.search(fmt_string):
+            return None
+        text = fmt_string.replace("%%", "%")
+
+        def _repl(match: re.Match[str]) -> str:
+            plus_flag, idx_str = match.group(1), match.group(2)
+            idx = int(idx_str)
+            if idx >= len(args):
+                return match.group(0)
+            val = str(args[idx])
+            if plus_flag and val and not val.startswith(("+", "-")):
+                return f"+{val}"
+            return val
+
+        return _POSITIONAL_FMT_RE.sub(_repl, text)
+
+    @staticmethod
+    def _append_per_level_unit(text: str, value_str: str) -> str:
+        """Annotate substituted per-character-level values with `/lvl` while keeping `%`."""
+        clean_val = str(value_str or "").strip()
+        if not clean_val:
+            return text
+        pattern = re.compile(rf"([+-]?{re.escape(clean_val)}%?)")
+        return pattern.sub(r"\1/lvl", text, count=1)
 
     @staticmethod
     def label_from_template(template: str, protected_names: Sequence[str] = ()) -> str:
@@ -222,19 +378,21 @@ class PropertyResolverService:
 
         placeholder_or_num = (
             r"(?:[+\-]?\s*%\+?[diDI](?:%%|%)?"
-            r"|[+\-]?\s*%\d+(?:%%|%)?"
+            r"|[+\-]?\s*%\+?\d+(?:%%|%)?"
             r"|[+\-]?#(?:\s*-\s*#)?%?"
-            r"|[+\-]?\d+(?:\.\d+)?(?:-[+\-]?\d+(?:\.\d+)?)?%?)"
+            r"|-\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)%?(?:/lvl)?"
+            r"|[+\-]?\d+(?:\.\d+)?(?:-[+\-]?\d+(?:\.\d+)?)?%?(?:/lvl)?)"
         )
         had_leading_placeholder = bool(
             re.match(rf"^(?:\(?{placeholder_or_num}\)?|Adds\s+{placeholder_or_num})", text, re.IGNORECASE)
         )
         text = re.sub(r"\([^)]*%\+?[diDI][^)]*\)", lambda m: m.group(0) if "/" in m.group(0) else "", text)
         text = re.sub(r"[+\-]?\s*%\+?[diDI](?:%%|%)?", "", text)
-        text = re.sub(r"[+\-]?\s*%\d+(?:%%|%)?", "", text)
+        text = re.sub(r"[+\-]?\s*%\+?\d+(?:%%|%)?", "", text)
         text = text.replace("%s", "")
         text = re.sub(r"[+\-]?#(?:\s*-\s*#)?%?", "", text)
-        text = re.sub(r"(?<![A-Za-z0-9_])[+\-]?\d+(?:\.\d+)?(?:-[+\-]?\d+(?:\.\d+)?)?%?", "", text)
+        text = re.sub(r"-\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)%?(?:/lvl)?", "", text)
+        text = re.sub(r"(?<![A-Za-z0-9_])[+\-]?\d+(?:\.\d+)?(?:-[+\-]?\d+(?:\.\d+)?)?%?(?:/lvl)?", "", text)
         text = text.replace("%%", "%")
         text = re.sub(r"\(\s*[/:\-\s]*\s*\)", "", text)
         text = re.sub(r"\(\s*[/:\-\s]+", "(", text)
@@ -288,6 +446,18 @@ class PropertyResolverService:
         if not clean or clean == "0":
             return None
         return self.skills_by_id.get(clean) if clean.isdigit() else self.skills.get(clean.lower())
+
+    def canonical_skill_key(self, param: str) -> str:
+        """Return canonical lowercase skill name so shifted numeric skill IDs still match."""
+        clean = str(param or "").strip()
+        if not clean:
+            return ""
+        row = self._resolve_skill_row(clean)
+        if row:
+            skill_name = str(row.get("skill", "")).strip()
+            if skill_name:
+                return skill_name.lower()
+        return clean.lower()
 
     def resolve_skill_name(self, skill_name_or_id: str) -> str:
         clean = str(skill_name_or_id).strip()
@@ -360,6 +530,7 @@ class PropertyResolverService:
             )
             num_vals = [p_min] if p_min == p_max else [p_min, p_max]
             text = self._substitute_numeric(fmt_string, p_range, 1 if p_min >= 0 else -1)
+            text = self._append_per_level_unit(text, p_range)
             label = self.label_from_template(fmt_string)
             if str_2_text:
                 text = f"{text} {str_2_text}".strip()
@@ -400,9 +571,17 @@ class PropertyResolverService:
             if val > 0:
                 seconds = max(1, round(100 / val))
                 in_sec_fmt = self._loc("ModStre9u")
-                if in_sec_fmt and in_sec_fmt.count("%d") >= 2:
-                    text = in_sec_fmt.replace("%d", "1", 1).replace("%d", str(seconds), 1)
-                    return text, self.label_from_template(in_sec_fmt), [1.0, float(seconds)], ""
+                if in_sec_fmt:
+                    pos_text = self._substitute_positional(in_sec_fmt, ("1", str(seconds)))
+                    if pos_text is not None:
+                        return pos_text, self.label_from_template(in_sec_fmt), [1.0, float(seconds)], ""
+                    if in_sec_fmt.count("%d") >= 2:
+                        if getattr(self.repo, "locale", "") == "jaJP" or "秒ごと" in in_sec_fmt:
+                            first, second = str(seconds), "1"
+                        else:
+                            first, second = "1", str(seconds)
+                        text = in_sec_fmt.replace("%d", first, 1).replace("%d", second, 1)
+                        return text, self.label_from_template(in_sec_fmt), [1.0, float(seconds)], ""
                 text = self._substitute_numeric(fmt_string, str(val), val)
                 return text, self.label_from_template(fmt_string), [float(val)], ""
 
@@ -413,19 +592,27 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             chance = min_val or "0"
             level = max_val or min_val or "1"
-            text = fmt_string.replace("%%", "%")
-            text = _INT_FMT_RE.sub(lambda _: chance, text, count=1)
-            text = _INT_FMT_RE.sub(lambda _: level, text, count=1)
-            text = text.replace("%s", skill_name)
+            pos_text = self._substitute_positional(fmt_string, (chance, level, skill_name))
+            if pos_text is not None:
+                text = pos_text
+            else:
+                text = fmt_string.replace("%%", "%")
+                text = _INT_FMT_RE.sub(lambda _: chance, text, count=1)
+                text = _INT_FMT_RE.sub(lambda _: level, text, count=1)
+                text = text.replace("%s", skill_name)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(chance, level), str(param).strip()
+            return text, label, self._parse_numeric_values(chance, level), self.canonical_skill_key(param)
 
         # 6. Aura when equipped (descfunc 16)
         if desc_func == "16":
             skill_name = self.resolve_skill_name(param)
-            text = self._substitute_numeric(fmt_string, range_str, v_min).replace("%s", skill_name)
+            pos_text = self._substitute_positional(fmt_string, (range_str, skill_name))
+            if pos_text is not None:
+                text = pos_text
+            else:
+                text = self._substitute_numeric(fmt_string, range_str, v_min).replace("%s", skill_name)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(min_val, max_val), str(param).strip()
+            return text, label, self._parse_numeric_values(min_val, max_val), self.canonical_skill_key(param)
 
         # 7. Attack Rating / Damage vs Monster Type (descfunc 22)
         if desc_func == "22":
@@ -456,30 +643,46 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             charges = min_val or "0"
             level = max_val or min_val or "1"
-            text = fmt_string.replace("%%", "%")
-            text = _INT_FMT_RE.sub(lambda _: level, text, count=1)
-            text = text.replace("%s", skill_name, 1)
-            text = _INT_FMT_RE.sub(lambda _: charges, text, count=1)
-            text = _INT_FMT_RE.sub(lambda _: charges, text, count=1)
+            pos_text = self._substitute_positional(fmt_string, (level, skill_name, charges, charges))
+            if pos_text is not None:
+                text = pos_text
+            else:
+                text = fmt_string.replace("%%", "%")
+                text = _INT_FMT_RE.sub(lambda _: level, text, count=1)
+                text = text.replace("%s", skill_name, 1)
+                text = _INT_FMT_RE.sub(lambda _: charges, text, count=1)
+                text = _INT_FMT_RE.sub(lambda _: charges, text, count=1)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(level, charges), str(param).strip()
+            return text, label, self._parse_numeric_values(level, charges), self.canonical_skill_key(param)
 
         # 10. Single class skill + class-only qualifier (descfunc 27)
         if desc_func == "27":
             skill_name = self.resolve_skill_name(param)
             qualifier = self._skill_qualifier(param)
-            text = self._substitute_numeric(fmt_string, range_str, v_min)
-            text = text.replace("%s", skill_name, 1).replace("%s", qualifier, 1)
+            pos_text = self._substitute_positional(fmt_string, (range_str, skill_name, qualifier))
+            if pos_text is not None:
+                text = pos_text
+            else:
+                text = self._substitute_numeric(fmt_string, range_str, v_min)
+                text = text.replace("%s", skill_name, 1).replace("%s", qualifier, 1)
+            if not qualifier:
+                text = re.sub(r"\(\s*\)", "", text)
+            else:
+                text = re.sub(r"\(\(([^()]*)\)\)", r"(\1)", text)
             text = re.sub(r"\s+", " ", text).strip()
             label = self.label_from_template(text, protected_names=[skill_name, qualifier])
-            return text, label, self._parse_numeric_values(min_val, max_val), str(param).strip()
+            return text, label, self._parse_numeric_values(min_val, max_val), self.canonical_skill_key(param)
 
         # 11. Oskill (descfunc 28)
         if desc_func == "28":
             skill_name = self.resolve_skill_name(param)
-            text = self._substitute_numeric(fmt_string, range_str, v_min).replace("%s", skill_name)
+            pos_text = self._substitute_positional(fmt_string, (range_str, skill_name))
+            if pos_text is not None:
+                text = pos_text
+            else:
+                text = self._substitute_numeric(fmt_string, range_str, v_min).replace("%s", skill_name)
             label = self.label_from_template(text, protected_names=[skill_name])
-            return text, label, self._parse_numeric_values(min_val, max_val), str(param).strip()
+            return text, label, self._parse_numeric_values(min_val, max_val), self.canonical_skill_key(param)
 
         # 12. Freeze Target / Blinds Target (descfunc 12)
         if desc_func == "12":
@@ -496,7 +699,13 @@ class PropertyResolverService:
 
         # 13. Format strings with placeholders (descfunc 19, 29, or any template with %d/%i)
         if _PERCENT_FMT_RE.search(fmt_string) or _INT_FMT_RE.search(fmt_string):
-            text = self._substitute_numeric(fmt_string, range_str, v_min)
+            sub_range = range_str
+            sub_vmin = v_min
+            if desc_func == "29" and (v_min < 0 or v_max < 0):
+                abs_lo, abs_hi = sorted((abs(v_min), abs(v_max)))
+                sub_range = str(abs_lo) if abs_lo == abs_hi else f"{abs_lo}-{abs_hi}"
+                sub_vmin = abs_lo
+            text = self._substitute_numeric(fmt_string, sub_range, sub_vmin)
             if str_2_text:
                 text = f"{text} {str_2_text}".strip()
             label = self.label_from_template(fmt_string)
@@ -595,7 +804,7 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             res_text = res_text.replace("[Skill]", skill_name).replace("%s", skill_name)
             protected.append(skill_name)
-            param_key = str(param).strip()
+            param_key = self.canonical_skill_key(param)
 
         label = self.label_from_template(tooltip.replace("[Class Skill Tab]", f"Tab {param}").replace("[Skill]", self.resolve_skill_name(param) if "[Skill]" in tooltip else "").replace("%s", self.resolve_skill_name(param) if "%s" in tooltip else ""), protected_names=protected)
         if "[Skill]" in tooltip or "%s" in tooltip or "[Class Skill Tab]" in tooltip or "[Class]" in tooltip:
@@ -632,21 +841,31 @@ class PropertyResolverService:
 
         # Skill tabs and class skills (already driven by charstats localization)
         if code_lower == "skilltab":
-            template = self.skill_tab_templates.get(str(param))
+            tab_key = str(param).strip()
+            template = self.skill_tab_templates.get(tab_key)
             if template:
                 text = self._substitute_numeric(template, range_str, v_min)
+                qualifier = self.skill_tab_classes.get(tab_key, "")
+                if qualifier and qualifier not in text:
+                    text = f"{text} {qualifier}".strip()
                 return self._make_dto(
                     code_orig, param, min_val, max_val, text,
                     canonical_code=code_lower, stats=stats or ["item_addskill_tab"],
                     label=self.label_from_template(template),
-                    numeric_values=num_vals, parameter_key=str(param).strip(),
+                    numeric_values=num_vals, parameter_key=tab_key,
                 )
         elif code_lower == "war-tab-rand" or (prop.get("stat1") == "item_addskill_tab" and func1 == "10" and len(stats) > 1):
-            options = [
-                self._substitute_numeric(self.skill_tab_templates[prop[f"val{i}"]], range_str, v_min)
-                for i in range(1, 8)
-                if prop.get(f"val{i}") in self.skill_tab_templates
-            ]
+            options = []
+            for i in range(1, 8):
+                tab_id = str(prop.get(f"val{i}") or "").strip()
+                tpl_tab = self.skill_tab_templates.get(tab_id)
+                if not tpl_tab:
+                    continue
+                opt_text = self._substitute_numeric(tpl_tab, range_str, v_min)
+                qualifier = self.skill_tab_classes.get(tab_id, "")
+                if qualifier and qualifier not in opt_text:
+                    opt_text = f"{opt_text} {qualifier}".strip()
+                options.append(opt_text)
             if options:
                 text = self._format_group_options(options, pick_mode="2")
                 return self._make_dto(
@@ -737,7 +956,7 @@ class PropertyResolverService:
             if range_tpl:
                 text = range_tpl.replace("%d", actual_min, 1).replace("%d", actual_max, 1) if actual_min != actual_max else (
                     self._loc(single_key) and self._substitute_numeric(self._loc(single_key), actual_min, v_min)
-                    or range_tpl.replace("%d-%d", actual_min).replace("%d - %d", actual_min).replace("%d", actual_min, 1)
+                    or re.sub(r"%d\s*[-–—]\s*%d", lambda _: actual_min, range_tpl)
                 )
                 return text, self.label_from_template(self._loc(single_key) or range_tpl)
             return None
@@ -790,72 +1009,36 @@ class PropertyResolverService:
             )
 
         if code_lower == "dmg-pois":
-            frames = self._parse_int(param, 0)
-            if frames > 0:
-                seconds = frames / 25
-                sec_str = self._format_decimal(seconds)
-                if actual_min == actual_max:
-                    tpl = self._loc("strModPoisonDamage")
-                    if tpl:
-                        signed = actual_min if actual_min.startswith(("+", "-")) else f"+{actual_min}"
-                        text = _PERCENT_FMT_RE.sub(lambda _: signed, tpl, count=1)
-                        text = _INT_FMT_RE.sub(lambda _: sec_str, text, count=1)
-                        label = self.label_from_template(self._loc("strskill8") or "Poison Damage")
-                        return self._make_dto(
-                            code_orig, param, min_val, max_val, text,
-                            canonical_code=code_lower, stats=stats or ["poisonmindam", "poisonmaxdam", "poisonlength"],
-                            label=label, numeric_values=num_vals,
-                        )
-                else:
-                    tpl = self._loc("strModPoisonDamageRange")
-                    if tpl:
-                        text = (
-                            tpl.replace("%d", actual_min, 1)
-                            .replace("%d", actual_max, 1)
-                            .replace("%d", sec_str, 1)
-                        )
-                        label = self.label_from_template(self._loc("strskill8") or "Poison Damage")
-                        return self._make_dto(
-                            code_orig, param, min_val, max_val, text,
-                            canonical_code=code_lower, stats=stats or ["poisonmindam", "poisonmaxdam", "poisonlength"],
-                            label=label, numeric_values=num_vals,
-                        )
-                text = f"Adds {range_str} Poison Damage Over {sec_str} Seconds"
-                return self._make_dto(
-                    code_orig, param, min_val, max_val, text,
-                    canonical_code=code_lower, stats=stats or ["poisonmindam", "poisonmaxdam", "poisonlength"],
-                    label="Poison Damage", numeric_values=num_vals,
-                )
-            else:
-                tpl = self._loc("strskill8")
-                if tpl:
-                    if actual_min == actual_max:
-                        text = re.sub(r"%d\s*-\s*%d", lambda _: actual_min, tpl)
-                    else:
-                        text = tpl.replace("%d", actual_min, 1).replace("%d", actual_max, 1)
-                    return self._make_dto(
-                        code_orig, param, min_val, max_val, text,
-                        canonical_code=code_lower, stats=stats or ["poisonmindam", "poisonmaxdam", "poisonlength"],
-                        label=self.label_from_template(tpl), numeric_values=num_vals,
-                    )
-                return self._make_dto(
-                    code_orig, param, min_val, max_val, f"Adds {range_str} Poison Damage",
-                    canonical_code=code_lower, stats=stats or ["poisonmindam", "poisonmaxdam", "poisonlength"],
-                    label="Poison Damage", numeric_values=num_vals,
-                )
+            return self.resolve_poison_damage(
+                code_orig, param, min_val, max_val, actual_min, actual_max, stats,
+            )
 
         if code_lower == "dmg-elem":
-            parts = []
-            for key in ("strModFireDamageRange", "strModLightningDamageRange", "strModColdDamageRange"):
-                tpl = self._loc(key)
-                if tpl:
-                    parts.append(tpl.replace("%d", actual_min, 1).replace("%d", actual_max, 1))
+            elem_specs = (
+                ("strModFireDamageRange", "strModFireDamage", "Fire Damage"),
+                ("strModLightningDamageRange", "strModLightningDamage", "Lightning Damage"),
+                ("strModColdDamageRange", "strModColdDamage", "Cold Damage"),
+            )
+            parts: List[str] = []
+            labels: List[str] = []
+            for r_key, s_key, default_lbl in elem_specs:
+                formatted = elemental_range(r_key, s_key, default_lbl)
+                if formatted:
+                    parts.append(formatted[0])
+                    if formatted[1]:
+                        labels.append(formatted[1])
             if parts:
                 text = " / ".join(parts)
+                cold_frames = self._parse_int(param, 0)
+                if cold_frames > 0:
+                    len_dto = self._resolve_cold_length(
+                        "cold-len", "", str(cold_frames), str(cold_frames), str(cold_frames), str(cold_frames), ["coldlength"],
+                    )
+                    text += f" · {len_dto['resolved_text']}"
                 return self._make_dto(
                     code_orig, param, min_val, max_val, text,
                     canonical_code=code_lower, stats=stats,
-                    label=" / ".join(self.label_from_template(self._loc(k)) for k in ("strModFireDamage", "strModLightningDamage", "strModColdDamage") if self._loc(k)) or "Elemental Damage",
+                    label=" / ".join(labels) or "Elemental Damage",
                     numeric_values=num_vals,
                 )
 
@@ -894,15 +1077,58 @@ class PropertyResolverService:
                 )
 
         if code_lower == "dur" or prop.get("stat1") == "maxdurability":
-            tpl = self._loc("ItemStats1d")
+            signed_range = range_str if range_str.startswith(("+", "-")) else f"+{range_str}"
+            # `ModStr2i` ("Increase Maximum Durability %d%%") is the only durability
+            # template in the string tables, so reuse it for the flat range too and
+            # strip the "%" uniformly across every locale instead of special-casing enUS.
+            tpl = self._loc("ModStr2i")
             if tpl:
-                max_part = actual_max or actual_min
-                text = tpl.replace("%i", actual_min, 1).replace("%i", max_part, 1)
-                return self._make_dto(
-                    code_orig, param, min_val, max_val, text,
-                    canonical_code=code_lower, stats=stats or ["maxdurability"],
-                    label=self.label_from_template(tpl), numeric_values=num_vals,
-                )
+                flat_tpl = re.sub(r"(?:\b(?:un|de|del|em)\s+)?(?=\+?%[diDI])", "", tpl, flags=re.IGNORECASE)
+                flat_tpl = re.sub(r"\+?%[diDI](?:%%|%)", lambda _: signed_range, flat_tpl)
+                text = re.sub(r"\s+", " ", flat_tpl).strip()
+                label = self.label_from_template(flat_tpl)
+            else:
+                text = f"{signed_range} Maximum Durability"
+                label = "Maximum Durability"
+            return self._make_dto(
+                code_orig, param, min_val, max_val, text,
+                canonical_code=code_lower, stats=stats or ["maxdurability"],
+                label=label, numeric_values=num_vals,
+            )
+
+        if code_lower == "state" or prop.get("stat1") == "state":
+            # states.txt carries no display-string column, so the state name cannot be
+            # localized from game data. Fall back to the source state key (numeric ids
+            # are mapped to their code) and a fixed English descriptor; keep the raw
+            # `state_key` as `parameter_key` so grouping still uses the source code.
+            state_key = str(param).strip()
+            if state_key.isdigit():
+                state_key = self.states_by_id.get(state_key, state_key)
+            if state_key.lower() == "fullsetgeneric":
+                base_text = "Full Set Visual Aura"
+            elif state_key:
+                base_text = f"Grants State: {state_key}"
+            else:
+                base_text = "Grants State"
+            text = f"{base_text} (Disabled)" if (actual_min == "0" and (actual_max in ("", "0"))) else base_text
+            return self._make_dto(
+                code_orig, param, min_val, max_val, text,
+                canonical_code=code_lower, stats=stats or ["state"],
+                label=base_text, numeric_values=num_vals, parameter_key=state_key,
+            )
+
+        if code_lower == "fade" or prop.get("stat1") == "fade":
+            if actual_min == "0" and actual_max in ("", "0"):
+                text = "Fade Visual Effect (Disabled)"
+            elif range_str and range_str != "1":
+                text = f"Fade Visual Effect (Level {range_str})"
+            else:
+                text = "Fade Visual Effect"
+            return self._make_dto(
+                code_orig, param, min_val, max_val, text,
+                canonical_code=code_lower, stats=stats or ["fade"],
+                label="Fade Visual Effect", numeric_values=num_vals,
+            )
 
         if code_lower == "sock" or func1 == "14":
             tpl = self._loc("Socketable")
@@ -949,6 +1175,7 @@ class PropertyResolverService:
                 p_max = self._parse_int(actual_max, v_min) / 8
                 p_range = self._format_decimal(p_min) if p_min == p_max else f"{self._format_decimal(p_min)}-{self._format_decimal(p_max)}"
                 text = self._substitute_numeric(tpl, p_range, 1 if p_min >= 0 else -1)
+                text = self._append_per_level_unit(text, p_range)
                 label = self.label_from_template(tpl)
                 if s2:
                     text = f"{text} {s2}"
@@ -972,6 +1199,87 @@ class PropertyResolverService:
                 )
 
         return None
+
+    def resolve_poison_damage(
+        self,
+        code_orig: str,
+        param: str,
+        min_val: str,
+        max_val: str,
+        actual_min: str,
+        actual_max: str,
+        stats: Optional[List[str]] = None,
+    ) -> PropertyDTO:
+        """Format poison damage consistently by converting 1/256-per-frame bitrates into total damage."""
+        effective_stats = list(stats or ["poisonmindam", "poisonmaxdam", "poisonlength"])
+        frames = self._parse_int(param, 0)
+        if frames > 0:
+            br_min = self._parse_int(actual_min, 0)
+            br_max = self._parse_int(actual_max or actual_min, br_min)
+            tot_min = round_poison_damage_total(br_min, frames)
+            tot_max = round_poison_damage_total(br_max, frames)
+            min_str = str(tot_min)
+            max_str = str(tot_max)
+            sec_str = format_poison_duration_seconds(frames)
+            total_nums = [float(tot_min)] if tot_min == tot_max else [float(tot_min), float(tot_max)]
+            if tot_min == tot_max:
+                tpl = self._loc("strModPoisonDamage")
+                if tpl:
+                    signed = min_str if min_str.startswith(("+", "-")) else f"+{min_str}"
+                    text = _PERCENT_FMT_RE.sub(lambda _: signed, tpl, count=1)
+                    text = _INT_FMT_RE.sub(lambda _: sec_str, text, count=1)
+                    if sec_str == "1":
+                        text = re.sub(r"\b1 seconds\b", "1 second", text)
+                    label = self.label_from_template(self._loc("strskill8") or "Poison Damage")
+                    return self._make_dto(
+                        code_orig, param, min_val, max_val, text,
+                        canonical_code="dmg-pois", stats=effective_stats,
+                        label=label, numeric_values=total_nums,
+                    )
+                sec_unit = "Second" if sec_str == "1" else "Seconds"
+                text = f"Adds {min_str} Poison Damage Over {sec_str} {sec_unit}"
+            else:
+                tpl = self._loc("strModPoisonDamageRange")
+                if tpl:
+                    text = (
+                        tpl.replace("%d", min_str, 1)
+                        .replace("%d", max_str, 1)
+                        .replace("%d", sec_str, 1)
+                    )
+                    if sec_str == "1":
+                        text = re.sub(r"\b1 seconds\b", "1 second", text)
+                    label = self.label_from_template(self._loc("strskill8") or "Poison Damage")
+                    return self._make_dto(
+                        code_orig, param, min_val, max_val, text,
+                        canonical_code="dmg-pois", stats=effective_stats,
+                        label=label, numeric_values=total_nums,
+                    )
+                sec_unit = "Second" if sec_str == "1" else "Seconds"
+                text = f"Adds {min_str}-{max_str} Poison Damage Over {sec_str} {sec_unit}"
+            return self._make_dto(
+                code_orig, param, min_val, max_val, text,
+                canonical_code="dmg-pois", stats=effective_stats,
+                label="Poison Damage", numeric_values=total_nums,
+            )
+
+        range_str = self._range_text(actual_min, actual_max)
+        num_vals = self._parse_numeric_values(actual_min, actual_max)
+        tpl = self._loc("strskill8")
+        if tpl:
+            if actual_min == actual_max:
+                text = re.sub(r"%d\s*[-–—]\s*%d", lambda _: actual_min, tpl)
+            else:
+                text = tpl.replace("%d", actual_min, 1).replace("%d", actual_max, 1)
+            return self._make_dto(
+                code_orig, param, min_val, max_val, text,
+                canonical_code="dmg-pois", stats=effective_stats,
+                label=self.label_from_template(tpl), numeric_values=num_vals,
+            )
+        return self._make_dto(
+            code_orig, param, min_val, max_val, f"Adds {range_str} Poison Damage",
+            canonical_code="dmg-pois", stats=effective_stats,
+            label="Poison Damage", numeric_values=num_vals,
+        )
 
     def _resolve_cold_length(
         self,
@@ -1020,14 +1328,33 @@ class PropertyResolverService:
             numeric_values=[float(min_f)] if min_f == max_f else [float(min_f), float(max_f)],
         )
 
-    def _format_group_options(self, options: List[str], pick_mode: str) -> str:
-        if len(options) <= 1 or pick_mode == "1":
+    def _format_group_options(self, options: List[str], pick_mode: str, picks_count: str = "1") -> str:
+        if len(options) <= 1 or pick_mode == "0":
             return " / ".join(options)
+        count_str = picks_count.strip() or "1"
         header_tpl = self._loc("chroniclePropertyGroupListHeader")
         if header_tpl and "%s" in header_tpl:
-            header = header_tpl.replace("%s", "1")
+            header = header_tpl.replace("%s", count_str)
             return f"{header} {' / '.join(options)}"
-        return f" (Random: {' OR '.join(options)})"
+        return f"{count_str} of the following: {' / '.join(options)}"
+
+    def collapse_raw_properties(
+        self,
+        raw_props: Sequence[Tuple[str, str, str, str]],
+        *,
+        preserve_slots: bool = False,
+    ) -> List[Tuple[str, str, str, str]]:
+        """Combine split poison modifier tuples (`pois-min`, `pois-max`, `pois-len`, `dmg-pois`) into unified `dmg-pois`."""
+        return collapse_raw_properties(raw_props, preserve_slots=preserve_slots)
+
+    def resolve_property_list(self, raw_props: Sequence[Tuple[str, str, str, str]]) -> List[PropertyDTO]:
+        """Collapse split property sets (such as `pois-min` + `pois-max` + `pois-len`) and resolve every entry."""
+        resolved: List[PropertyDTO] = []
+        for code, param, min_val, max_val in collapse_raw_properties(raw_props):
+            clean = code.strip()
+            if clean and clean.lower() != "xxx" and clean != "0":
+                resolved.append(self.resolve_property(code, param, min_val, max_val))
+        return resolved
 
     def resolve_property(self, code: str, param: str, min_val: str, max_val: str) -> PropertyDTO:
         code_orig = code
@@ -1040,17 +1367,27 @@ class PropertyResolverService:
         if code_lower in self.property_groups:
             group = self.property_groups[code_lower]
             pick_mode = group.get("PickMode", "1")
+            picks_count = min_val if min_val and min_val == max_val and min_val != "0" else "1"
             options: List[PropertyDTO] = []
             for i in range(1, 9):
                 p_code = group.get(f"Prop{i}", "").strip()
-                if p_code and p_code != "xxx":
-                    res = self.resolve_property(
-                        p_code,
-                        group.get(f"ParMin{i}", ""),
-                        group.get(f"ModMin{i}", ""),
-                        group.get(f"ModMax{i}", ""),
-                    )
-                    options.append(res)
+                if not p_code or p_code == "xxx":
+                    continue
+                par_min = group.get(f"ParMin{i}", "").strip()
+                par_max = group.get(f"ParMax{i}", "").strip()
+                mod_min = group.get(f"ModMin{i}", "")
+                mod_max = group.get(f"ModMax{i}", "")
+                if par_min and par_max and par_min != par_max:
+                    try:
+                        p_lo, p_hi = sorted((int(par_min), int(par_max)))
+                        if p_hi - p_lo > 100:
+                            raise ValueError("property group parameter range too wide")
+                        for p_val in range(p_lo, p_hi + 1):
+                            options.append(self.resolve_property(p_code, str(p_val), mod_min, mod_max))
+                        continue
+                    except ValueError:
+                        pass
+                options.append(self.resolve_property(p_code, par_min, mod_min, mod_max))
             if len(options) == 1:
                 child = options[0]
                 return self._make_dto(
@@ -1061,7 +1398,7 @@ class PropertyResolverService:
                     numeric_values=child.get("numeric_values", []),
                     parameter_key=child.get("parameter_key", ""),
                 )
-            text = self._format_group_options([opt["resolved_text"] for opt in options], pick_mode)
+            text = self._format_group_options([opt["resolved_text"] for opt in options], pick_mode, picks_count=picks_count)
             group_stats = [s for opt in options for s in opt.get("stats", [])]
             group_nums = [n for opt in options for n in opt.get("numeric_values", [])]
             group_label = " / ".join(dict.fromkeys(opt.get("label", "") for opt in options if opt.get("label")))
@@ -1091,7 +1428,9 @@ class PropertyResolverService:
 
         func1 = prop.get("func1", "0").strip()
         actual_min, actual_max = min_val, max_val
-        if (func1 in {"14", "17"} or code_lower == "dmg-ac") and not actual_min and param:
+        if func1 == "17" and param.strip() not in ("", "0"):
+            actual_min, actual_max = param, param
+        elif (func1 == "14" or code_lower == "dmg-ac") and not actual_min and param:
             actual_min, actual_max = param, param
         range_str = self._range_text(actual_min, actual_max)
         stats = self._stat_meta(prop)
@@ -1172,7 +1511,7 @@ class PropertyResolverService:
                 canonical_code=code_lower, stats=stats or [code_lower],
                 label=self.label_from_template(text, protected_names=[skill_name]),
                 numeric_values=self._parse_numeric_values(min_val, max_val),
-                parameter_key=str(param).strip(),
+                parameter_key=self.canonical_skill_key(param),
             )
 
         # 7. Final code-name string lookup

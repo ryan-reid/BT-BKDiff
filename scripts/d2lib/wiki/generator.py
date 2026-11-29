@@ -61,6 +61,7 @@ from d2lib.wiki.comparison import (
     skill_card_context,
     item_diff_status,
     property_occurrence_map,
+    rune_property_comparison_rows,
     rune_property_occurrence_map,
     item_comparison_context,
     base_item_comparison_context,
@@ -68,6 +69,8 @@ from d2lib.wiki.comparison import (
     set_bonus_comparison,
 )
 from d2lib.wiki.item_helpers import (
+    assign_disambiguated_identities,
+    index_items_by_identity,
     item_filter_type,
     should_include_item,
     item_sort_key,
@@ -170,6 +173,8 @@ class WikiContentBuilder:
             old_items = self._analyze_items_from_repo(self._retail_repo)
         else:
             old_items = {family: [] for family in ITEM_FAMILIES}
+        for family in ITEM_FAMILIES:
+            assign_disambiguated_identities(items.get(family, []), old_items.get(family, []), family)
         old_item_index = self._index_items(old_items)
         class_pages = self._load_class_pages()
         area_entries = self._load_area_entries()
@@ -185,7 +190,7 @@ class WikiContentBuilder:
         # Single CubeAnalyzerService for both group summary and raw recipes.
         recipe_service = CubeAnalyzerService(self._repo, self._retail_repo)
         recipe_groups = recipe_service.analyze_all_recipes()
-        raw_recipes = recipe_service.analyze_raw_recipes(include_removed=True)
+        raw_recipes = recipe_service.analyze_raw_recipes(include_removed=False)
         recipe_pages_data = RecipePresentationBuilder(recipe_service, raw_recipes, recipe_groups).build()
 
         monster_groups = self._load_monster_groups()
@@ -778,11 +783,10 @@ class WikiContentBuilder:
         return items
 
     def _index_items(self, items: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Dict[str, Dict[str, Any]]]:
-        index: Dict[str, Dict[str, Dict[str, Any]]] = {family: {} for family in ITEM_FAMILIES}
-        for family, entries in items.items():
-            for entry in entries:
-                index[family][item_identity(entry, family)] = entry
-        return index
+        return {
+            family: index_items_by_identity(items.get(family, []), family)
+            for family in ITEM_FAMILIES
+        }
 
     def _load_class_pages(self) -> List[Dict[str, Any]]:
         return SkillComparisonService(self._repo, self._retail_repo).class_pages()
@@ -1681,8 +1685,8 @@ class WikiContentBuilder:
                 item["history"][event_key] = ({k: event[k] for k in ("kind", "timestamp", "date", "commit", "short_commit", "url", "release")} if event else None)
             for key in ("stat_rows", "property_rows"):
                 item[key] = [dict(row,
-                    old_html=str(highlight_comparison(row.get("old", ""), row.get("new", ""), "old")),
-                    new_html=str(highlight_comparison(row.get("new", ""), row.get("old", ""), "new")),
+                    old_html=str(highlight_comparison(row.get("old", ""), row.get("new", ""), "old", row.get("status", ""))),
+                    new_html=str(highlight_comparison(row.get("new", ""), row.get("old", ""), "new", row.get("status", ""))),
                 ) for row in item[key]]
         self.writer.write_text("data/items-index.json", json.dumps(rows, indent=2))
 
@@ -1770,6 +1774,8 @@ class WikiContentBuilder:
         labels_by_key = {
             "defense": "Def",
             "one_hand_damage": "One-Hand Damage",
+            "smite_damage": "Smite Damage",
+            "kick_damage": "Kick Damage",
             "two_hand_damage": "Two-Hand Damage",
             "throw_damage": "Throw Damage",
             "max_sockets": "Max Sockets",
@@ -1786,28 +1792,7 @@ class WikiContentBuilder:
         entry: Dict[str, Any],
         old_entry: Optional[Dict[str, Any]],
     ) -> List[Dict[str, str]]:
-        old_rune = rune_property_occurrence_map(old_entry or {})
-        new_rune = rune_property_occurrence_map(entry)
-        old_sigs = _rune_property_signature_occurrence_map(old_entry or {})
-        new_sigs = _rune_property_signature_occurrence_map(entry)
-
-        def status(key) -> str:
-            old_v = old_rune.get(key, "")
-            new_v = new_rune.get(key, "")
-            if old_v and new_v:
-                old_sig = old_sigs.get(key)
-                new_sig = new_sigs.get(key)
-                if old_sig is not None and new_sig is not None and old_sig[0] == "struct" and new_sig[0] == "struct":
-                    return "changed" if old_sig != new_sig else "same"
-                return "changed" if old_v != new_v else "same"
-            return "added" if new_v else "removed" if old_v else "same"
-
-        keys = list(new_rune.keys()) + [k for k in old_rune if k not in new_rune]
-        return [
-            {"old": old_rune.get(k, ""), "new": new_rune.get(k, ""),
-             "status": status(k)}
-            for k in keys
-        ]
+        return rune_property_comparison_rows(entry, old_entry)
 
     @staticmethod
     def _runeword_rune_name(entry: Dict[str, Any], rune_index: int) -> str:

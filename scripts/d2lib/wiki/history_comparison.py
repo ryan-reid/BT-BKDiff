@@ -7,10 +7,10 @@ import os
 from d2lib.repository import D2Repository
 from d2lib.services.items import ItemAnalyzerService, BaseItemAnalyzerService
 from d2lib.services.misc import MiscAnalyzerService
-from d2lib.services.resolver import PropertyResolverService, load_property_groups
+from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, load_property_groups
 from d2lib.utils import slugify
 from d2lib.wiki.comparison import item_comparison_context, base_item_comparison_context, gem_rune_comparison_context, runeword_compare_rows
-from d2lib.wiki.history import PRIMARY, TABLES, Snapshot, digest, item_history, load_recent_table
+from d2lib.wiki.history import PRIMARY, TABLES, Snapshot, digest, item_history, load_recent_table, disambiguated_table_keys
 from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.item_helpers import item_title
 from d2lib.wiki.renderers import WikiRenderer
@@ -35,13 +35,37 @@ def with_shared_set_bonuses(entry, sets, resolver):
     """Keep shared bonuses visible when they are the reason for a revision."""
     row = sets.get(entry.get('raw_row', {}).get('set'), {})
     props = list(entry.get('properties', []))
-    slots = [(f'PCode{count}{suffix}', f'PParam{count}{suffix}', f'PMin{count}{suffix}', f'PMax{count}{suffix}', f'{count} pieces')
-             for count in range(2, 6) for suffix in ('a', 'b')]
-    slots += [(f'FCode{i}', f'FParam{i}', f'FMin{i}', f'FMax{i}', 'full set') for i in range(1, 9)]
-    for code, param, minimum, maximum, label in slots:
-        if row.get(code):
-            prop = resolver.resolve_property(row[code], row.get(param, ''), row.get(minimum, ''), row.get(maximum, ''))
-            props.append(dict(prop, code=f'shared-{code}', resolved_text=f'Shared set bonus ({label}): {prop["resolved_text"]}'))
+    groups = [
+        (
+            f'{count} pieces',
+            [
+                (f'PCode{count}{suffix}', row.get(f'PCode{count}{suffix}', ''), row.get(f'PParam{count}{suffix}', ''), row.get(f'PMin{count}{suffix}', ''), row.get(f'PMax{count}{suffix}', ''))
+                for suffix in ('a', 'b')
+                if row.get(f'PCode{count}{suffix}')
+            ],
+        )
+        for count in range(2, 6)
+    ]
+    groups.append((
+        'full set',
+        [
+            (f'FCode{i}', row.get(f'FCode{i}', ''), row.get(f'FParam{i}', ''), row.get(f'FMin{i}', ''), row.get(f'FMax{i}', ''))
+            for i in range(1, 9)
+            if row.get(f'FCode{i}')
+        ],
+    ))
+    for label, group_items in groups:
+        if not group_items:
+            continue
+        collapsed = collapse_raw_properties(
+            [(code, param, minimum, maximum) for _, code, param, minimum, maximum in group_items],
+            preserve_slots=True,
+        )
+        for (slot_key, _, _, _, _), (c, p, mn, mx) in zip(group_items, collapsed):
+            if not c:
+                continue
+            prop = resolver.resolve_property(c, p, mn, mx)
+            props.append(dict(prop, code=f'shared-{slot_key}', resolved_text=f'Shared set bonus ({label}): {prop["resolved_text"]}'))
     return dict(entry, properties=props)
 
 
@@ -114,8 +138,9 @@ def comparison_has_changes(comparison, base_comparison=None, availability=None):
 
 def analyze_revision(tables, strings, identity, canonical, context=None, property_groups=None, locale="enUS", canonical_strings=None):
     matches = [(table, row) for table, (family, key) in PRIMARY.items()
-               for row in tables.get(table, [])
-               if row.get(key) and canonical(f'{family}:{row[key]}') == identity]
+               for row_key, row in disambiguated_table_keys(table, tables.get(table, []), key)
+               if row.get(key) and row_key and row_key.lower() not in ('expansion', 'null')
+               and canonical(f'{family}:{row_key}') == identity]
     def get_services():
         if context is not None:
             return context[1:]
@@ -252,9 +277,9 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
             services = _revision_services(tables, repo.strings, property_groups, locale, canonical_strings)
             matches = defaultdict(list)
             for table, (family, key) in PRIMARY.items():
-                for row in tables.get(table, []):
-                    if row.get(key):
-                        matches[collector.canonical(f'{family}:{row[key]}')].append((table, row))
+                for row_key, row in disambiguated_table_keys(table, tables.get(table, []), key):
+                    if row.get(key) and row_key and row_key.lower() not in ('expansion', 'null'):
+                        matches[collector.canonical(f'{family}:{row_key}')].append((table, row))
             return {identity: _analyze_revision(matches[identity], identity, lambda: services) for identity in identities}
         try:
             analyzed_by_sha[sha] = collector.cached(f'presentation-{locale_slug}-{cache_key}.json', build)

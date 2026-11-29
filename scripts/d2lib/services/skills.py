@@ -10,6 +10,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
+from d2lib.services.resolver import calculate_poison_damage_total
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
@@ -59,6 +60,18 @@ _PRINTF_TOKEN_RE = re.compile(r"%\+?d")
 _PLACEHOLDER_STRIP_RE = re.compile(r"%\+?d\s*[-~]\s*%\+?d|-%\+?d|%\+?d(?:%%|%)?|%s")
 
 
+def parse_param_pair(digits: str) -> Tuple[int, int]:
+    """Resolves D2 skills.txt two-digit Param pair encoding (including D2R 91->9/10 and 21->11/12)."""
+    clean = str(digits or "").strip()
+    if clean == "91":
+        return (9, 10)
+    if clean == "21":
+        return (11, 12)
+    if len(clean) >= 2:
+        return (int(clean[0]), int(clean[1:]))
+    return (0, 0)
+
+
 class SkillAnalyzerService:
     def __init__(self, repo: D2RepositoryProtocol):
         self.repo = repo
@@ -105,10 +118,43 @@ class SkillAnalyzerService:
             return (100.0 + bonus) / 100.0
         except: return 1.0
 
+    def _mastery_skill_for_etype(self, etype: str) -> Optional[Dict[str, str]]:
+        key = str(etype or "").strip().lower()
+        mapping = {
+            "fire": "fire mastery",
+            "ltng": "lightning mastery",
+            "cold": "cold mastery",
+        }
+        skill_name = mapping.get(key, "")
+        return (
+            (self.skills.get(skill_name) if skill_name else None)
+            or self.skills.get(f"passive_{key}_mastery")
+        )
+
+    def get_elen_generic(self, s: Dict[str, str], lvl: int) -> int:
+        try:
+            base = int(s.get("ELen", "0") or "0")
+            l1 = int(s.get("ELevLen1", "0") or "0")
+            l2_raw = str(s.get("ELevLen2", "") or "").strip()
+            l2 = int(l2_raw) if l2_raw else l1
+            l3_raw = str(s.get("ELevLen3", "") or "").strip()
+            l3 = int(l3_raw) if l3_raw else l2
+            add = 0
+            for i in range(1, int(lvl)):
+                if i < 8:
+                    add += l1
+                elif i < 16:
+                    add += l2
+                else:
+                    add += l3
+            return base + add
+        except Exception:
+            return 0
+
     def get_mastery_mult(self, s, lvl):
         etype = s.get('EType', '')
         if not etype: return 1.0
-        mastery = self.skills.get(f'passive_{etype}_mastery')
+        mastery = self._mastery_skill_for_etype(etype)
         if not mastery: return 1.0
         try:
             bonus = float(self.get_skill_val(mastery, lvl, lvl, 'accr'))
@@ -121,21 +167,17 @@ class SkillAnalyzerService:
             def p(n): return int(s.get(f"Param{n}", "0") or "0")
             ln_m = re.match(r"ln(\d+)", var)
             if ln_m:
-                v = ln_m.group(1)
-                p1, p2 = (int(v[0]), int(v[1:])) if len(v) >= 2 else (0,0)
+                p1, p2 = parse_param_pair(ln_m.group(1))
                 return p(p1) + (lvl - 1) * p(p2)
             dm_m = re.match(r"dm(\d+)", var)
             if dm_m:
-                v = dm_m.group(1)
-                p1, p2 = (int(v[0]), int(v[1:])) if len(v) >= 2 else (0,0)
-                return ((110 * lvl) * (p(p2) - p(1))) // (100 * (lvl + 6)) + p(1)
+                p1, p2 = parse_param_pair(dm_m.group(1))
+                return ((110 * lvl) * (p(p2) - p(p1))) // (100 * (lvl + 6)) + p(p1)
             if var in ["macr","madm","math"]:
                 off = 1 if var=="macr" else (3 if var=="madm" else 5)
                 return p(off) + (lvl - 1) * p(off+1)
             if var == "edln":
-                elen = int(s.get("ELen", "0") or "0")
-                elevlen = sum([int(s.get(f"ELevLen{i}", "0") or "0") for i in range(1, 4)])
-                return elen + elevlen * (lvl - 1)
+                return self.get_elen_generic(s, lvl)
             if var in ["mps", "usmc"]:
                 val = max(int(s.get("minmana", "0") or "0"), int(s.get("mana", "0") or "0") + int(s.get("lvlmana", "0") or "0") * (lvl - 1))
                 shift = int(s.get("manashift", "8") or "8")
@@ -150,7 +192,7 @@ class SkillAnalyzerService:
                 return base * self.get_synergy_mult(s, blvl) * self.get_mastery_mult(s, lvl)
             if var in ["enms", "exms", "edns", "edxs"]:
                 base = self.get_dam_generic(s, lvl, "EMin" if var in ["enms","edns"] else "EMax")
-                elen = int(s.get("ELen", "0") or "0") + int(s.get("ELevLen1", "0") or "0") * (lvl - 1)
+                elen = self.get_elen_generic(s, lvl)
                 val = (base * elen) / 256.0
                 return val * self.get_synergy_mult(s, blvl) * self.get_mastery_mult(s, lvl)
             if var == "mael": return (self.get_mastery_mult(s, lvl) - 1.0) * 100.0
@@ -168,8 +210,8 @@ class SkillAnalyzerService:
             if var.startswith("clc"): return self.resolve_calc(s.get(f"calc{var[3:]}", s.get(f"cltcalc{var[3:]}", "0")), s, lvl, blvl, desc_row, depth + 1)
             if var.startswith("pst") or var.startswith("ps"): return self.resolve_calc(s.get(f"passivecalc{var[3:] if var.startswith('pst') else var[2:]}", "0"), s, lvl, blvl, desc_row, depth + 1)
             if var.startswith("ast"): return self.resolve_calc(s.get(f"aurastatcalc{var[3:]}", "0"), s, lvl, blvl, desc_row, depth + 1)
-            if var.startswith("pa"): return s.get(f"Param{var[2:]}", "0")
             if var.startswith("par"): return p(var[3:])
+            if var.startswith("pa"): return s.get(f"Param{var[2:]}", "0")
             if var == "accr": return p(1) + (lvl - 1) * p(2)
             return var
         except: return var
@@ -396,15 +438,13 @@ class SkillAnalyzerService:
                 return float(s.get(f"Param{var[2:]}", "0") or '0')
             ln_match = re.match(r'ln(\d+)', var)
             if ln_match:
-                v = ln_match.group(1)
-                p1_idx, p2_idx = int(v[0]), int(v[1:])
+                p1_idx, p2_idx = parse_param_pair(ln_match.group(1))
                 p1 = float(s.get(f"Param{p1_idx}", 0) or 0)
                 p2 = float(s.get(f"Param{p2_idx}", 0) or 0)
                 return p1 + (lvl - 1) * p2
             dm_match = re.match(r'dm(\d+)', var)
             if dm_match:
-                v = dm_match.group(1)
-                p1_idx, p2_idx = int(v[0]), int(v[1:])
+                p1_idx, p2_idx = parse_param_pair(dm_match.group(1))
                 p1 = float(s.get(f"Param{p1_idx}", 0) or 0)
                 p2 = float(s.get(f"Param{p2_idx}", 0) or 0)
                 return ((110.0 * lvl) * (p2 - p1)) / (100.0 * (lvl + 6)) + p1
@@ -427,7 +467,7 @@ class SkillAnalyzerService:
                     bonus += float(self.evaluate_display_formula(syn_calc, eval_row, 1, 1, desc_row, scenario_skill_levels, use_synergy=True))
                 etype = s.get('EType', '').strip().lower()
                 if etype:
-                    mastery = self.skills.get(f'passive_{etype}_mastery')
+                    mastery = self._mastery_skill_for_etype(etype)
                     if mastery:
                         m_lvl = self.get_display_skill_level(mastery.get('skill', ''), scenario_skill_levels, 0)
                         if m_lvl > 0:
@@ -652,7 +692,7 @@ class SkillAnalyzerService:
                         etype = str(m_row.get('EType', '') or etype).strip().lower()
                         elen = self.get_display_raw_value(m_row, lvl, 'ELen')
                 if etype == 'pois' and elen > 0:
-                    val *= (elen / 256.0)
+                    val = calculate_poison_damage_total(val, elen)
             if line_id == '12':
                 val /= 25.0
             elif line_id in {'31', '36'} and apply_divisor and c2:

@@ -11,8 +11,8 @@
   {% set new = row.current.get(field, '') %}
   {% set status = 'same' if old == new else 'changed' if old and new else 'added' if new else 'removed' %}
 <div class="sp-row">
-  <span class="sp-cell is-{{ status }}"><strong>{{ label }}:</strong> {{ old | comparison_highlight(new, 'old') }}</span>
-  <span class="sp-cell is-{{ status }}"><strong>{{ label }}:</strong> {{ new | comparison_highlight(old, 'new') }}</span>
+  <span class="sp-cell is-{{ status }}"><strong>{{ label }}:</strong> {{ old | comparison_highlight(new, 'old', status) }}</span>
+  <span class="sp-cell is-{{ status }}"><strong>{{ label }}:</strong> {{ new | comparison_highlight(old, 'new', status) }}</span>
 </div>
 {% endfor %}
 {% endfor %}
@@ -25,8 +25,8 @@
   {% set status = 'same' if old == new else 'changed' if old and new else 'added' if new else 'removed' %}
   {% if old or new %}
 <div class="sp-row">
-  <span class="sp-cell is-{{ status }}">{{ old | comparison_highlight(new, 'old') }}</span>
-  <span class="sp-cell is-{{ status }}">{{ new | comparison_highlight(old, 'new') }}</span>
+  <span class="sp-cell is-{{ status }}">{{ old | comparison_highlight(new, 'old', status) }}</span>
+  <span class="sp-cell is-{{ status }}">{{ new | comparison_highlight(old, 'new', status) }}</span>
 </div>
 {% for field, label in [('Level', t('merc.skill_setting.level')), ('Chance', t('merc.skill_setting.chance')), ('ChancePerLvl', t('merc.skill_setting.chance_per_lvl')), ('LvlPerLvl', t('merc.skill_setting.lvl_per_lvl')), ('Mode', t('merc.skill_setting.mode'))] %}
   {% set old_setting = row.retail.get(field ~ i, '') if old else '' %}
@@ -34,8 +34,8 @@
   {% if (full or old_setting != new_setting) and (old_setting or new_setting) %}
   {% set setting_status = 'same' if old_setting == new_setting else 'changed' if old_setting and new_setting else 'added' if new_setting else 'removed' %}
 <div class="sp-row">
-  <span class="sp-cell is-{{ setting_status }}"><strong>{{ label }}:</strong> {{ old_setting | comparison_highlight(new_setting, 'old') }}</span>
-  <span class="sp-cell is-{{ setting_status }}"><strong>{{ label }}:</strong> {{ new_setting | comparison_highlight(old_setting, 'new') }}</span>
+  <span class="sp-cell is-{{ setting_status }}"><strong>{{ label }}:</strong> {{ old_setting | comparison_highlight(new_setting, 'old', setting_status) }}</span>
+  <span class="sp-cell is-{{ setting_status }}"><strong>{{ label }}:</strong> {{ new_setting | comparison_highlight(old_setting, 'new', setting_status) }}</span>
 </div>
   {% endif %}
 {% endfor %}

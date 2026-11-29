@@ -10,7 +10,7 @@ from d2lib.repository import (
     resolve_difficulty_name,
     resolve_localized_string,
 )
-from d2lib.services.resolver import PropertyResolverService
+from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, resolve_property_sequence
 
 
 class AffixTier(NamedTuple):
@@ -51,7 +51,12 @@ REFERENCE_GROUPS = [
         "description": "Superuniques, monster level tables, animations, unique modifiers, and monster property hooks.",
         "tables": [
             {"name": "superuniques", "title": "Superuniques", "fields": ["Name", "Class", "Mod1", "Mod2", "Mod3", "TC(H)", "TC(H) Desecrated"]},
-            {"name": "monprop", "title": "Monster Properties", "fields": ["Id", "prop1", "par1", "min1", "max1", "prop2", "par2", "min2", "max2"], "properties": "prop"},
+            {"name": "monprop", "title": "Monster Properties", "fields": [
+                "Id",
+                "prop1", "par1", "min1", "max1", "prop2", "par2", "min2", "max2",
+                "prop1 (N)", "par1 (N)", "min1 (N)", "max1 (N)", "prop2 (N)", "par2 (N)", "min2 (N)", "max2 (N)",
+                "prop1 (H)", "par1 (H)", "min1 (H)", "max1 (H)", "prop2 (H)", "par2 (H)", "min2 (H)", "max2 (H)",
+            ], "properties": "prop"},
             {"name": "monai", "title": "Monster AI Parameters", "fields": ["AI", "*aip1", "*aip2", "*aip3", "*aip4", "*aip5", "*aip6", "*aip7", "*aip8"]},
             {"name": "monumod", "title": "Unique Monster Modifiers", "fields": ["uniquemod", "id", "enabled", "version", "xfer"]},
             {"name": "monlvl", "title": "Monster Levels", "fields": ["Level", "L-AC", "L-TH", "L-HP", "AC(H)", "TH(H)", "HP(H)"]},
@@ -333,11 +338,15 @@ class ReferenceAnalyzerService:
                     excludes_labels = names
                 if names:
                     add_setting(prefix, f"{label} · {', '.join(names.values())}", ",".join(codes))
-            spawn = row.get("spawnable", "")
+            spawn = row.get("spawnable", "").strip()
+            version = row.get("version", "").strip()
             spawn_label = {"1": "Spawnable", "0": "Disabled", "": "Disabled"}.get(spawn, f"Spawn flag {spawn}")
             spawn_canon = "spawnable"
             if spawn != "1":
                 spawn_canon = f"disabled:{spawn}"
+            elif version == "0":
+                spawn_label = "Disabled (Classic legacy)"
+                spawn_canon = "disabled_classic_legacy"
             elif row.get("frequency") in ("", "0"):
                 spawn_label = "Disabled (zero weight)"
                 spawn_canon = "disabled_zero_weight"
@@ -425,7 +434,7 @@ class ReferenceAnalyzerService:
         raw_candidates = [raw.get(name, "") for name in field_names]
         raw_candidates.extend(
             raw.get(key, "")
-            for key in ("StringName", "Name", "name", "skill", "skilldesc", "HireDesc", "Skill1", "Id", "Class", "code")
+            for key in ("StringName", "Name", "name", "AI", "uniquemod", "skill", "skilldesc", "HireDesc", "Skill1", "Id", "Class", "code")
         )
         seen_terms = {part.casefold() for part in search_parts if part}
         for candidate in raw_candidates:
@@ -522,6 +531,8 @@ class ReferenceAnalyzerService:
             "Name",
             "name",
             "StringName",
+            "AI",
+            "uniquemod",
             "skill",
             "skilldesc",
             "state",
@@ -597,17 +608,68 @@ class ReferenceAnalyzerService:
         return []
 
     def _monster_property_series(self, row: Dict[str, str]) -> List[Dict[str, str]]:
-        properties: List[Dict[str, str]] = []
-        for index in range(1, 7):
-            code = str(row.get(f"prop{index}", "")).strip()
-            if not code:
+        diffs: Dict[str, List[Dict[str, str]]] = {}
+        for suffix, diff_key in (("", "1"), (" (N)", "2"), (" (H)", "3")):
+            slots = []
+            chance_by_key: Dict[Tuple[str, str, str, str], int] = {}
+            for index in range(1, 7):
+                code = str(row.get(f"prop{index}{suffix}", "")).strip()
+                if not code:
+                    continue
+                param = str(row.get(f"par{index}{suffix}", "")).strip()
+                mn = str(row.get(f"min{index}{suffix}", "")).strip()
+                mx = str(row.get(f"max{index}{suffix}", "")).strip()
+                ch_raw = str(row.get(f"chance{index}{suffix}", "")).strip()
+                slots.append((code, param, mn, mx))
+                try:
+                    ch_val = int(ch_raw) if ch_raw else 0
+                except ValueError:
+                    ch_val = 0
+                if 0 < ch_val < 100:
+                    chance_by_key[(code.lower(), param, mn, mx)] = ch_val
+            if not slots:
+                diffs[diff_key] = []
                 continue
-            param = str(row.get(f"par{index}", "")).strip()
-            min_val = str(row.get(f"min{index}", "")).strip()
-            max_val = str(row.get(f"max{index}", "")).strip()
-            text = self.resolver.resolve_property(code, param, min_val, max_val).get("resolved_text", "")
-            properties.append({"code": code, "text": text or code})
-        return properties
+            entries: List[Dict[str, str]] = []
+            for dto in resolve_property_sequence(self.resolver, slots):
+                text = dto.get("resolved_text", "") or dto["code"]
+                sig = (
+                    str(dto.get("code", "")).lower(),
+                    str(dto.get("param", "")),
+                    str(dto.get("min_val", "")),
+                    str(dto.get("max_val", "")),
+                )
+                ch_val = chance_by_key.get(sig, 0)
+                if ch_val:
+                    text = f"{text} ({ch_val}%)"
+                entries.append({"code": dto["code"], "text": text})
+            diffs[diff_key] = entries
+
+        has_nm_or_hell = bool(diffs["2"] or diffs["3"])
+        if diffs["1"] and diffs["1"] == diffs["2"] == diffs["3"]:
+            return diffs["1"]
+        if diffs["1"] and not has_nm_or_hell:
+            return diffs["1"]
+
+        grouped: List[Tuple[List[str], List[Dict[str, str]]]] = []
+        sig_index: Dict[Tuple[Tuple[str, str], ...], int] = {}
+        for diff_key in ("1", "2", "3"):
+            entries = diffs[diff_key]
+            if not entries:
+                continue
+            sig = tuple((entry["code"], entry["text"]) for entry in entries)
+            if sig in sig_index:
+                grouped[sig_index[sig]][0].append(diff_key)
+            else:
+                sig_index[sig] = len(grouped)
+                grouped.append(([diff_key], entries))
+
+        result: List[Dict[str, str]] = []
+        for diff_keys, entries in grouped:
+            diff_label = "/".join(resolve_difficulty_name(self.repo, k) for k in diff_keys)
+            for entry in entries:
+                result.append({"code": entry["code"], "text": f"{diff_label}: {entry['text']}"})
+        return result
 
     def _property_series(
         self,
@@ -619,16 +681,21 @@ class ReferenceAnalyzerService:
         max_suffix: str,
         count: int,
     ) -> List[Dict[str, Any]]:
+        raw_props = [
+            (
+                str(row.get(f"{prefix}{index}{code_suffix}", "")).strip(),
+                str(row.get(f"{prefix}{index}{param_suffix}", "")).strip(),
+                str(row.get(f"{prefix}{index}{min_suffix}", "")).strip(),
+                str(row.get(f"{prefix}{index}{max_suffix}", "")).strip(),
+            )
+            for index in range(1, count + 1)
+            if str(row.get(f"{prefix}{index}{code_suffix}", "")).strip()
+        ]
         properties: List[Dict[str, Any]] = []
         cold_duration = None
-        for index in range(1, count + 1):
-            code_key = f"{prefix}{index}{code_suffix}"
-            code = str(row.get(code_key, "")).strip()
+        for code, param, min_val, max_val in collapse_raw_properties(raw_props):
             if not code:
                 continue
-            param = str(row.get(f"{prefix}{index}{param_suffix}", "")).strip()
-            min_val = str(row.get(f"{prefix}{index}{min_suffix}", "")).strip()
-            max_val = str(row.get(f"{prefix}{index}{max_suffix}", "")).strip()
             prop_dto = self.resolver.resolve_property(code, param, min_val, max_val)
             text = prop_dto.get("resolved_text", "")
             normalized_code = prop_dto.get("canonical_code") or code.lower()

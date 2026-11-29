@@ -304,6 +304,31 @@ class TestHistory(unittest.TestCase):
         self.assertNotIn('<script>', html)
         self.assertIn('https://github.com/BaronBeefStick/BKDiablo-Ascenstion/commit/', html)
 
+    def test_distinct_duplicate_id_uniques_keep_separate_complete_histories(self):
+        self.tables['properties'].extend([
+            {'code': 'dmg-ltng', 'stat1': 'damage'},
+            {'code': 'dmg-cold', 'stat1': 'damage'},
+            {'code': 'death-skill', 'stat1': 'damage'},
+            {'code': 'levelup-skill', 'stat1': 'damage'},
+        ])
+        self.tables['uniqueitems'].extend([
+            {'index': 'Azurewrath', 'code': 'mac', 'prop1': 'dmg', 'min1': '5', 'max1': '5'},
+            {'index': 'Azurewrath', 'code': 'mac2', 'prop1': 'dmg', 'min1': '10', 'max1': '10'},
+            {'index': 'Rainbow Facet', 'code': 'mac', 'prop1': 'dmg-ltng', 'prop4': 'death-skill'},
+            {'index': 'Rainbow Facet', 'code': 'mac', 'prop1': 'dmg-cold', 'prop4': 'levelup-skill'},
+        ])
+        self.tables['weapons'].append({'code': 'mac2', 'name': 'Phase Blade', 'type': 'mace', 'mindam': '3', 'maxdam': '8', 'gemsockets': '3'})
+        first = self.commit('Add Azurewrath pair and facets')
+        result = self.collect()
+        items = result['items']
+        self.assertIn('unique:Azurewrath|mac', items)
+        self.assertIn('unique:Azurewrath|mac2', items)
+        self.assertIn('unique:Rainbow Facet|mac:ltng-die', items)
+        self.assertIn('unique:Rainbow Facet|mac:cold-levelup', items)
+        self.assertEqual('complete', items['unique:Azurewrath|mac']['coverage'])
+        self.assertEqual('complete', items['unique:Azurewrath|mac2']['coverage'])
+        self.assertEqual(first, items['unique:Rainbow Facet|mac:ltng-die']['first']['commit'])
+
 
 if __name__ == '__main__':
     unittest.main()

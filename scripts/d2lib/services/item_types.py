@@ -65,9 +65,10 @@ class ItemTypeTaxonomy:
             "accessories": [],
         }
         self._build_taxonomy_maps()
-        self._single_base_names: Dict[str, str] = self._build_single_base_names()
+        self._single_base_names: Dict[str, str] = self._build_single_base_names(resolve_localized_string)
+        self._canonical_single_base_names: Dict[str, str] = self._build_single_base_names(resolve_canonical_string)
 
-    def _build_single_base_names(self) -> Dict[str, str]:
+    def _build_single_base_names(self, lookup) -> Dict[str, str]:
         candidates: Dict[str, Set[str]] = {}
         ineligible: Set[str] = set()
         for row in self.repo.get_excel_table('misc'):
@@ -87,7 +88,7 @@ class ItemTypeTaxonomy:
                 continue
             item_code = (row.get('code') or '').strip()
             key = (row.get('namestr') or '').strip()
-            disp = resolve_localized_string(self.repo, key) if key else ''
+            disp = lookup(self.repo, key) if key else ''
             if (
                 not key
                 or not disp
@@ -226,7 +227,7 @@ class ItemTypeTaxonomy:
         if clean == 'armor':
             return resolve_localized_string(self.repo, 'armor') or 'Armor'
         if clean == 'weapons':
-            return resolve_localized_string(self.repo, 'StrGemX3').rstrip(': ').strip() or 'Weapons'
+            return resolve_localized_string(self.repo, 'StrGemX3').rstrip(':： ').strip() or 'Weapons'
         if clean == 'accessories':
             return resolve_localized_string(self.repo, 'accessories') or 'Accessories'
         if clean == 'other':
@@ -316,7 +317,7 @@ class ItemTypeTaxonomy:
 
         # 1. Multi-category weapon root (e.g. 'weap' = r_mis + r_mel)
         if rw1 and rw2:
-            weapons_lbl = lookup(self.repo, 'StrGemX3').rstrip(': ').strip()
+            weapons_lbl = lookup(self.repo, 'StrGemX3').rstrip(':： ').strip()
             return weapons_lbl or lookup(self.repo, raw_item_type) or raw_item_type or clean
 
         # 1b. Root armor type ('armo' = Any Armor across helms/shields/boots/gloves/belts/body armor,
@@ -386,7 +387,12 @@ class ItemTypeTaxonomy:
 
         # 6. Single non-quest rollable base item with its own localized namestr
         #    (fixes Blizzard's internal mcha='Medium Charm' -> 'Large Charm' and lcha='Large Charm' -> 'Grand Charm')
-        single_base = self._single_base_names.get(clean)
+        single_base_map = (
+            self._canonical_single_base_names
+            if lookup is resolve_canonical_string
+            else self._single_base_names
+        )
+        single_base = single_base_map.get(clean)
         if single_base:
             return single_base
 

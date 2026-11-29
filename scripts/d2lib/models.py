@@ -18,9 +18,14 @@ class PropertyDTO(_PropertyDTORequired, total=False):
     base_text: str
     is_unknown: bool
 
-class PartialSetBonusDTO(TypedDict):
+class _PartialSetBonusDTORequired(TypedDict):
     count: int
     properties: List[PropertyDTO]
+
+
+class PartialSetBonusDTO(_PartialSetBonusDTORequired, total=False):
+    partner_id: str
+    partner_name: str
 
 class _AnalyzedItemDTORequired(TypedDict):
     id: str
@@ -157,6 +162,7 @@ class BaseItemDTO(_BaseItemDTORequired, total=False):
     class_restriction_code: str
     staffmod_class_code: str
     canonical_name: str
+    damage_kind: str
 
 
 class _BaseItemFamilyDTORequired(TypedDict):

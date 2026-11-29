@@ -388,3 +388,35 @@ class TestItemTypeTaxonomyLocalization(unittest.TestCase):
                 self.assertEqual("Bow Quiver", taxonomy.label("bowq"))
                 self.assertEqual("Crossbow Quiver", taxonomy.label("xboq"))
                 self.assertEqual("Antidote Potion", taxonomy.label("apot"))
+
+    def test_canonical_label_ignores_localized_strings_and_strips_fullwidth_colon(self):
+        from d2lib.services.item_types import ItemTypeTaxonomy
+
+        class CanonicalRepo:
+            def __init__(self):
+                self.tables = {
+                    "itemtypes": [
+                        {"ItemType": "Weapon", "Code": "weap", "Normal": "", "UICategory": "", "RunewordCategory1": "r_mel", "RunewordCategory2": "r_mis"},
+                        {"ItemType": "Charms", "Code": "char", "Equiv1": "misc", "Normal": "", "UICategory": "charm"},
+                        {"ItemType": "Large Charm", "Code": "lcha", "Equiv1": "char", "Magic": "1", "Normal": "0", "UICategory": "charm"},
+                    ],
+                    "misc": [{"code": "cm3", "type": "lcha", "namestr": "cm3", "quest": ""}],
+                    "runes": [],
+                }
+                self.strings = {"strgemx3": "武器：", "cm3": "거대 부적"}
+                self.canonical = {"strgemx3": "Weapons:", "cm3": "Grand Charm"}
+
+            def get_excel_table(self, name):
+                return self.tables.get(name, [])
+
+            def get_string(self, key):
+                return self.strings.get(key.lower(), key)
+
+            def get_canonical_string(self, key):
+                return self.canonical.get(key.lower(), "")
+
+        taxonomy = ItemTypeTaxonomy(CanonicalRepo())
+        self.assertEqual("武器", taxonomy.group_label("weapons"))
+        self.assertEqual("武器", taxonomy.label("weap"))
+        self.assertEqual("거대 부적", taxonomy.label("lcha"))
+        self.assertEqual("Grand Charm", taxonomy.canonical_label("lcha"))

@@ -140,6 +140,7 @@ _STRINGS_BY_LOCALE = {
         "Amazon": "Amazon",
         "ModStr3d": "%+d to Sorceress Skill Levels",
         "SorOnly": "(Sorceress Only)",
+        "AmaOnly": "(Amazon Only)",
         "Skillname37": "Fire Bolt",
         "Skillname48": "Fire Ball",
         "Skillname55": "Teleport",
@@ -311,7 +312,7 @@ class TestPropertyResolverLocalization(unittest.TestCase):
                 "all-stats": "+10 to all Attributes",
                 "res-all": "All Resistances +20",
                 "res-all-max": "+5% to Maximum Fire Resist / +5% to Maximum Lightning Resist / +5% to Maximum Cold Resist / +5% to Maximum Poison Resist",
-                "ac/lvl": "+1.5 Defense (Based on Character Level)",
+                "ac/lvl": "+1.5/lvl Defense (Based on Character Level)",
                 "ac/time": "+12 Defense (Increases During Nighttime)",
                 "howl": "Hit Causes Monster to Flee +50%",
                 "freeze": "Freezes target +3",
@@ -333,7 +334,7 @@ class TestPropertyResolverLocalization(unittest.TestCase):
                 "ethereal": "Ethereal (Cannot be Repaired)",
                 "levelreq": "Required Level: 65",
                 "bloody": "Extra Bloody",
-                "abs-pois/lvl": "+0.5 Absorbs Poison Damage (Based on Character Level)",
+                "abs-pois/lvl": "+0.5/lvl Absorbs Poison Damage (Based on Character Level)",
                 "splash": "Melee Splash Damage",
             },
             "deDE": {
@@ -342,7 +343,7 @@ class TestPropertyResolverLocalization(unittest.TestCase):
                 "red-dmg%": "Erlittener physischer Schaden um 8% verringert",
                 "all-stats": "+10 zu allen Attributen",
                 "res-all": "Alle Widerstände +20",
-                "ac/lvl": "+1.5 Verteidigung (Basierend auf Charakterstufe)",
+                "ac/lvl": "+1.5/lvl Verteidigung (Basierend auf Charakterstufe)",
                 "howl": "Treffer schlägt Monster in die Flucht +50%",
                 "rep-dur": "Repariert 1 Haltbarkeit alle 20 Sek.",
                 "reanimate": "10-50% Wiederbeleben als: Skelett",
@@ -363,7 +364,7 @@ class TestPropertyResolverLocalization(unittest.TestCase):
                 "red-dmg%": "받는 물리 피해 8% 감소",
                 "all-stats": "모든 능력치 +10",
                 "res-all": "모든 저항 +20",
-                "ac/lvl": "방어력 +1.5 (캐릭터 레벨에 비례)",
+                "ac/lvl": "방어력 +1.5/lvl (캐릭터 레벨에 비례)",
                 "howl": "적중 시 괴물 도주 +50%",
                 "rep-dur": "내구도 1 회복 (20초마다)",
                 "reanimate": "처치 시 10-50% 확률로 해골 소생",
@@ -402,7 +403,7 @@ class TestPropertyResolverLocalization(unittest.TestCase):
             "randclassskill1": ("randclassskill1", "", "0", "7"),
             "dmg%": ("dmg%", "", "200", "200"),
             "cold": ("dmg-cold", "25", "1", "5"),
-            "pois": ("dmg-pois", "50", "10", "20"),
+            "pois": ("dmg-pois", "50", "51", "102"),
             "sock": ("sock", "3", "", ""),
             "indestruct": ("indestruct", "", "1", "1"),
             "ethereal": ("ethereal", "", "1", "1"),
@@ -478,6 +479,192 @@ class TestPropertyResolverLocalization(unittest.TestCase):
         valid_res = resolver.resolve_property("res-all", "", "20", "20")
         self.assertFalse(valid_res["is_unknown"])
         self.assertEqual(valid_res["resolved_text"], "All Resistances +20")
+
+    def test_consolidated_poison_damage_bitrates_and_split_mods(self):
+        tables = _base_tables()
+        tables["properties"].extend([
+            {"code": "pois-min", "func1": "1", "stat1": "poisonmindam"},
+            {"code": "pois-max", "func1": "1", "stat1": "poisonmaxdam"},
+            {"code": "pois-len", "func1": "1", "stat1": "poisonlength"},
+        ])
+        tables["itemstatcost"].extend([
+            {"Stat": "poisonmindam", "descfunc": "19", "descstrpos": "ModStr4i"},
+            {"Stat": "poisonmaxdam", "descfunc": "19", "descstrpos": "ModStr4h"},
+            {"Stat": "poisonlength"},
+        ])
+        strings = dict(
+            _STRINGS_BY_LOCALE["enUS"],
+            strskill8="Poison Damage: %d-%d",
+            ModStr4i="%+d to Minimum Poison Damage",
+            ModStr4h="%+d to Maximum Poison Damage",
+            StrGemX1="Helms:",
+            StrGemX2="Shields:",
+            StrGemX3="Weapons:",
+            StrGemX4="Armor:",
+        )
+        resolver = PropertyResolverService(_FakeResolverRepo(tables, strings, locale="enUS"))
+
+        # Single-frame poison damage: singularize 1 second and scale bitrates
+        self.assertEqual(
+            "+95 poison damage over 1 second",
+            resolver.resolve_property("dmg-pois", "25", "975", "975")["resolved_text"],
+        )
+        self.assertEqual(
+            "+37 poison damage over 2 seconds",
+            resolver.resolve_property("dmg-pois", "50", "187", "187")["resolved_text"],
+        )
+        self.assertEqual(
+            "+75 poison damage over 5 seconds",
+            resolver.resolve_property("dmg-pois", "125", "154", "154")["resolved_text"],
+        )
+
+        # Split pois-min/pois-max/pois-len collapse (e.g. Hellplague 48/96/150, Emeralds)
+        collapsed_props = resolver.resolve_property_list([
+            ("pois-min", "", "48", "48"),
+            ("pois-max", "", "96", "96"),
+            ("pois-len", "", "150", "150"),
+        ])
+        self.assertEqual(["Adds 28-56 poison damage over 6 seconds"], [d["resolved_text"] for d in collapsed_props])
+
+        # dmg-pois without par + standalone pois-len collapse
+        affix_props = resolver.resolve_property_list([
+            ("dmg-pois", "", "18", "18"),
+            ("pois-len", "", "75", "75"),
+        ])
+        self.assertEqual(["+5 poison damage over 3 seconds"], [d["resolved_text"] for d in affix_props])
+
+        # ruRU strskill8 uses Unicode en-dash (U+2013)
+        ru_strings = dict(_STRINGS_BY_LOCALE["enUS"], strskill8="Урон от яда: %d\u2013%d")
+        ru_resolver = PropertyResolverService(_FakeResolverRepo(tables, ru_strings, locale="ruRU"))
+        self.assertEqual(
+            "Урон от яда: 150",
+            ru_resolver.resolve_property("dmg-pois", "", "150", "150")["resolved_text"],
+        )
+
+        # Standalone pois-len (no dmg-pois/pois-min) stays intact
+        standalone = resolver.resolve_property_list([("pois-len", "", "100", "100")])
+        self.assertEqual(["Poison Duration: 4 seconds (100 frames)"], [d["resolved_text"] for d in standalone])
+
+    def test_engine_formatting_descfunc29_dur_state_fade_skilltab_groups_func17_dmgelem(self):
+        tables = _base_tables()
+        tables["states"] = [{"*ID": "146", "state": "invis"}, {"*ID": "175", "state": "fullsetgeneric"}]
+        tables["properties"].extend([
+            {"code": "res-cold", "func1": "1", "stat1": "coldresist"},
+            {"code": "dur", "func1": "1", "stat1": "maxdurability"},
+            {"code": "state", "func1": "24", "stat1": "state"},
+            {"code": "fade", "func1": "17", "stat1": "fade"},
+            {"code": "skilltab", "func1": "10", "stat1": "item_addskill_tab"},
+            {"code": "dmg/lvl", "func1": "17", "stat1": "item_maxdamage_perlevel"},
+            {"code": "dmg-fire", "func1": "15", "stat1": "firemindam", "func2": "16", "stat2": "firemaxdam"},
+            {"code": "dmg-ltng", "func1": "15", "stat1": "lightmindam", "func2": "16", "stat2": "lightmaxdam"},
+            {"code": "dmg-elem", "func1": "15", "stat1": "firemindam", "func2": "16", "stat2": "firemaxdam", "func3": "15", "stat3": "lightmindam", "func4": "16", "stat4": "lightmaxdam", "func5": "15", "stat5": "coldmindam", "func6": "16", "stat6": "coldmaxdam", "func7": "17", "stat7": "coldlength"},
+            {"code": "str", "func1": "1", "stat1": "strength"},
+        ])
+        tables["itemstatcost"].extend([
+            {"Stat": "coldresist", "descfunc": "19", "descstrpos": "ModStr1k"},
+            {"Stat": "maxdurability"},
+            {"Stat": "item_maxdamage_perlevel", "descfunc": "19", "op": "2", "op param": "3", "op base": "level", "descstrpos": "ModStr1f", "descstr2": "ModStre9c"},
+            {"Stat": "firemindam", "descfunc": "19", "descstrpos": "ModStr4a"},
+            {"Stat": "lightmindam", "descfunc": "19", "descstrpos": "ModStr4c"},
+        ])
+        tables["itemstatcost"][2]["descstrneg"] = "ModStr2uPercentNegative"
+        groups = [
+            {"code": "op-rand", "PickMode": "1", "Prop1": "dmg%", "ModMin1": "20", "ModMax1": "40", "Prop2": "str", "ModMin2": "5", "ModMax2": "10"},
+            {"code": "tab-range", "PickMode": "1", "Prop1": "skilltab", "ParMin1": "0", "ParMax1": "3", "ModMin1": "1", "ModMax1": "1"},
+        ]
+        strings = dict(
+            _STRINGS_BY_LOCALE["enUS"],
+            ModStr2uPercentNegative="Physical Damage Received Increased by %d%%",
+            ModStr1k="Cold Resist %+d%%",
+            ModStr1a="%+d to Strength",
+            StrSklTabItem15="%+d to Fire Skills",
+            StrSklTabItem1="%+d to Javelin and Spear Skills",
+            strModFireDamage="%+d fire damage",
+            strModFireDamageRange="Adds %d-%d fire damage",
+            strModLightningDamage="%+d lightning damage",
+            strModLightningDamageRange="Adds %d-%d lightning damage",
+            ItemStats1d="Durability: %i of %i",
+            ModStr2i="Increase Maximum Durability %d%%",
+        )
+        resolver = PropertyResolverService(_FakeResolverRepo(tables, strings, locale="enUS"), groups)
+
+        # descfunc 29 double-negation & negative range formatting
+        self.assertEqual(
+            "Physical Damage Received Increased by 10-20%",
+            resolver.resolve_property("red-dmg%", "", "-20", "-10")["resolved_text"],
+        )
+        self.assertEqual(
+            "Physical Damage Received Increased by 10%",
+            resolver.resolve_property("red-dmg%", "", "-10", "-10")["resolved_text"],
+        )
+        self.assertEqual(
+            "Cold Resist -(70-90)%",
+            resolver.resolve_property("res-cold", "", "-90", "-70")["resolved_text"],
+        )
+        # dur & state & fade
+        self.assertEqual("Increase Maximum Durability +20-40", resolver.resolve_property("dur", "", "20", "40")["resolved_text"])
+        state_dto = resolver.resolve_property("state", "fullsetgeneric", "1", "1")
+        self.assertFalse(state_dto["is_unknown"])
+        self.assertEqual("Full Set Visual Aura", state_dto["resolved_text"])
+        id_state = resolver.resolve_property("state", "146", "1", "1")
+        self.assertEqual("Grants State: invis", id_state["resolved_text"])
+        fade_dto = resolver.resolve_property("fade", "", "1", "1")
+        self.assertFalse(fade_dto["is_unknown"])
+        self.assertEqual("Fade Visual Effect", fade_dto["resolved_text"])
+        # skilltab (Class Only)
+        self.assertEqual(
+            "+3 to Javelin and Spear Skills (Amazon Only)",
+            resolver.resolve_property("skilltab", "3", "3", "3")["resolved_text"],
+        )
+        # PickMode=1 header + ParMin..ParMax range expansion
+        self.assertIn("1 of the following:", resolver.resolve_property("op-rand", "", "1", "1")["resolved_text"])
+        tab_text = resolver.resolve_property("tab-range", "", "1", "1")["resolved_text"]
+        self.assertIn("+1 to Fire Skills (Sorceress Only)", tab_text)
+        self.assertIn("+1 to Javelin and Spear Skills (Amazon Only)", tab_text)
+        # func1 == 17 prioritizes param over min/max
+        self.assertEqual(
+            "+0.75/lvl to Maximum Damage (Based on Character Level)",
+            resolver.resolve_property("dmg/lvl", "6", "1", "4")["resolved_text"],
+        )
+        # dmg-elem equal bounds & cold length
+        self.assertEqual(
+            "+500 fire damage / +500 lightning damage / +500 cold damage · Cold Length: 1 second",
+            resolver.resolve_property("dmg-elem", "25", "500", "500")["resolved_text"],
+        )
+
+    def test_positional_tokens_cjk_repdur_eses_parens_and_plus_minus(self):
+        tables = _base_tables()
+        # jaJP positional %0 %1 %2 %3 %+0 and swapped ModStre9u
+        ja_strings = dict(
+            _STRINGS_BY_LOCALE["enUS"],
+            ItemExpansiveChanc1="命中時に%0%%の確率で〈%2〉（レベル%1）を発動",
+            ModitemAura="装備時にオーラ〈%1〉（レベル%0）を発動",
+            ModStre10d="レベル%0〈%1〉（使用可能数 %2/%3）",
+            ItemModifierClassSkill="〈%1〉スキル向上（%+0）%2",
+            ItemModifierNonClassSkill="〈%1〉向上（%+0）",
+            ModStre9u="耐久力が回復（%d秒ごとに%d）",
+            ModStr1i="防御力（+%d）",
+        )
+        ja = PropertyResolverService(_FakeResolverRepo(tables, ja_strings, locale="jaJP"))
+        self.assertEqual("命中時に15%の確率で〈Fire Ball〉（レベル10）を発動", ja.resolve_property("hit-skill", "47", "15", "10")["resolved_text"])
+        self.assertEqual("装備時にオーラ〈Holy Freeze〉（レベル12）を発動", ja.resolve_property("aura", "102", "12", "12")["resolved_text"])
+        self.assertEqual("レベル20〈Teleport〉（使用可能数 25/25）", ja.resolve_property("charged", "54", "25", "20")["resolved_text"])
+        self.assertEqual("〈Fire Ball〉スキル向上（+3）(Sorceress Only)", ja.resolve_property("skill", "47", "3", "3")["resolved_text"])
+        self.assertEqual("〈Teleport〉向上（+1）", ja.resolve_property("oskill", "54", "1", "1")["resolved_text"])
+        self.assertEqual("耐久力が回復（5秒ごとに1）", ja.resolve_property("rep-dur", "20", "", "")["resolved_text"])
+        self.assertEqual("防御力（-50）", ja.resolve_property("ac", "", "-50", "-50")["resolved_text"])
+
+        # zhCN ModStre9u %0 / %1
+        zh_strings = dict(_STRINGS_BY_LOCALE["enUS"], ModStre9u="每 %1 秒修复 %0 点耐久度")
+        zh = PropertyResolverService(_FakeResolverRepo(tables, zh_strings, locale="zhCN"))
+        self.assertEqual("每 5 秒修复 1 点耐久度", zh.resolve_property("rep-dur", "20", "", "")["resolved_text"])
+
+        # esES ItemModifierClassSkill strips empty () when skill has no charclass qualifier
+        tables["skills"].append({"Id": "91", "skill": "Lower Resist", "charclass": "", "skilldesc": "lower resist"})
+        tables["skilldesc"].append({"skilldesc": "lower resist", "str name": "skillname91"})
+        es_strings = dict(_STRINGS_BY_LOCALE["enUS"], skillname91="Reducción de resistencia", ItemModifierClassSkill="%+d a %s (%s)")
+        es = PropertyResolverService(_FakeResolverRepo(tables, es_strings, locale="esES"))
+        self.assertEqual("+7 a Reducción de resistencia", es.resolve_property("skill", "91", "7", "7")["resolved_text"])
 
 
 if __name__ == "__main__":

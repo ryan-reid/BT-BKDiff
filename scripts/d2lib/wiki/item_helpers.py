@@ -1,7 +1,11 @@
 from __future__ import annotations
-from typing import Any, Dict, List
+from collections import Counter
+import re
+from typing import Any, Dict, List, Sequence
 
 from d2lib.utils import slugify, item_category_to_group
+
+_FACET_ELEMENT_RE = re.compile(r"^(?:dmg|pierce|extra)-(ltng|cold|fire|pois|mag)$")
 
 
 def item_filter_type(entry: Dict[str, Any], family: str) -> str:
@@ -71,7 +75,12 @@ def item_sort_key(entry: Dict[str, Any]) -> str:
     return (entry.get("canonical_name") or entry.get("display_name") or entry.get("name") or entry.get("id") or "").lower()
 
 
-def item_identity(entry: Dict[str, Any], family: str) -> str:
+def _base_item_identity(entry: Dict[str, Any], family: str) -> str:
+    raw_row = entry.get("raw_row") or {}
+    if family == "runeword":
+        star_name = str(raw_row.get("*Rune Name", "")).strip()
+        if star_name:
+            return f"runeword|{slugify(star_name)}"
     item_id = entry.get("id")
     if item_id:
         return f"{family}|{slugify(str(item_id))}"
@@ -80,6 +89,101 @@ def item_identity(entry: Dict[str, Any], family: str) -> str:
     item_type = entry.get("item_type") or ""
     lvl_req = entry.get("lvl_req") or ""
     return f"{family}|{slugify(str(title))}|{slugify(str(base_item))}|{slugify(str(item_type))}|{slugify(str(lvl_req))}"
+
+
+def item_identity(entry: Dict[str, Any], family: str) -> str:
+    preset = entry.get("_identity")
+    if preset:
+        return str(preset)
+    return _base_item_identity(entry, family)
+
+
+def duplicate_item_discriminator(entry: Dict[str, Any], family: str = "unique") -> str:
+    raw = entry.get("raw_row") or entry
+    if not isinstance(raw, dict):
+        raw = {}
+    code = str(raw.get("code") or raw.get("item") or entry.get("base_item") or "").strip().lower()
+    if any(f"prop{i}" in raw for i in range(1, 13)):
+        prop_codes = [
+            str(raw.get(f"prop{i}", "")).strip().lower()
+            for i in range(1, 13)
+            if str(raw.get(f"prop{i}", "")).strip() not in ("", "xxx")
+        ]
+    else:
+        prop_codes = [
+            str(prop.get("code", "")).strip().lower()
+            for prop in entry.get("properties", [])
+            if str(prop.get("code", "")).strip()
+        ]
+    element = ""
+    trigger = ""
+    for prop_code in prop_codes:
+        match = _FACET_ELEMENT_RE.match(prop_code)
+        if match and not element:
+            element = match.group(1)
+        elif prop_code == "death-skill" and not trigger:
+            trigger = "die"
+        elif prop_code == "levelup-skill" and not trigger:
+            trigger = "levelup"
+    if element and trigger:
+        return f"{code}:{element}-{trigger}" if code else f"{element}-{trigger}"
+    if code:
+        return code
+    return "+".join(sorted(prop_codes))
+
+
+def _compute_collection_identities(
+    entries: Sequence[Dict[str, Any]],
+    dup_ids: set[str],
+    family: str,
+) -> List[str]:
+    seen: set[str] = set()
+    identities: List[str] = []
+    for entry in entries:
+        base_id = _base_item_identity(entry, family)
+        if base_id not in dup_ids:
+            final_id = base_id
+        else:
+            disc = duplicate_item_discriminator(entry, family)
+            root = f"{base_id}|{disc}" if disc else base_id
+            final_id = root
+            suffix = 2
+            while final_id in seen:
+                final_id = f"{root}#{suffix}"
+                suffix += 1
+        seen.add(final_id)
+        identities.append(final_id)
+    return identities
+
+
+def assign_disambiguated_identities(
+    entries: List[Dict[str, Any]],
+    peer_entries: Sequence[Dict[str, Any]],
+    family: str,
+) -> None:
+    new_counts = Counter(_base_item_identity(entry, family) for entry in entries)
+    peer_counts = Counter(_base_item_identity(entry, family) for entry in peer_entries)
+    dup_ids = {k for k, v in new_counts.items() if v > 1} | {k for k, v in peer_counts.items() if v > 1}
+    for entry, final_id in zip(entries, _compute_collection_identities(entries, dup_ids, family)):
+        entry["_identity"] = final_id
+    for entry, final_id in zip(peer_entries, _compute_collection_identities(peer_entries, dup_ids, family)):
+        entry["_identity"] = final_id
+
+
+def index_items_by_identity(
+    entries: Sequence[Dict[str, Any]],
+    family: str,
+    peer_entries: Sequence[Dict[str, Any]] = (),
+) -> Dict[str, Dict[str, Any]]:
+    if not peer_entries and entries and all(entry.get("_identity") for entry in entries):
+        preset_ids = [str(entry["_identity"]) for entry in entries]
+        if len(set(preset_ids)) == len(preset_ids):
+            return dict(zip(preset_ids, entries))
+    new_counts = Counter(_base_item_identity(entry, family) for entry in entries)
+    peer_counts = Counter(_base_item_identity(entry, family) for entry in peer_entries)
+    dup_ids = {k for k, v in new_counts.items() if v > 1} | {k for k, v in peer_counts.items() if v > 1}
+    identities = _compute_collection_identities(entries, dup_ids, family)
+    return dict(zip(identities, entries))
 
 
 def item_title(entry: Dict[str, Any], family: str) -> str:
@@ -132,6 +236,10 @@ def item_slug(entry: Dict[str, Any], family: str, title: str, used_paths: Dict[s
     base_slug = slugify(canonical_name)
     candidate = base_slug
     if candidate in used_paths:
+        if family in ("unique", "set"):
+            disc = duplicate_item_discriminator(entry, family)
+            if ":" in disc:
+                disambiguator = disc
         dis_slug = slugify(disambiguator)
         if dis_slug:
             candidate = f"{base_slug}-{dis_slug}"

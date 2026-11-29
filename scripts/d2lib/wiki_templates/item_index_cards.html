@@ -1,6 +1,6 @@
 {% from "history.html" import item_history with context %}
 {% macro comparison_cell(label, value, other, note, other_note, status, side, scope, row_id) %}
-<span class="sp-cell is-{{ status }}">{{ locale_slot(comparison_cell_content(label, value, other, side, note, other_note), "item.cell", scope, row_id, side, kind="html") }}</span>
+<span class="sp-cell is-{{ status }}">{{ locale_slot(comparison_cell_content(label, value, other, side, note, other_note, status=status), "item.cell", scope, row_id, side, kind="html") }}</span>
 {% endmacro %}
 
 {% macro comparison_rows(rows, scope, show_labels=true) %}
@@ -51,7 +51,7 @@
       {{ properties(item.property_rows, (item_id, "properties")) }}
       {% for section in item.comparison_sections %}
       {% set section_id = (item_id, section.key|default(loop.index0)) %}
-      <div class="sp-sep">{{ locale_slot(t("skills.section." ~ section.key) if section.key is defined else section.title, "item.section", section_id) }}</div>
+      <div class="sp-sep">{{ locale_slot(t_or("skills.section." ~ section.key, section.title) if section.key is defined else section.title, "item.section", section_id) }}</div>
       {{ comparison_rows(section.stat_rows, (section_id, "stats")) }}
       {{ properties(section.property_rows, (section_id, "properties")) }}
       {% endfor %}

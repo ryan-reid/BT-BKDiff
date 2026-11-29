@@ -9,7 +9,12 @@ SCRIPT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from d2lib.repository import D2Repository, locale_to_html_lang, resolve_difficulty_name
+from d2lib.repository import (
+    D2Repository,
+    locale_to_html_lang,
+    resolve_difficulty_name,
+    resolve_element_name,
+)
 from d2lib.utils import normalize_d2_text, strip_d2_formatting
 from d2lib.wiki.publication import empty_wiki_site
 from d2lib.wiki.renderers import HtmlWikiRenderer, highlight_comparison
@@ -171,6 +176,115 @@ class TestD2RepositoryLocalization(unittest.TestCase):
             cyrillic_new,
             '<mark class="diff-token diff-token-new">Ледяной</mark> шар 5',
         )
+
+    def test_string_precedence_last_wins_exact_case_and_shorthand_guard(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            mod_dir = root / "mod"
+            fake_repo_root = root / "repo_root"
+            retail_dir = fake_repo_root / "data" / "retail"
+            retail_dir.mkdir(parents=True, exist_ok=True)
+
+            # Alphabetically earlier item-nameaffixes.json must not shadow item-names.json for uniques/gems,
+            # except 1-2 char loot-filter shorthands like 'gld' -> 'G' should yield to 'Gold',
+            # while duplicate keys within the same JSON file must use last-wins.
+            _write_strings(
+                mod_dir,
+                "item-nameaffixes.json",
+                [
+                    {"Key": "the Impaler", "enUS": "the Impaler", "esES": "\"el Empalador\""},
+                    {"Key": "gsr", "enUS": "Ruby"},
+                    {"Key": "gld", "enUS": "Gold", "deDE": "Gold"},
+                    {"Key": "Cold", "enUS": "Ice"},
+                    {"Key": "Cold", "enUS": "Cold"},
+                ],
+            )
+            _write_strings(
+                mod_dir,
+                "item-names.json",
+                [
+                    {"Key": "The Impaler", "enUS": "The Impaler", "esES": "La empaladora"},
+                    {"Key": "gsr", "enUS": "ÿc1• ÿc0Ruby"},
+                    {"Key": "gld", "enUS": "ÿc9G"},
+                ],
+            )
+            _write_strings(
+                mod_dir,
+                "ui.json",
+                [
+                    {"Key": "strSocketRecipe", "enUS": "Old Recipe", "deDE": "Alt"},
+                    {"Key": "strSocketRecipe", "enUS": "New Recipe", "deDE": "Neu"},
+                ],
+            )
+
+            for loc, expected_impaler_key, expected_impaler, expected_gold in (
+                ("enUS", "The Impaler", "The Impaler", "Gold"),
+                ("esES", "The Impaler", "La empaladora", "Gold"),
+                ("deDE", "The Impaler", "The Impaler", "Gold"),
+            ):
+                repo = D2Repository.__new__(D2Repository)
+                repo.mpq_path = str(mod_dir)
+                repo.locale = loc
+                repo.repo_root = str(fake_repo_root)
+                repo.supplemental_path = str(retail_dir)
+                repo.strings = {}
+                repo.excel_cache = {}
+                repo.excel_sources = {}
+                repo._load_strings()
+
+                self.assertEqual(repo.get_string(expected_impaler_key), expected_impaler)
+                self.assertEqual(repo.get_string("the Impaler"), '"el Empalador"' if loc == "esES" else "the Impaler")
+                self.assertEqual(repo.get_string("gsr"), "• Ruby")
+                self.assertEqual(repo.get_string("gld"), expected_gold)
+                self.assertEqual(repo.get_string("Cold"), "Cold")
+                self.assertEqual(repo.get_string("strSocketRecipe"), "Neu" if loc == "deDE" else "New Recipe")
+
+    def test_resolve_element_name_skips_fragments_strips_slashes_and_fixes_physical(self):
+        cases = {
+            "itIT": (
+                {
+                    "StrSklTree25": " del fuoco\n   Magie", "strhirespecial7": "Fuoco",
+                    "StrSklTree23": "del freddo\n   Magie", "strhirespecial6": "Freddo",
+                    "StrSklTree24": "del fulmine\n   Magie", "strhirespecial5": "Fulmine",
+                    "StrSklTree17": "", "poison": "Veleno",
+                    "strScaryMonDesc1": "Immune al fuoco", "strScaryMonDesc2": "Immune al freddo",
+                    "strScaryMonDesc3": "Immune al fulmine", "strScaryMonDesc4": "Immune al veleno",
+                    "strScaryMonDesc5": "Immune ai danni fisici", "strScaryMonDesc6": "Immune alla magia",
+                },
+                {"fire": "Fuoco", "cold": "Freddo", "ltng": "Fulmine", "pois": "Veleno", "phys": "Danni fisici"},
+            ),
+            "esMX": (
+                {
+                    "strScaryMonDesc1": "Inmune al fuego", "strScaryMonDesc2": "Inmune al frío",
+                    "strScaryMonDesc3": "Inmune al rayo", "strScaryMonDesc4": "Inmune al veneno",
+                    "strScaryMonDesc5": "Inmune al daño físico", "strScaryMonDesc6": "Inmune al daño mágico",
+                },
+                {"phys": "Daño físico"},
+            ),
+            "jaJP": (
+                {"StrSklTree17": "ポイズン/", "strScaryMonDesc1": "火炎無効", "strScaryMonDesc2": "冷気無効", "strScaryMonDesc3": "電撃無効", "strScaryMonDesc4": "毒物無効", "strScaryMonDesc5": "物理無効", "strScaryMonDesc6": "魔法無効"},
+                {"pois": "ポイズン", "phys": "物理"},
+            ),
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            retail_dir = root / "retail"
+            retail_dir.mkdir(parents=True, exist_ok=True)
+            for loc, (loc_map, expected) in cases.items():
+                mod_dir = root / f"mod_{loc}"
+                entries = [{"Key": k, "enUS": k if v == "" else v, loc: v} for k, v in loc_map.items()]
+                _write_strings(mod_dir, "ui.json", entries)
+                repo = D2Repository.__new__(D2Repository)
+                repo.mpq_path = str(mod_dir)
+                repo.locale = loc
+                repo.repo_root = str(root)
+                repo.supplemental_path = str(retail_dir)
+                repo.strings = {}
+                repo.excel_cache = {}
+                repo.excel_sources = {}
+                repo._load_strings()
+                for elem, exp in expected.items():
+                    self.assertEqual(resolve_element_name(repo, elem), exp, f"{loc} {elem}")
 
 
 if __name__ == "__main__":

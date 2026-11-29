@@ -48,6 +48,9 @@ class ItemComparisonService:
         if param_raw in (None, ""):
             param_raw = prop.get("param", "")
         param = str(param_raw).strip().lower()
+        # Keep in sync with d2lib.wiki.comparison._property_signature.
+        if code.startswith("randclassskill") and not str(prop.get("parameter_key") or "").strip():
+            return (code, "", tuple(prop.get("numeric_values") or ()))
         min_v = str(prop.get("min_val", "")).strip()
         max_v = str(prop.get("max_val", "")).strip()
         return (code, param, min_v, max_v)
