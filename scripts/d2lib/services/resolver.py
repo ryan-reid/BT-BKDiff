@@ -1078,8 +1078,10 @@ class PropertyResolverService:
 
         if code_lower == "dur" or prop.get("stat1") == "maxdurability":
             signed_range = range_str if range_str.startswith(("+", "-")) else f"+{range_str}"
-            locale = getattr(self.repo, "locale", "enUS")
-            tpl = self._loc("ModStr2i") if locale != "enUS" else ""
+            # `ModStr2i` ("Increase Maximum Durability %d%%") is the only durability
+            # template in the string tables, so reuse it for the flat range too and
+            # strip the "%" uniformly across every locale instead of special-casing enUS.
+            tpl = self._loc("ModStr2i")
             if tpl:
                 flat_tpl = re.sub(r"(?:\b(?:un|de|del|em)\s+)?(?=\+?%[diDI])", "", tpl, flags=re.IGNORECASE)
                 flat_tpl = re.sub(r"\+?%[diDI](?:%%|%)", lambda _: signed_range, flat_tpl)
@@ -1095,6 +1097,10 @@ class PropertyResolverService:
             )
 
         if code_lower == "state" or prop.get("stat1") == "state":
+            # states.txt carries no display-string column, so the state name cannot be
+            # localized from game data. Fall back to the source state key (numeric ids
+            # are mapped to their code) and a fixed English descriptor; keep the raw
+            # `state_key` as `parameter_key` so grouping still uses the source code.
             state_key = str(param).strip()
             if state_key.isdigit():
                 state_key = self.states_by_id.get(state_key, state_key)
@@ -1374,6 +1380,8 @@ class PropertyResolverService:
                 if par_min and par_max and par_min != par_max:
                     try:
                         p_lo, p_hi = sorted((int(par_min), int(par_max)))
+                        if p_hi - p_lo > 100:
+                            raise ValueError("property group parameter range too wide")
                         for p_val in range(p_lo, p_hi + 1):
                             options.append(self.resolve_property(p_code, str(p_val), mod_min, mod_max))
                         continue
