@@ -49,7 +49,7 @@
       {% endif %}
       {{ properties(item.property_rows) }}
       {% for section in item.comparison_sections %}
-      <div class="sp-sep">{{ t("skills.section." ~ section.key) if section.key is defined else section.title }}</div>
+      <div class="sp-sep">{{ t_or("skills.section." ~ section.key, section.title) if section.key is defined else section.title }}</div>
       {{ comparison_rows(section.stat_rows) }}
       {{ properties(section.property_rows) }}
       {% endfor %}

@@ -331,6 +331,103 @@ class TestReferenceAndMechanicsLocalization(unittest.TestCase):
         self.assertEqual([r["status"] for r in en_card["property_rows"]], [r["status"] for r in ko_card["property_rows"]])
         self.assertEqual(["same", "changed"], [r["status"] for r in ko_card["property_rows"]])
 
+    def test_monprop_nm_hell_monai_monumod_names_affix_key_alignment_removed_spawnable_and_classic_legacy(self):
+        from d2lib.wiki.comparison import affix_card_contexts
+
+        tables = {
+            "itemtypes": [
+                {"Code": "weap", "ItemType": "Weapons"},
+                {"Code": "orb", "ItemType": "Orb"},
+            ],
+            "properties": [
+                {"code": "cast2", "func1": "1", "stat1": "item_fastercastrate"},
+                {"code": "knock", "func1": "1", "stat1": "item_knockback"},
+                {"code": "fade", "func1": "1", "stat1": "fade"},
+                {"code": "dmg%", "func1": "5", "stat1": "dmgpercent"},
+                {"code": "att", "func1": "1", "stat1": "tohit"},
+            ],
+            "itemstatcost": [
+                {"Stat": "item_fastercastrate", "descfunc": "4", "descval": "1", "descstrpos": "ModStr4c"},
+                {"Stat": "item_knockback", "descfunc": "3", "descval": "0", "descstrpos": "ModStrKb"},
+                {"Stat": "fade", "descfunc": "3", "descval": "0", "descstrpos": "ModStrFade"},
+                {"Stat": "dmgpercent", "descfunc": "4", "descval": "1", "descstrpos": "strModEnhancedDamage"},
+                {"Stat": "tohit", "descfunc": "1", "descval": "1", "descstrpos": "ModStr1c"},
+            ],
+            "monstats": [
+                {"Id": "mephisto", "NameStr": "Mephisto", "MonProp": "mephisto"},
+                {"Id": "bloodraven", "NameStr": "Blood Raven", "MonProp": "bloodraven"},
+                {"Id": "irongolem", "NameStr": "Iron Golem", "MonProp": "irongolem"},
+            ],
+            "monprop": [
+                {"Id": "mephisto", "prop1 (N)": "cast2", "min1 (N)": "15", "max1 (N)": "15", "prop1 (H)": "cast2", "min1 (H)": "30", "max1 (H)": "30"},
+                {"Id": "bloodraven", "prop1 (H)": "knock", "min1 (H)": "1", "max1 (H)": "1", "chance1 (H)": "50"},
+                {"Id": "irongolem", "prop1": "fade", "min1": "16", "max1": "16", "prop1 (N)": "fade", "min1 (N)": "16", "max1 (N)": "16", "prop1 (H)": "fade", "min1 (H)": "16", "max1 (H)": "16"},
+            ],
+            "monai": [{"AI": "Skeleton", "*aip1": "Approach Enemy"}],
+            "monumod": [{"uniquemod": "auraenchanted", "id": "30", "enabled": "1"}],
+            "magicprefix": [
+                {"Name": "Jagged", "version": "0", "spawnable": "1", "frequency": "9", "level": "1", "itype1": "weap", "mod1code": "dmg%", "mod1min": "1", "mod1max": "20"},
+                {"Name": "Jagged", "version": "1", "spawnable": "1", "frequency": "9", "level": "1", "itype1": "weap", "mod1code": "dmg%", "mod1min": "10", "mod1max": "20"},
+                {"Name": "Arcing", "version": "100", "spawnable": "0", "frequency": "1", "level": "60", "levelreq": "50", "itype1": "weap", "etype1": "orb", "mod1code": "att", "mod1min": "10", "mod1max": "20"},
+            ],
+            "magicsuffix": [],
+            "automagic": [],
+        }
+        old_tables = {
+            **tables,
+            "magicprefix": [
+                {"Name": "Arcing", "version": "100", "spawnable": "1", "rare": "1", "frequency": "1", "level": "60", "levelreq": "50", "itype1": "weap", "mod1code": "att", "mod1min": "10", "mod1max": "20"},
+            ],
+            "magicsuffix": [
+                {"Name": "of Amplify Damage", "version": "100", "spawnable": "1", "frequency": "1", "level": "5", "itype1": "weap", "mod1code": "att", "mod1min": "5", "mod1max": "5"},
+                {"Name": "of Broken", "version": "100", "spawnable": "0", "frequency": "0", "level": "5", "itype1": "weap", "mod1code": "att", "mod1min": "5", "mod1max": "5"},
+            ],
+        }
+        strings = {
+            "ModStr4c": "Faster Cast Rate", "ModStrKb": "Knockback", "ModStrFade": "Fade Visual",
+            "strModEnhancedDamage": "Enhanced Damage", "ModStr1c": "to Attack Rating",
+            "Mephisto": "Mephisto", "Blood Raven": "Blood Raven", "Iron Golem": "Iron Golem",
+            "strCreateGameNormalText": "Normal", "strCreateGameNightmareText": "Nightmare", "strCreateGameHellText": "Hell",
+        }
+        new_svc = ReferenceAnalyzerService(_FakeRepo(tables, strings))
+        old_svc = ReferenceAnalyzerService(_FakeRepo(old_tables, strings))
+        pages = {p["slug"]: p for p in new_svc.build_pages(tables.keys(), baseline=old_svc)}
+        ms = {s["table"]: s["rows"] for s in pages["monster-specials"]["sections"]}
+
+        meph_props = [p["text"] for p in next(r for r in ms["monprop"] if r["label"] == "Mephisto")["properties"]]
+        self.assertEqual(["Nightmare: +15% Faster Cast Rate", "Hell: +30% Faster Cast Rate"], meph_props)
+        raven_props = [p["text"] for p in next(r for r in ms["monprop"] if r["label"] == "Blood Raven")["properties"]]
+        self.assertEqual(["Hell: Knockback (50%)"], raven_props)
+        golem_props = [p["text"] for p in next(r for r in ms["monprop"] if r["label"] == "Iron Golem")["properties"]]
+        self.assertEqual(["Fade Visual Effect (Level 16)"], golem_props)
+
+        self.assertEqual("Skeleton", ms["monai"][0]["label"])
+        self.assertEqual("auraenchanted", ms["monumod"][0]["label"])
+
+        jagged_tiers = new_svc.affix_groups("magicprefix")["jagged"][1]
+        self.assertEqual([(False, "0", "1"), (True, "1", "10")], [(t.spawnable, t.identity["version"], t.property_signatures[0][2]) for t in jagged_tiers])
+
+        pfx_rows = {r["label"]: r for r in next(s for s in pages["affixes"]["sections"] if s["table"] == "magicprefix")["comparison_rows"]}
+        arc_card, = affix_card_contexts(pfx_rows["Arcing"])
+        self.assertEqual(
+            [
+                {"old": "Item types · Weapons (weap)", "new": "Item types · Weapons (weap)", "status": "same"},
+                {"old": "", "new": "Excludes · Orb (orb)", "status": "added"},
+                {"old": "Spawnable", "new": "Disabled", "status": "changed"},
+                {"old": "Can roll on rares", "new": "", "status": "removed"},
+                {"old": "Affix level 60", "new": "Affix level 60", "status": "same"},
+                {"old": "Required level 50", "new": "Required level 50", "status": "same"},
+                {"old": "Weight 1", "new": "Weight 1", "status": "same"},
+            ],
+            arc_card["stat_rows"],
+        )
+
+        sfx_rows = {r["label"]: r for r in next(s for s in pages["affixes"]["sections"] if s["table"] == "magicsuffix")["comparison_rows"]}
+        amp_card, = affix_card_contexts(sfx_rows["of Amplify Damage"])
+        broken_card, = affix_card_contexts(sfx_rows["of Broken"])
+        self.assertTrue(amp_card["affix_spawnable"])
+        self.assertFalse(broken_card["affix_spawnable"])
+
 
 if __name__ == "__main__":
     unittest.main()

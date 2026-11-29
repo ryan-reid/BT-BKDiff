@@ -329,6 +329,45 @@ class TestAmazonSkillTreeService(unittest.TestCase):
         self.assertIn("Fire Arrow", {s["id"] for s in missing_tree["skills"]})
 
 
+class TestSkillFormulaFixes(unittest.TestCase):
+    """Frozen regression tests for #89 (dmXX, ln91/dm91/ln21, par vs pa, stepped edln, mastery lookup)."""
+
+    def test_dmxx_multi_digit_params_par_precedence_stepped_edln_and_mastery(self):
+        tables = {
+            "skills": [
+                {"skill": "Consume", "charclass": "war", "Param1": "999999", "Param2": "0", "Param5": "10", "Param6": "46"},
+                {"skill": "Feral Rage", "charclass": "dru", "Param1": "750", "Param2": "4", "Param3": "10", "Param4": "70"},
+                {"skill": "Fire Ball", "charclass": "sor", "EType": "fire", "Param8": "10"},
+                {"skill": "Chain Lightning", "charclass": "sor", "EType": "ltng"},
+                {"skill": "Frozen Orb", "charclass": "sor", "EType": "cold", "ELen": "200", "ELevLen1": "25", "ELevLen2": "25", "ELevLen3": "25"},
+                {"skill": "Cold Arrow", "charclass": "ama", "EType": "cold", "ELen": "100", "ELevLen1": "30", "ELevLen2": "30", "ELevLen3": "30"},
+                {"skill": "Throwing Mastery", "charclass": "bar", "Param1": "50", "Param9": "0", "Param10": "66"},
+                {"skill": "Bind Demon", "charclass": "war", "Param1": "1", "Param2": "2", "Param11": "15", "Param12": "10"},
+                {"skill": "Fire Mastery", "charclass": "sor", "Param1": "30", "Param2": "7"},
+                {"skill": "Lightning Mastery", "charclass": "sor", "Param1": "50", "Param2": "12"},
+                {"skill": "Cold Mastery", "charclass": "sor", "Param1": "20", "Param2": "5"},
+            ],
+            "skilldesc": [],
+            "missiles": [],
+            "monstats": [],
+            "monlvl": [],
+            "charstats": [],
+        }
+        svc = SkillAnalyzerService(_MutableSnapshotRepo(tables, {}))
+        self.assertEqual(40, svc.get_skill_val(svc.skills["consume"], 20, 20, "dm56"))
+        self.assertEqual(60, svc.get_skill_val(svc.skills["feral rage"], 20, 20, "dm34"))
+        self.assertEqual(55, svc.get_skill_val(svc.skills["throwing mastery"], 20, 20, "dm91"))
+        self.assertEqual(205, svc.get_skill_val(svc.skills["bind demon"], 20, 20, "ln21"))
+        self.assertEqual(205.0, svc.resolve_display_symbol("ln21", svc.skills["bind demon"], 20, 20))
+        self.assertEqual(10, svc.get_skill_val(svc.skills["fire ball"], 20, 20, "par8"))
+        self.assertEqual(675, svc.get_skill_val(svc.skills["frozen orb"], 20, 20, "edln"))
+        self.assertEqual(670, svc.get_skill_val(svc.skills["cold arrow"], 20, 20, "edln"))
+        self.assertAlmostEqual(2.63, svc.get_mastery_mult(svc.skills["fire ball"], 20), places=2)
+        self.assertAlmostEqual(3.78, svc.get_mastery_mult(svc.skills["chain lightning"], 20), places=2)
+        self.assertAlmostEqual(2.15, svc.get_mastery_mult(svc.skills["frozen orb"], 20), places=2)
+        self.assertAlmostEqual(163.0, svc.resolve_display_symbol("mael", svc.skills["fire ball"], 20, 20, scenario_skill_levels={"firemastery": 20}), places=2)
+
+
 class _MutableSnapshotRepo:
     def __init__(self, tables, strings, canonical_strings=None, locale="enUS"):
         self.tables = tables
