@@ -190,7 +190,7 @@ class WikiContentBuilder:
         # Single CubeAnalyzerService for both group summary and raw recipes.
         recipe_service = CubeAnalyzerService(self._repo, self._retail_repo)
         recipe_groups = recipe_service.analyze_all_recipes()
-        raw_recipes = recipe_service.analyze_raw_recipes(include_removed=True)
+        raw_recipes = recipe_service.analyze_raw_recipes(include_removed=False)
         recipe_pages_data = RecipePresentationBuilder(recipe_service, raw_recipes, recipe_groups).build()
 
         monster_groups = self._load_monster_groups()

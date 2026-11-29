@@ -51,7 +51,7 @@
       {{ properties(item.property_rows, (item_id, "properties")) }}
       {% for section in item.comparison_sections %}
       {% set section_id = (item_id, section.key|default(loop.index0)) %}
-      <div class="sp-sep">{{ locale_slot(t("skills.section." ~ section.key) if section.key is defined else section.title, "item.section", section_id) }}</div>
+      <div class="sp-sep">{{ locale_slot(t_or("skills.section." ~ section.key, section.title) if section.key is defined else section.title, "item.section", section_id) }}</div>
       {{ comparison_rows(section.stat_rows, (section_id, "stats")) }}
       {{ properties(section.property_rows, (section_id, "properties")) }}
       {% endfor %}
