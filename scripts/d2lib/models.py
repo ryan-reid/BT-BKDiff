@@ -45,6 +45,37 @@ class PropertySignature(NamedTuple):
         )
 
 
+class ItemPropertySignature(NamedTuple):
+    """Signature for comparing a resolved item property (tagged ``struct`` vs ``text``).
+
+    Built by :meth:`build`; both the item-diff report and the wiki comparison sort and
+    compare these, so the fields are ordered to keep ``kind/code/param`` first (the
+    detail fields only matter within the same kind).
+    """
+
+    kind: str
+    code: str
+    param: str
+    min_val: str
+    max_val: str
+    resolved_text: str
+    numeric_values: Tuple[float, ...]
+
+    @classmethod
+    def build(cls, prop: Dict[str, Any]) -> "ItemPropertySignature":
+        code = str(prop.get("canonical_code") or prop.get("code") or "").strip().lower()
+        param = str(prop.get("parameter_key") or prop.get("param", "") or "").strip().lower()
+        structured = any(key in prop for key in ("min_val", "max_val", "numeric_values", "parameter_key"))
+        if structured:
+            if code.startswith("randclassskill") and not str(prop.get("parameter_key") or "").strip():
+                return cls("struct", code, "", "", "", "", tuple(prop.get("numeric_values") or ()))
+            return cls(
+                "struct", code, param,
+                str(prop.get("min_val", "")).strip(), str(prop.get("max_val", "")).strip(), "", (),
+            )
+        return cls("text", code, param, "", "", str(prop.get("resolved_text", "")).strip(), ())
+
+
 class _PropertyDTORequired(TypedDict):
     code: str
     param: str

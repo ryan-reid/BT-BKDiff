@@ -3,7 +3,7 @@ from difflib import SequenceMatcher
 from itertools import zip_longest
 from typing import Any, Dict, List, Optional, Tuple
 
-from d2lib.models import PropertySignature, property_identity
+from d2lib.models import ItemPropertySignature, PropertySignature, property_identity
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties
 from d2lib.utils import slugify
 
@@ -222,20 +222,7 @@ def _prop_match_param(prop: Dict[str, Any]) -> str:
 
 
 def _property_signature(prop: Dict[str, Any]) -> Tuple[Any, ...]:
-    code = str(prop.get("canonical_code") or prop.get("code") or "").strip().lower()
-    if _has_structured_prop(prop):
-        param_raw = prop.get("parameter_key")
-        if param_raw in (None, ""):
-            param_raw = prop.get("param", "")
-        param = str(param_raw).strip().lower()
-        # Keep in sync with d2lib.services.comparison._property_signature.
-        if code.startswith("randclassskill") and not str(prop.get("parameter_key") or "").strip():
-            return ("struct", code, "", tuple(prop.get("numeric_values") or ()))
-        min_v = str(prop.get("min_val", "")).strip()
-        max_v = str(prop.get("max_val", "")).strip()
-        return ("struct", code, param, min_v, max_v)
-    param = str(prop.get("param", "")).strip().lower()
-    return ("text", code, param, str(prop.get("resolved_text", "")).strip())
+    return ItemPropertySignature.build(prop)
 
 
 def _raw_sequence(raw_row: Dict[str, Any], prefix: str, count: int) -> Tuple[bool, List[str]]:
