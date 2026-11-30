@@ -31,13 +31,31 @@ def _status_for_row(key: str, row: Dict[str, str], old_rows: Dict[str, Dict[str,
     return "modified" if _row_changed(row, old_row) else "unchanged"
 
 def _summarize_excel_diff(diff: ExcelDiffDTO, limit: int = 24) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
-    for key in diff.get("added_rows", [])[:limit]:
-        rows.append({"name": key, "status": "added", "fields": [], "field_count": 0})
-    for key in diff.get("removed_rows", [])[:limit]:
-        rows.append({"name": key, "status": "removed", "fields": [], "field_count": 0})
-    remaining = max(0, limit - len(rows))
-    for key, changes in list(diff.get("modified_rows", {}).items())[:remaining]:
+    if limit <= 0:
+        return []
+    added = [{"name": key, "status": "added", "fields": [], "field_count": 0} for key in diff.get("added_rows", [])]
+    removed = [{"name": key, "status": "removed", "fields": [], "field_count": 0} for key in diff.get("removed_rows", [])]
+    modified = []
+    for key, changes in diff.get("modified_rows", {}).items():
         fields = sorted(changes.keys())
-        rows.append({"name": key, "status": "modified", "fields": fields[:8], "field_count": len(fields)})
-    return rows
+        modified.append({"name": key, "status": "modified", "fields": fields[:8], "field_count": len(fields)})
+
+    buckets = [added, removed, modified]
+    if sum(len(bucket) for bucket in buckets) <= limit:
+        return added + removed + modified
+
+    quotas = [0, 0, 0]
+    remaining = limit
+    while remaining > 0:
+        active = [i for i, bucket in enumerate(buckets) if quotas[i] < len(bucket)]
+        if not active:
+            break
+        share = max(1, remaining // len(active))
+        for idx in active:
+            if remaining <= 0:
+                break
+            take = min(share, len(buckets[idx]) - quotas[idx], remaining)
+            quotas[idx] += take
+            remaining -= take
+
+    return added[:quotas[0]] + removed[:quotas[1]] + modified[:quotas[2]]

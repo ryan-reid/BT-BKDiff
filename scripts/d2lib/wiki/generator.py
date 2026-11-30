@@ -1011,7 +1011,7 @@ class WikiContentBuilder:
             category="index",
             source_files=[
                 os.path.join(self.game_data_dir, "data", "global", "excel", fname)
-                for fname in ("treasureclassex.txt", "monstats.txt", "superuniques.txt", "weapons.txt", "armor.txt", "misc.txt")
+                for fname in ("treasureclassex.txt", "monstats.txt", "superuniques.txt", "weapons.txt", "armor.txt", "misc.txt", "uniqueitems.txt", "setitems.txt")
             ],
             page=data,
             summary=data.get("summary", {}),

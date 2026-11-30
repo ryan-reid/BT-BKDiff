@@ -498,6 +498,7 @@
   "drop_sources.picks_prefix": "Estrazioni {picks}",
   "drop_sources.nodrop_prefix": "NoDrop {no_drop}",
   "drop_sources.weight_inline": ", peso {prob}",
+  "drop_sources.count_inline": ", quantità {prob}",
   "drop_sources.more_entries": "+{count} altre voci",
   "drop_sources.no_entries": "Nessun oggetto",
   "drop_sources.more_sources": "+{count} altre fonti",

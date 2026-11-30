@@ -498,6 +498,7 @@
   "drop_sources.picks_prefix": "抽取 {picks}",
   "drop_sources.nodrop_prefix": "不掉落 {no_drop}",
   "drop_sources.weight_inline": ", 权重 {prob}",
+  "drop_sources.count_inline": ", 数量 {prob}",
   "drop_sources.more_entries": "+{count} 更多条目",
   "drop_sources.no_entries": "无物品条目",
   "drop_sources.more_sources": "+{count} 更多来源",

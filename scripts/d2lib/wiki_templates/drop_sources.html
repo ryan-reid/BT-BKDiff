@@ -59,7 +59,7 @@
               {% for entry in row.entries[:5] %}
               <li>
                 <strong>{{ entry.label }}</strong>
-                <small>{{ entry.source or entry.kind }}{% if entry.prob %}{{ t("drop_sources.weight_inline", prob=entry.prob) }}{% endif %}{% if entry.modifiers %}, {{ entry.modifiers }}{% endif %}</small>
+                <small>{{ entry.source or entry.kind }}{% if entry.prob %}{% if row.guaranteed_picks %}{{ t_or("drop_sources.count_inline", ", count {prob}", prob=entry.prob) }}{% else %}{{ t("drop_sources.weight_inline", prob=entry.prob) }}{% endif %}{% endif %}{% if entry.modifiers %}, {{ entry.modifiers }}{% endif %}</small>
               </li>
               {% endfor %}
             </ul>

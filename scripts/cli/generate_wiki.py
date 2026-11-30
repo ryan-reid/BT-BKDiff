@@ -14,6 +14,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from d2lib.repository import D2Repository, locale_to_html_lang
 from d2lib.wiki import MediaWikiPublisher, WikiGenerator
+from d2lib.wiki.builders import REPO_ROOT as WIKI_REPO_ROOT
 from d2lib.wiki.generator import DEFAULT_GAME_DATA_DIR
 from d2lib.wiki.i18n import ALL_D2R_LOCALES, WikiTranslator, locale_display_name
 from d2lib.wiki.locale_packs import LocalePackBuilder
@@ -241,9 +242,11 @@ def run(
         game_data_dir=game_data_dir, retail_data_dir=retail_data_dir, layout_data_dir=layout_data_dir,
         repo=repo, retail_repo=retail_repo,
     )
+    bt_layout_data_dir = layout_data_dir or retail_data_dir or os.path.join(WIKI_REPO_ROOT, "data", "retail")
     bt_options = dict(
         options, old_item_db_dir=bt_item_db_dir, old_label="BTDiablo",
-        retail_data_dir=bt_data_dir, retail_repo=bt_repo, asset_root_prefix="../", emit_shared_assets=False,
+        retail_data_dir=bt_data_dir, layout_data_dir=bt_layout_data_dir,
+        retail_repo=bt_repo, asset_root_prefix="../", emit_shared_assets=False,
     ) if bt_compare else None
 
     if not multi_locale:

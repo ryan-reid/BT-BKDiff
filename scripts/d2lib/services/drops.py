@@ -6,6 +6,22 @@ from d2lib.repository import D2RepositoryProtocol, resolve_canonical_string
 
 
 MONSTER_TC_FIELDS = [
+    ("TreasureClass", "Normal"),
+    ("TreasureClassChamp", "Normal Champion"),
+    ("TreasureClassUnique", "Normal Unique"),
+    ("TreasureClassQuest", "Normal Quest"),
+    ("TreasureClassDesecrated", "Normal Desecrated"),
+    ("TreasureClassDesecratedChamp", "Normal Desecrated Champion"),
+    ("TreasureClassDesecratedUnique", "Normal Desecrated Unique"),
+    ("TreasureClassHerald", "Normal Herald"),
+    ("TreasureClass(N)", "Nightmare"),
+    ("TreasureClassChamp(N)", "Nightmare Champion"),
+    ("TreasureClassUnique(N)", "Nightmare Unique"),
+    ("TreasureClassQuest(N)", "Nightmare Quest"),
+    ("TreasureClassDesecrated(N)", "Nightmare Desecrated"),
+    ("TreasureClassDesecratedChamp(N)", "Nightmare Desecrated Champion"),
+    ("TreasureClassDesecratedUnique(N)", "Nightmare Desecrated Unique"),
+    ("TreasureClassHerald(N)", "Nightmare Herald"),
     ("TreasureClass(H)", "Hell"),
     ("TreasureClassChamp(H)", "Hell Champion"),
     ("TreasureClassUnique(H)", "Hell Unique"),
@@ -17,6 +33,10 @@ MONSTER_TC_FIELDS = [
 ]
 
 SUPERUNIQUE_TC_FIELDS = [
+    ("TC", "Normal"),
+    ("TC Desecrated", "Normal Desecrated"),
+    ("TC(N)", "Nightmare"),
+    ("TC(N) Desecrated", "Nightmare Desecrated"),
     ("TC(H)", "Hell"),
     ("TC(H) Desecrated", "Hell Desecrated"),
 ]
@@ -37,18 +57,21 @@ class DropSourceAnalyzerService:
 
         rows: List[Dict[str, Any]] = []
         by_name: Dict[str, Dict[str, Any]] = {}
-        parent_links: Dict[str, List[Dict[str, str]]] = {}
+        parent_links: Dict[str, List[Dict[str, Any]]] = {}
 
         for raw_row in treasure_classes:
             name = str(raw_row.get("Treasure Class", "")).strip()
             if not name:
                 continue
+            picks = str(raw_row.get("Picks", "")).strip()
+            guaranteed_picks = self._is_guaranteed_picks(picks)
             entries = self._entries(raw_row, tc_names, item_lookup)
             row = {
                 "name": name,
                 "group": str(raw_row.get("group", "")).strip(),
                 "level": str(raw_row.get("level", "")).strip(),
-                "picks": str(raw_row.get("Picks", "")).strip(),
+                "picks": picks,
+                "guaranteed_picks": guaranteed_picks,
                 "no_drop": str(raw_row.get("NoDrop", "")).strip(),
                 "quality_weights": self._quality_weights(raw_row),
                 "entries": entries,
@@ -64,7 +87,12 @@ class DropSourceAnalyzerService:
                 if entry["kind"] != "treasure_class":
                     continue
                 parent_links.setdefault(entry["code"], []).append(
-                    {"name": name, "prob": entry["prob"], "kind": "parent"}
+                    {
+                        "name": name,
+                        "prob": entry["prob"],
+                        "kind": "parent",
+                        "guaranteed": guaranteed_picks,
+                    }
                 )
 
         for child_name, parents in parent_links.items():
@@ -107,6 +135,21 @@ class DropSourceAnalyzerService:
                     "label": display_name,
                     "source": source_label,
                     "type": str(row.get("type", "")).strip(),
+                }
+        for table_name, source_label, base_col in (
+            ("uniqueitems", "Unique", "code"),
+            ("setitems", "Set", "item"),
+        ):
+            for row in self.repo.get_excel_table(table_name):
+                index_name = str(row.get("index", "")).strip()
+                if not index_name or index_name in lookup:
+                    continue
+                display_name = self.repo.get_string(index_name) or index_name
+                lookup[index_name] = {
+                    "code": index_name,
+                    "label": display_name,
+                    "source": source_label,
+                    "type": str(row.get(base_col, "")).strip(),
                 }
         return lookup
 
@@ -153,10 +196,20 @@ class DropSourceAnalyzerService:
 
     @staticmethod
     def _split_entry(raw: str) -> Tuple[str, str]:
-        if "," not in raw:
-            return raw.strip(), ""
-        code, modifiers = raw.split(",", 1)
+        cleaned = raw.strip()
+        if len(cleaned) >= 2 and cleaned[0] == '"' and cleaned[-1] == '"':
+            cleaned = cleaned[1:-1].strip()
+        if "," not in cleaned:
+            return cleaned, ""
+        code, modifiers = cleaned.split(",", 1)
         return code.strip(), modifiers.strip()
+
+    @staticmethod
+    def _is_guaranteed_picks(picks: str) -> bool:
+        try:
+            return int(str(picks or "").strip()) < 0
+        except ValueError:
+            return False
 
     @staticmethod
     def _quality_weights(row: Dict[str, str]) -> List[Dict[str, str]]:
@@ -223,7 +276,13 @@ class DropSourceAnalyzerService:
         sources.extend(
             {
                 "name": parent["name"],
-                "label": f"Nested parent, weight {parent['prob']}" if parent.get("prob") else "Nested parent",
+                "label": (
+                    f"Nested parent, count {parent['prob']}"
+                    if parent.get("guaranteed")
+                    else f"Nested parent, weight {parent['prob']}"
+                )
+                if parent.get("prob")
+                else "Nested parent",
                 "kind": "parent",
             }
             for parent in row["parents"]

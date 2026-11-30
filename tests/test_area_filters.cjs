@@ -148,3 +148,61 @@ test('area filters use integer act_id, canonical immunity codes, and localized l
   assert.ok(root.innerHTML.includes('Unter-Kurast'));
   assert.ok(!root.innerHTML.includes('Kalte Höhle'));
 });
+
+test('area renderer preserves explicit numeric 0 values instead of blanking them', async () => {
+  const zeroArea = {
+    display_name: 'Arreat Summit',
+    level_id: 120,
+    act_id: 4,
+    act: 'Act 5',
+    area_level: 87,
+    monster_density: 0,
+    elite_min: 0,
+    elite_max: 0,
+    elite_avg: 0,
+    estimated_area_tiles: 0,
+    has_super_chest: false,
+    super_chest_count: 0,
+    super_chest_sources: [],
+    possible_immunities: [],
+    immunity_counts: {},
+    monster_pool: [],
+    search_text: 'Arreat Summit Act 5',
+  };
+
+  const toolbar = {dataset: {areaIndexUrl: '../data/areas-index.json', immunityMeta: '{}'}};
+  const root = {innerHTML: ''};
+  const cardRoot = {innerHTML: ''};
+  const resultCount = {textContent: ''};
+  const selectors = {
+    '[data-area-index-url]': toolbar,
+    '#area-index-root': root,
+    '#area-card-root': cardRoot,
+    '#area-result-count': resultCount,
+    '#area-search': control(''),
+    '#area-act-filter': control('all'),
+    '#area-min-level-filter': control('0'),
+    '#area-sort-filter': control('density'),
+  };
+  const document = {
+    readyState: 'loading',
+    addEventListener() {},
+    querySelector: (selector) => selectors[selector] || null,
+    querySelectorAll: () => [],
+  };
+  const context = {
+    document,
+    window: {location: {search: ''}},
+    URLSearchParams,
+    fetch: async () => ({json: async () => [zeroArea]}),
+  };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/site.js'), 'utf8'), context);
+  await vm.runInContext('wireAreaIndex()', context);
+
+  assert.equal(context.escapeHtml(0), '0');
+  assert.ok(root.innerHTML.includes('<td>0</td>'));
+  assert.ok(root.innerHTML.includes('<td>0-0<br><span class="muted">Avg 0</span></td>'));
+  assert.ok(cardRoot.innerHTML.includes('<dd>0</dd>'));
+  assert.ok(cardRoot.innerHTML.includes('<dd>0-0 <span>Avg 0</span></dd>'));
+});
