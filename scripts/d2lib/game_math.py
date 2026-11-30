@@ -55,3 +55,17 @@ def parse_param_pair(digits: str) -> Tuple[int, int]:
     if len(clean) >= 2:
         return (int(clean[0]), int(clean[1:]))
     return (0, 0)
+
+
+def diminishing_return(level: int, start: int, cap: int) -> int:
+    """D2 diminishing-returns formula (D2Common_11033), capped at ``cap``.
+
+    ``start + (cap - start) * (110 * level / (level + 6)) / 100`` in integer
+    arithmetic, matching the game's C code (the intermediate division is done
+    before multiplying by ``cap - start``).
+    """
+    start = int(start)
+    cap = int(cap)
+    inner = (110 * int(level)) // (int(level) + 6)
+    value = start + ((cap - start) * inner) // 100
+    return value if value <= cap else cap
