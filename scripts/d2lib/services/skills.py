@@ -60,6 +60,14 @@ _PRINTF_TOKEN_RE = re.compile(r"%\+?d")
 _PLACEHOLDER_STRIP_RE = re.compile(r"%\+?d\s*[-~]\s*%\+?d|-%\+?d|%\+?d(?:%%|%)?|%s")
 
 
+def _level_bracket(level: int, thresholds: Tuple[int, ...] = (8, 16, 22, 28)) -> int:
+    """Return the 1-based D2 skills.txt level bracket for a character level."""
+    for idx, threshold in enumerate(thresholds, start=1):
+        if level < threshold:
+            return idx
+    return len(thresholds) + 1
+
+
 class SkillAnalyzerService:
     def __init__(self, repo: D2RepositoryProtocol):
         self.repo = repo
@@ -74,13 +82,7 @@ class SkillAnalyzerService:
         try:
             base = int(s.get(prefix, "0") or "0")
             p_root = prefix + "Lev" if prefix.startswith("E") else prefix.replace("Dam", "LevDam")
-            add = 0
-            for i in range(1, lvl):
-                if i < 8: add += int(s.get(f"{p_root}1", "0") or "0")
-                elif i < 16: add += int(s.get(f"{p_root}2", "0") or "0")
-                elif i < 22: add += int(s.get(f"{p_root}3", "0") or "0")
-                elif i < 28: add += int(s.get(f"{p_root}4", "0") or "0")
-                else: add += int(s.get(f"{p_root}5", "0") or "0")
+            add = sum(int(s.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl))
             return base + add
         except: return 0
 
@@ -88,13 +90,7 @@ class SkillAnalyzerService:
         try:
             base = int(m.get(prefix, "0") or "0")
             p_root = prefix + "Lev" if prefix.startswith("E") else prefix.replace("Damage", "LevDam")
-            add = 0
-            for i in range(1, lvl):
-                if i < 8: add += int(m.get(f"{p_root}1", "0") or "0")
-                elif i < 16: add += int(m.get(f"{p_root}2", "0") or "0")
-                elif i < 22: add += int(m.get(f"{p_root}3", "0") or "0")
-                elif i < 28: add += int(m.get(f"{p_root}4", "0") or "0")
-                else: add += int(m.get(f"{p_root}5", "0") or "0")
+            add = sum(int(m.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl))
             return base + add
         except: return 0
 
@@ -127,14 +123,8 @@ class SkillAnalyzerService:
             l2 = int(l2_raw) if l2_raw else l1
             l3_raw = str(s.get("ELevLen3", "") or "").strip()
             l3 = int(l3_raw) if l3_raw else l2
-            add = 0
-            for i in range(1, int(lvl)):
-                if i < 8:
-                    add += l1
-                elif i < 16:
-                    add += l2
-                else:
-                    add += l3
+            vals = (l1, l2, l3)
+            add = sum(vals[_level_bracket(i, (8, 16)) - 1] for i in range(1, int(lvl)))
             return base + add
         except Exception:
             return 0
@@ -369,17 +359,7 @@ class SkillAnalyzerService:
             base = float(val_raw)
             add = 0.0
             for i in range(1, int(lvl)):
-                idx = 1
-                if i < 8:
-                    idx = 1
-                elif i < 16:
-                    idx = 2
-                elif i < 22:
-                    idx = 3
-                elif i < 28:
-                    idx = 4
-                else:
-                    idx = 5
+                idx = _level_bracket(i)
 
                 l_val = 0.0
                 found_lev = False
