@@ -15,6 +15,9 @@ from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.item_helpers import item_title
 from d2lib.wiki.renderers import WikiRenderer
 
+PRESENTATION_TABLES = frozenset(TABLES) | {'skilldesc', 'charstats', 'monstats', 'montype'}
+PRESENTATION_FALLBACK_TABLES = ('charstats', 'monstats', 'montype', 'skills', 'skilldesc')
+
 
 class HistoricalRepository:
     def __init__(self, tables, strings, locale="enUS", canonical_strings=None):
@@ -31,13 +34,14 @@ class HistoricalRepository:
     get_canonical_string = D2Repository.get_canonical_string
 
 
-def with_shared_set_bonuses(entry, sets, resolver):
+def with_shared_set_bonuses(entry, sets, resolver, t=None):
     """Keep shared bonuses visible when they are the reason for a revision."""
     row = sets.get(entry.get('raw_row', {}).get('set'), {})
     props = list(entry.get('properties', []))
     groups = [
         (
-            f'{count} pieces',
+            'pieces',
+            count,
             [
                 (f'PCode{count}{suffix}', row.get(f'PCode{count}{suffix}', ''), row.get(f'PParam{count}{suffix}', ''), row.get(f'PMin{count}{suffix}', ''), row.get(f'PMax{count}{suffix}', ''))
                 for suffix in ('a', 'b')
@@ -47,14 +51,15 @@ def with_shared_set_bonuses(entry, sets, resolver):
         for count in range(2, 6)
     ]
     groups.append((
-        'full set',
+        'full',
+        0,
         [
             (f'FCode{i}', row.get(f'FCode{i}', ''), row.get(f'FParam{i}', ''), row.get(f'FMin{i}', ''), row.get(f'FMax{i}', ''))
             for i in range(1, 9)
             if row.get(f'FCode{i}')
         ],
     ))
-    for label, group_items in groups:
+    for kind, count, group_items in groups:
         if not group_items:
             continue
         collapsed = collapse_raw_properties(
@@ -65,7 +70,19 @@ def with_shared_set_bonuses(entry, sets, resolver):
             if not c:
                 continue
             prop = resolver.resolve_property(c, p, mn, mx)
-            props.append(dict(prop, code=f'shared-{slot_key}', resolved_text=f'Shared set bonus ({label}): {prop["resolved_text"]}'))
+            if kind == 'pieces':
+                text = (
+                    t('history.shared_set_bonus_pieces', count=count, text=prop['resolved_text'])
+                    if t is not None
+                    else f'Shared set bonus ({count} pieces): {prop["resolved_text"]}'
+                )
+            else:
+                text = (
+                    t('history.shared_set_bonus_full', text=prop['resolved_text'])
+                    if t is not None
+                    else f'Shared set bonus (full set): {prop["resolved_text"]}'
+                )
+            props.append(dict(prop, code=f'shared-{slot_key}', resolved_text=text))
     return dict(entry, properties=props)
 
 
@@ -111,14 +128,14 @@ def availability_rows(current, baseline, current_present=True, baseline_present=
     return rows
 
 
-def compare_entries(entry, old_entry, family):
+def compare_entries(entry, old_entry, family, t=None):
     if family == 'misc':
         return gem_rune_comparison_context(entry, old_entry)
     if family == 'base':
         return base_item_comparison_context(entry, old_entry)
-    comparison = item_comparison_context(entry, family, old_entry)
+    comparison = item_comparison_context(entry, family, old_entry, t=t)
     if family == 'runeword':
-        comparison['property_rows'] = runeword_compare_rows(entry, old_entry)
+        comparison['property_rows'] = runeword_compare_rows(entry, old_entry, t=t)
     return comparison
 
 
@@ -136,7 +153,7 @@ def comparison_has_changes(comparison, base_comparison=None, availability=None):
     return False
 
 
-def analyze_revision(tables, strings, identity, canonical, context=None, property_groups=None, locale="enUS", canonical_strings=None):
+def analyze_revision(tables, strings, identity, canonical, context=None, property_groups=None, locale="enUS", canonical_strings=None, t=None):
     matches = [(table, row) for table, (family, key) in PRIMARY.items()
                for row_key, row in disambiguated_table_keys(table, tables.get(table, []), key)
                if row.get(key) and row_key and row_key.lower() not in ('expansion', 'null')
@@ -146,7 +163,7 @@ def analyze_revision(tables, strings, identity, canonical, context=None, propert
             return context[1:]
         return _revision_services(tables, strings, property_groups, locale, canonical_strings)
 
-    return _analyze_revision(matches, identity, get_services)
+    return _analyze_revision(matches, identity, get_services, t=t)
 
 
 def _revision_services(tables, strings, property_groups, locale, canonical_strings):
@@ -158,18 +175,21 @@ def _revision_services(tables, strings, property_groups, locale, canonical_strin
     return ItemAnalyzerService(repo, resolver), BaseItemAnalyzerService(repo, resolver), MiscAnalyzerService(repo, resolver)
 
 
-def _analyze_revision(matches, identity, get_services):
+def _analyze_revision(matches, identity, get_services, t=None):
+    def tr(key, fallback, **kwargs):
+        return t(key, **kwargs) if t is not None else (fallback.format(**kwargs) if kwargs else fallback)
+
     if not matches:
-        return {'status': 'absent', 'reason': 'This item is not present in this source revision.'}
+        return {'status': 'absent', 'reason': tr('history.reason.absent', 'This item is not present in this source revision.')}
     if len(matches) != 1:
-        return {'status': 'unavailable', 'reason': 'This revision contains duplicate item identities.'}
+        return {'status': 'unavailable', 'reason': tr('history.reason.duplicate', 'This revision contains duplicate item identities.')}
     table, row = matches[0]
     try:
         service, base_service, misc_service = get_services()
         if table == 'misc':
             entry = misc_service.analyze_row(row)
             if entry is None:
-                return {'status': 'unavailable', 'reason': 'This misc item is not surfaced in the comparison.'}
+                return {'status': 'unavailable', 'reason': tr('history.reason.misc_unsurfaced', 'This misc item is not surfaced in the comparison.')}
         elif identity.startswith('base:'):
             entry = base_service._analyze_item(row, '')
         else:
@@ -177,7 +197,7 @@ def _analyze_revision(matches, identity, get_services):
                       'runes': service.analyze_runeword}[table]
             entry = method(row)
             if table == 'setitems':
-                entry = with_shared_set_bonuses(entry, service.sets, service.resolver)
+                entry = with_shared_set_bonuses(entry, service.sets, service.resolver, t=t)
             if table in ('uniqueitems', 'setitems'):
                 code = row.get('code' if table == 'uniqueitems' else 'item')
                 base = service.weapons.get(code) or service.armor.get(code) or service.misc.get(code)
@@ -185,7 +205,7 @@ def _analyze_revision(matches, identity, get_services):
                     entry['history_base'] = base_service._analyze_item(base, '')
         return {'status': 'available', 'entry': entry, 'source_row': row}
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        return {'status': 'unavailable', 'reason': f'Stats cannot be reconstructed for this revision: {exc}'}
+        return {'status': 'unavailable', 'reason': tr('history.reason.reconstruct_failed', 'Stats cannot be reconstructed for this revision: {error}', error=exc)}
 
 
 def write_history_comparisons(collector, artifact, repo, items, bases, misc_groups, writer, old_label, new_label="BKDiablo", shared=None):
@@ -254,6 +274,13 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
     canonical_strings = getattr(repo, 'canonical_strings', None) or {}
     property_groups_version = digest(property_groups)
     strings_version = digest([locale, repo.strings, canonical_strings])
+    getter = getattr(repo, 'get_excel_table', None)
+    fallback_tables = {
+        name: rows
+        for name in PRESENTATION_FALLBACK_TABLES
+        if callable(getter) and (rows := getter(name))
+    }
+    presentation_fallback_version = digest(fallback_tables)
     rendered = defaultdict(list)
     renderer = WikiRenderer()
     translator = WikiTranslator(locale, repo=repo)
@@ -266,21 +293,27 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
         if sha not in requests:
             continue
         identities = sorted(requests[sha])
-        cache_key = digest([sha, identities, analyzer_version, strings_version, property_groups_version, locale, collector.config])
+        cache_key = digest([
+            sha, identities, analyzer_version, strings_version,
+            property_groups_version, presentation_fallback_version, locale, collector.config,
+        ])
         def build():
             tables = {}
             for line in collector.git('ls-tree', '-r', sha, '--', collector.excel_path).splitlines():
                 name = Path(line.split('\t', 1)[1]).stem
-                if name in TABLES or name == 'skilldesc':
+                if name in PRESENTATION_TABLES:
                     blob = line.split()[2]
                     tables[name] = load_recent_table(collector, recent_tables, name, blob)
+            for fb_name, fb_rows in fallback_tables.items():
+                if fb_name not in tables:
+                    tables[fb_name] = fb_rows
             services = _revision_services(tables, repo.strings, property_groups, locale, canonical_strings)
             matches = defaultdict(list)
             for table, (family, key) in PRIMARY.items():
                 for row_key, row in disambiguated_table_keys(table, tables.get(table, []), key):
                     if row.get(key) and row_key and row_key.lower() not in ('expansion', 'null'):
                         matches[collector.canonical(f'{family}:{row_key}')].append((table, row))
-            return {identity: _analyze_revision(matches[identity], identity, lambda: services) for identity in identities}
+            return {identity: _analyze_revision(matches[identity], identity, lambda: services, t=translator.t) for identity in identities}
         try:
             analyzed_by_sha[sha] = collector.cached(f'presentation-{locale_slug}-{cache_key}.json', build)
         except (ValueError, UnicodeError) as exc:
@@ -293,7 +326,7 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
         prev_available = None
         prev_available_sha = None
         for sha in chronological:
-            result = analyzed_by_sha.get(sha, {}).get(identity, {'status': 'unavailable', 'reason': 'Not analyzed.'})
+            result = analyzed_by_sha.get(sha, {}).get(identity, {'status': 'unavailable', 'reason': translator.t('history.reason.not_analyzed')})
             comparison = None
             base_comparison = None
             availability = []
@@ -304,11 +337,11 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
                 entry = result['entry']
                 if prev_available is None:
                     is_first = True
-                    comparison = compare_entries(entry, {}, family)
+                    comparison = compare_entries(entry, {}, family, t=translator.t)
                 else:
                     prev_entry = prev_available['entry']
                     prev_date = revisions[identity][prev_available_sha].get('date', '')
-                    comparison = compare_entries(entry, prev_entry, family)
+                    comparison = compare_entries(entry, prev_entry, family, t=translator.t)
                     if entry.get('history_base') and prev_entry.get('history_base'):
                         base_comparison = base_item_comparison_context(entry['history_base'], prev_entry['history_base'])
                     availability = availability_rows(result['source_row'], prev_available['source_row'], current_present=True, baseline_present=True, t=translator.t)
@@ -316,6 +349,9 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
                         continue
                 prev_available = result
                 prev_available_sha = sha
+            elif result['status'] == 'absent':
+                prev_available = None
+                prev_available_sha = None
             point = dict(revisions[identity][sha])
             point['html'] = renderer.render('history_revision.html', comparison=comparison,
                 base_comparison=base_comparison, availability=availability,

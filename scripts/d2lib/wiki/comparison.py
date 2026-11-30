@@ -7,7 +7,7 @@ from d2lib.services.resolver import PropertyResolverService, collapse_raw_proper
 from d2lib.utils import slugify
 
 
-def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
+def skill_card_context(skill: Dict[str, Any], t=None) -> Dict[str, Any]:
     tooltip = skill["tooltip"]
     base_rows = [tooltip] if tooltip["old"] or tooltip["new"] else []
     base_rows.extend(skill["facts"])
@@ -15,7 +15,7 @@ def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "title": skill["name"],
         "anchor": skill["slug"],
-        "summary": skill["display_status"].title(),
+        "summary": t("status." + skill["display_status"]) if t else skill["display_status"].title(),
         "status": skill["display_status"],
         "search_text": skill["search_text"],
         "card_quality": "magic",
@@ -70,7 +70,7 @@ def _affix_tier_match(old, new) -> int:
     )
 
 
-def affix_card_contexts(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
+def affix_card_contexts(entry: Dict[str, Any], t=None) -> List[Dict[str, Any]]:
     def _visible_settings(roll):
         entries = roll.get("setting_entries")
         if entries:
@@ -162,7 +162,7 @@ def affix_card_contexts(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
         rolls = (old_roll, new_roll)
         cards.append({
             "title": entry["label"],
-            "summary": status,
+            "summary": t("status." + status.lower()) if t else status,
             "status": status.lower(),
             "search_text": " ".join([
                 entry["label"], status,
@@ -339,7 +339,16 @@ def property_texts(entry: Dict[str, Any]) -> List[str]:
     return [str(prop.get("resolved_text", "")) for prop in entry.get("properties", [])]
 
 
-def property_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple[str, str, int], str]:
+def _partial_suffix(t, key: str, fallback: str, **kwargs: Any) -> str:
+    if t is None:
+        return fallback
+    try:
+        return t(key, **kwargs)
+    except Exception:
+        return fallback
+
+
+def property_occurrence_map(entry: Dict[str, Any], t=None) -> Dict[Tuple[str, str, int], str]:
     occurrences: Dict[Tuple[str, str], int] = {}
     values: Dict[Tuple[str, str, int], str] = {}
 
@@ -359,10 +368,10 @@ def property_occurrence_map(entry: Dict[str, Any]) -> Dict[Tuple[str, str, int],
             param = _prop_match_param(prop)
             if partner_id:
                 code_key = f"partial-item-{slugify(partner_id)}-{code}"
-                suffix_text = f"(With {partner_name})"
+                suffix_text = _partial_suffix(t, "items.with_partner", f"(With {partner_name})", partner=partner_name)
             else:
                 code_key = f"partial-{count}-{code}"
-                suffix_text = f"(With {count} Items)"
+                suffix_text = _partial_suffix(t, "items.with_items", f"(With {count} Items)", count=count)
             base_key = (code_key, param)
             occurrences[base_key] = occurrences.get(base_key, 0) + 1
             resolved = str(prop.get("resolved_text", "")).strip()
@@ -581,9 +590,10 @@ def comparison_stat_rows(
 def runeword_compare_rows(
     entry: Dict[str, Any],
     old_entry: Optional[Dict[str, Any]],
+    t=None,
 ) -> List[Dict[str, str]]:
-    old_props = property_occurrence_map(old_entry or {})
-    new_props = property_occurrence_map(entry)
+    old_props = property_occurrence_map(old_entry or {}, t=t)
+    new_props = property_occurrence_map(entry, t=t)
     old_sigs = _property_signature_occurrence_map(old_entry or {})
     new_sigs = _property_signature_occurrence_map(entry)
     keys = list(new_props.keys()) + [k for k in old_props if k not in new_props]
@@ -640,12 +650,13 @@ def item_comparison_context(
     entry: Dict[str, Any],
     family: str,
     old_entry: Optional[Dict[str, Any]],
+    t=None,
 ) -> Dict[str, Any]:
     stat_rows = comparison_stat_row_entries(entry, family, old_entry)
 
     property_rows = []
-    old_props = property_occurrence_map(old_entry or {})
-    new_props = property_occurrence_map(entry)
+    old_props = property_occurrence_map(old_entry or {}, t=t)
+    new_props = property_occurrence_map(entry, t=t)
     old_sigs = _property_signature_occurrence_map(old_entry or {})
     new_sigs = _property_signature_occurrence_map(entry)
     all_keys = list(new_props.keys()) + [k for k in old_props if k not in new_props]

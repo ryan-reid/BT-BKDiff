@@ -63,15 +63,15 @@
         </thead>
         <tbody>
           {% for row in group.rows %}
-          <tr data-filter-tags="{{ row.item_types|join('|') }}" data-affix-kind="{{ row.kind|lower }}"{% if row.can_roll_on_rares %} data-roll-quality="rare"{% endif %} data-search="{{ row.level }} {{ row.roll_ranges|join(' ') }} {{ row.kind }} {{ row.name }} {{ row.item_types.values()|join(' ') }} {{ row.excludes }}">
+          <tr data-filter-tags="{{ row.item_types|join('|') }}" data-affix-kind="{{ row.kind|lower }}"{% if row.can_roll_on_rares %} data-roll-quality="rare"{% endif %} data-search="{{ row.level }} {{ row.roll_ranges|join(' ') }} {{ row.kind }} {{ row.name }} {{ row.item_types.values()|join(' ') }} {{ row.excludes|join(' ') }}">
             <td>{{ row.level or "—" }}</td>
             <td>{{ row.roll_ranges|join(' · ') }}</td>
-            <td><strong>{{ row.name }}</strong><br><small class="muted">{{ row.kind }}</small></td>
+            <td><strong>{{ row.name }}</strong><br><small class="muted">{{ t("affixes." ~ row.kind|lower ~ "_label") }}</small></td>
             <td>
               {% set eligibility = t("affixes.eligibility_rare") if row.can_roll_on_rares else t("affixes.eligibility_magic") %}
               <span class="affix-eligibility-{{ 'rare' if row.can_roll_on_rares else 'magic' }}" title="{{ eligibility }}">{{ row.item_types.values()|join(', ') or "—" }}</span>
               <span class="visually-hidden">({{ eligibility }})</span>
-              {% if row.excludes %}<br><small class="muted">{{ row.excludes }}</small>{% endif %}
+              {% if row.excludes %}<br><small class="muted">{{ t("affixes.excludes_label", items=row.excludes|join(', ')) }}</small>{% endif %}
             </td>
           </tr>
           {% endfor %}

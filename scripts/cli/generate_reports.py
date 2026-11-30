@@ -55,8 +55,8 @@ def main() -> None:
     parser.add_argument("--locale-workers", type=int, default=1, help="Processes for rendering secondary wiki locales")
     parser.add_argument(
         "--locales",
-        default="all",
-        help="Comma-separated wiki locale codes to build, or 'all' for all 13 D2R locales (default: all). Overrides --locale when set.",
+        default="",
+        help="Comma-separated wiki locale codes to build, or 'all' for all 13 D2R locales (default: empty, honoring --locale). Overrides --locale when set.",
     )
     args = parser.parse_args()
     target_locales = generate_wiki.parse_locales(args.locale, args.locales)

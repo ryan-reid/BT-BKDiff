@@ -13,26 +13,27 @@ import subprocess
 import warnings
 from pathlib import Path
 
+from d2lib.services.resolver import _MISSING_PROPERTY_GROUP_FALLBACKS
 from d2lib.wiki.item_helpers import duplicate_item_discriminator
 
-VERSION = 11
+VERSION = 12
 UPSTREAM = 'https://github.com/BaronBeefStick/BKDiablo-Ascenstion'
 PRIMARY = {'uniqueitems': ('unique', 'index'), 'setitems': ('set', 'index'),
            'runes': ('runeword', 'Name'), 'weapons': ('base', 'code'),
            'armor': ('base', 'code'), 'misc': ('base', 'code')}
 KEYS = dict((table, key) for table, (_, key) in PRIMARY.items())
-KEYS.update(itemtypes='Code', properties='code', itemstatcost='Stat', sets='name',
-            gems='code', skills='skill')
+KEYS.update(itemtypes='Code', properties='code', propertygroups='code', itemstatcost='Stat',
+            sets='name', gems='code', skills='skill')
 TABLES = tuple(KEYS) + ('automagic', 'qualityitems')
 ACTIVATION = {'disabled', 'enabled', 'spawnable', 'complete', 'rarity', 'firstLadderSeason',
               'lastLadderSeason', 'disallowCraftingInLadder', 'disallowCraftingInNonLadder'}
 # Fields excluded from the item fingerprint: non-gameplay metadata plus values the
-# comparison UI does not surface (show-level toggle, gamble cost, armor WSM, etc.).
+# comparison UI does not surface (show-level toggle, gamble cost, armor WSM, throwing missiletype, etc.).
 COSMETIC = {'name', 'namestr', 'ItemType', 'index', 'Name', 'skill', 'code', 'Code', 'Stat',
             'version', 'compactsave', 'StorePage', 'UICategory', 'Transform', 'InvTrans',
             'invtransform', 'transform', 'SkipName', 'Nameable', 'spelldesc', 'spelldescstr',
             'spelldescstr2', 'spelldesccalc', 'skilldesc', 'uiRangeType',
-            'ShowLevel', 'gamble cost', 'speed', 'hasinv', 'lvl', 'type2',
+            'ShowLevel', 'gamble cost', 'speed', 'missiletype', 'hasinv', 'lvl', 'type2',
             'minstack', 'spawnstack'}
 COSMETIC_PREFIX = ('*', 'inv', 'flp', 'chr', 'alternate', 'dropsfx', 'usesound', 'dropsound',
                    'desc', 'dgrp', 'ddam', 'dpos', 'dneg')
@@ -117,21 +118,24 @@ def disambiguated_table_keys(table, rows, key_col):
 
 class Snapshot:
     """Current semantic analyzer over one complete, isolated data snapshot."""
-    def __init__(self, tables, skill_id_by_name=None):
+    def __init__(self, tables, skill_id_by_name=None, fallback_property_groups=None):
         self.tables = tables
         self.indexes = {}
         self.row_keys = {}
         self.ambiguous = set()
         self.type_cache = {}
         self._runeword_bases = None
+        effective_tables = dict(tables)
+        if 'propertygroups' not in effective_tables and fallback_property_groups:
+            effective_tables['propertygroups'] = fallback_property_groups
         for table, key in KEYS.items():
-            if table not in tables:
+            if table not in effective_tables:
                 continue
-            if tables[table] and key not in tables[table][0]:
+            if effective_tables[table] and key not in effective_tables[table][0]:
                 raise ValueError(f'Unsupported identity column: {table}/{key}')
             index = {}
             row_keys = {}
-            for identity, row in disambiguated_table_keys(table, tables[table], key):
+            for identity, row in disambiguated_table_keys(table, effective_tables[table], key):
                 if not identity or identity.lower() in ('expansion', 'null'):
                     continue
                 if identity in index:
@@ -141,7 +145,7 @@ class Snapshot:
             self.indexes[table] = index
             self.row_keys[table] = row_keys
         self.casefold_keys = {}
-        for table in ('properties', 'itemstatcost', 'skills'):
+        for table in ('properties', 'propertygroups', 'itemstatcost', 'skills'):
             folded = {}
             for key in self.indexes.get(table, {}):
                 folded.setdefault(key.casefold(), key)
@@ -180,6 +184,34 @@ class Snapshot:
         self.type_cache[codes] = found
         return found
 
+    def _validate_property_code(self, code, seen_groups=None):
+        code_lower = str(code or '').strip().lower()
+        if not code_lower or code_lower in ('xxx', '0'):
+            return
+        prop_key = self.casefold_keys.get('properties', {}).get(code_lower)
+        if prop_key is not None or ('properties', code_lower) in self.ambiguous:
+            prop = self.require('properties', code_lower)
+            for stat_key, stat in prop.items():
+                if re.fullmatch(r'stat\d+', stat_key) and stat:
+                    self.require('itemstatcost', stat)
+            return
+        pg_key = self.casefold_keys.get('propertygroups', {}).get(code_lower)
+        if pg_key is not None or ('propertygroups', code_lower) in self.ambiguous:
+            group = self.require('propertygroups', code_lower)
+            seen = set(seen_groups or ())
+            if pg_key and pg_key.casefold() in seen:
+                return
+            if pg_key:
+                seen.add(pg_key.casefold())
+            for idx in range(1, 9):
+                sub_code = str(group.get(f'Prop{idx}', '')).strip()
+                if sub_code and sub_code.lower() not in ('xxx', '0'):
+                    self._validate_property_code(sub_code, seen)
+            return
+        if code_lower in _MISSING_PROPERTY_GROUP_FALLBACKS and self.indexes.get('propertygroups'):
+            return
+        self.require('properties', code_lower)
+
     def properties(self, row, result):
         # Property and stat definitions are shared table content, not item data: a
         # change to a property formula belongs to properties.txt history, not to every
@@ -190,17 +222,13 @@ class Snapshot:
                 continue
             if not code or code in ('xxx', '0'):
                 continue
-            code = code.lower()
-            prop = self.require('properties', code)
-            for stat_key, stat in prop.items():
-                if re.fullmatch(r'stat\d+', stat_key) and stat:
-                    self.require('itemstatcost', stat)
+            self._validate_property_code(code)
             # The item's skill reference, level and trigger chance live in its own
             # record. Changes inside the skill belong to skill history, not items.
 
-    def base(self, row, result, prefix='Base stats', superior=True):
+    def base(self, row, result, prefix='Base stats', superior=True, is_weapon=False):
         fields = BASE_FIELDS | ({'auto prefix'} if superior else set())
-        if _has_damage(row):
+        if is_weapon and _has_damage(row):
             fields = fields | {'speed'}
         result[f'{prefix}/{row["code"]}'] = clean(row, fields)
         types = self.types(row.get('type'), row.get('type2'))
@@ -272,15 +300,18 @@ class Snapshot:
             item['gemapplytype'] = GEM_APPLY_TYPE.get(item['gemapplytype'], item['gemapplytype'])
         result = {'Item': item}
         if table in ('weapons', 'armor', 'misc'):
-            self.base(row, result)
+            self.base(row, result, is_weapon=(table == 'weapons'))
         else:
             self.properties(row, result)
             if table in ('uniqueitems', 'setitems'):
                 code = row.get('code' if table == 'uniqueitems' else 'item', '')
-                base = next((self.indexes.get(t, {}).get(code) for t in ('weapons', 'armor', 'misc') if code in self.indexes.get(t, {})), None)
+                base_table, base = next(
+                    ((t, self.indexes[t][code]) for t in ('weapons', 'armor', 'misc') if code in self.indexes.get(t, {})),
+                    (None, None),
+                )
                 if base is None:
                     raise ValueError(f'Missing base: {code}')
-                self.base(base, result, superior=False)
+                self.base(base, result, superior=False, is_weapon=(base_table == 'weapons'))
             if table == 'setitems' and row.get('set'):
                 shared = self.require('sets', row['set'])
                 result['Shared set bonus'] = clean(shared)
@@ -338,10 +369,19 @@ def load_recent_table(collector, recent_tables, table, blob):
 
 
 class HistoryCollector:
-    def __init__(self, game_dir, cache_dir, config=None):
+    def __init__(self, game_dir, cache_dir, config=None, property_groups_path=None):
         self.game_dir = Path(game_dir).resolve()
         self.cache_dir = Path(cache_dir)
         self.config = config or {'aliases': {}, 'releases': []}
+        pg_path = (
+            Path(property_groups_path)
+            if property_groups_path is not None
+            else Path(__file__).resolve().parents[3] / 'data' / 'propertygroups.txt'
+        )
+        try:
+            self._fallback_property_groups = parse_table(pg_path.read_bytes()) if pg_path and pg_path.is_file() else []
+        except (OSError, ValueError, UnicodeError):
+            self._fallback_property_groups = []
 
     def git(self, *args, binary=False):
         output = subprocess.check_output(['git', '-C', str(getattr(self, 'git_root', self.game_dir)), *args], stderr=subprocess.PIPE)
@@ -412,7 +452,7 @@ class HistoryCollector:
                 target = self.canonical(alias)
                 if alias.split(':', 1)[0] != target.split(':', 1)[0]:
                     raise ValueError('Aliases must stay within the same item family')
-            key = digest([VERSION, analyzer, revision, self.excel_path, self.config])
+            key = digest([VERSION, analyzer, revision, self.excel_path, self.config, self._fallback_property_groups])
             result = self.cached(f'history-{key}.json', lambda: self.scan(revision))
         except (OSError, ValueError, subprocess.CalledProcessError, UnicodeError) as exc:
             result = {'schema_version': VERSION, 'source_revision': revision, 'coverage': 'unavailable',
@@ -458,7 +498,7 @@ class HistoryCollector:
                 if blobs == last_clean_blobs:
                     continue
                 tables = {table: load_recent_table(self, recent_tables, table, blob) for table, blob in blobs.items()}
-                snapshot = Snapshot(tables, global_skill_id_by_name)
+                snapshot = Snapshot(tables, global_skill_id_by_name, fallback_property_groups=self._fallback_property_groups)
             except (ValueError, UnicodeError) as exc:
                 last_clean_blobs = None
                 gaps.append(dict(event_base, reason=str(exc)))
@@ -497,6 +537,12 @@ class HistoryCollector:
                         record['first'] = event
                         record['events'].append(event)
                         first_seen_now = True
+                    before = old.get(identity)
+                    prev_last_state = (
+                        before.get('state')
+                        if (before and before.get('state') is not None)
+                        else (before.get('last_state') if before else None)
+                    )
                     try:
                         state = snapshot.state(table, current[identity]) if identity in current else None
                     except ValueError as exc:
@@ -505,9 +551,8 @@ class HistoryCollector:
                         record['coverage'] = 'incomplete'
                         if not record['gaps'] or record['gaps'][-1]['reason'] != gap['reason']:
                             record['gaps'].append(gap)
-                        next_states[identity] = {'state': None, 'gap': True}
+                        next_states[identity] = {'state': None, 'gap': True, 'last_state': prev_last_state}
                         continue
-                    before = old.get(identity)
                     interrupted_item = table in interrupted or (before and before.get('gap'))
                     events = []
                     if first_seen_now:
@@ -534,10 +579,16 @@ class HistoryCollector:
                         record['events'].append(event)
                         if record['first'] is None and state is not None:
                             record['first'] = event
-                        if kind in ('changed', 'activation_changed', 'removed', 'reappeared', 'recorded_after_gap'):
+                        if kind in ('changed', 'activation_changed', 'removed', 'reappeared'):
+                            record['last_change'] = event
+                        elif kind == 'recorded_after_gap' and prev_last_state is not None and state is not None and state != prev_last_state:
                             record['last_change'] = event
                     record['present'] = state is not None
-                    next_states[identity] = {'state': state, 'gap': False}
+                    next_states[identity] = {
+                        'state': state,
+                        'gap': False,
+                        'last_state': state if state is not None else prev_last_state,
+                    }
                 previous[table] = next_states
                 interrupted.discard(table)
             last_clean_blobs = blobs if len(gaps) == gap_count and not interrupted else None

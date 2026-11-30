@@ -494,7 +494,8 @@ class SkillSource:
 
 
 class SkillComparisonService:
-    def __init__(self, current_repo, baseline_repo):
+    def __init__(self, current_repo, baseline_repo, t=None):
+        self.t = t
         _, current_classes = get_class_name_maps(current_repo)
         _, baseline_classes = get_class_name_maps(baseline_repo)
         self.classes = dict(current_classes)
@@ -506,8 +507,12 @@ class SkillComparisonService:
         self.current = SkillSource(current_repo, class_slugs=self.class_slugs)
         self.baseline = SkillSource(baseline_repo, class_slugs=self.class_slugs)
 
-    @staticmethod
-    def _facts(snapshot, root, source=None):
+    def _tr(self, i18n_key: str, fallback: str, **kwargs) -> str:
+        if self.t is None:
+            return fallback.format(**kwargs) if kwargs else fallback
+        return self.t(i18n_key, **kwargs)
+
+    def _facts(self, snapshot, root, source=None):
         facts = {}
         root_row = snapshot["records"].get("skills:" + root, {}).get("row", {})
         for field, label in BASE_FIELDS:
@@ -520,7 +525,7 @@ class SkillComparisonService:
                     display = source.display_name(ref_row, fallback=raw) if ref_row else raw
                 else:
                     display = raw
-                fact = {"label": label, "value": display, "evidence": f"skills:{root} · {field}"}
+                fact = {"label": self._tr("skills.fact." + field.casefold(), label), "value": display, "evidence": f"skills:{root} · {field}"}
                 if field == "EType":
                     fact["code"] = raw
                 facts[("skill", field)] = fact
@@ -529,7 +534,7 @@ class SkillComparisonService:
         skill_page = value(desc_row, "SkillPage")
         if skill_page:
             facts[("skilldesc", "SkillPage")] = {
-                "label": "Skill tree page",
+                "label": self._tr("skills.fact.skill_tree_page", "Skill tree page"),
                 "value": skill_page,
                 "evidence": f"skilldesc:{desc_key} · SkillPage",
             }
@@ -541,11 +546,11 @@ class SkillComparisonService:
                 continue
             target = {"0": "All enemy monster types", "1": "Undead", "2": "Demons", "3": "Demons and undead"}.get(value(row, "sHitPar2"))
             if target is not None:
-                facts[(rid, "targets")] = {"label": f"{record['key']} · Full-damage targets", "value": target,
+                facts[(rid, "targets")] = {"label": self._tr("skills.fact.full_damage_targets", "{record} · Full-damage targets", record=record["key"]), "value": target,
                                             "evidence": f"{rid} · pSrvHitFunc=7, pSrvDmgFunc=15, sHitPar2={value(row, 'sHitPar2')}"}
             healing = {"0": "Disabled", "1": "Enabled"}.get(value(row, "sHitPar1"))
             if healing is not None:
-                facts[(rid, "healing")] = {"label": f"{record['key']} · Ally healing", "value": healing,
+                facts[(rid, "healing")] = {"label": self._tr("skills.fact.ally_healing", "{record} · Ally healing", record=record["key"]), "value": healing,
                                             "evidence": f"{rid} · pSrvHitFunc=7, sHitPar1={value(row, 'sHitPar1')}"}
         return facts
 
@@ -662,7 +667,7 @@ class SkillComparisonService:
                     new_note=root_notes[1].get(field, ""),
                 ))
         old_text, new_text = self._tooltip_text(old, key), self._tooltip_text(new, key)
-        tooltip_row = comparison_row("In-game description", old_text, new_text)
+        tooltip_row = comparison_row(self._tr("skills.fact.tooltip_description", "In-game description"), old_text, new_text)
         before = synergy_entries(old, key, self.baseline.repo, source=self.baseline)
         after = synergy_entries(new, key, self.current.repo, source=self.current)
         synergy_rows = [

@@ -89,6 +89,45 @@
     return found;
   }
 
+  function hasOwnSearchAttr(node) {
+    if (!node) return false;
+    if (node.dataset && node.dataset.search !== undefined) return true;
+    return typeof node.hasAttribute === "function" && node.hasAttribute("data-search");
+  }
+
+  function visibleOwnSearchText(rootEl) {
+    if (!rootEl || !rootEl.childNodes || typeof rootEl.childNodes.length !== "number" || rootEl.childNodes.length === 0) {
+      return (rootEl && rootEl.textContent ? String(rootEl.textContent) : "").replace(/\s+/g, " ").trim();
+    }
+    const parts = [];
+    function walk(node) {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const chunk = (node.nodeValue !== undefined && node.nodeValue !== null ? node.nodeValue : node.textContent) || "";
+        if (chunk.trim()) parts.push(chunk);
+        return;
+      }
+      if (node.nodeType !== undefined && node.nodeType !== 1) {
+        return;
+      }
+      const tag = String(node.tagName || "").toLowerCase();
+      if (tag === "noscript" || tag === "script" || tag === "style" || tag === "thead") {
+        return;
+      }
+      if (node !== rootEl && hasOwnSearchAttr(node)) {
+        return;
+      }
+      const children = node.childNodes;
+      if (children && typeof children.length === "number") {
+        for (let i = 0; i < children.length; i += 1) {
+          walk(children[i]);
+        }
+      }
+    }
+    walk(rootEl);
+    return parts.join(" ").replace(/\s+/g, " ").trim();
+  }
+
   function applyTo(root = document) {
     const scope = root || document;
     if (!scope) return;
@@ -147,7 +186,7 @@
       if (activeLocale === defaultLocale) {
         el.dataset.search = base;
       } else {
-        const visible = (el.textContent || "").replace(/\s+/g, " ").trim();
+        const visible = visibleOwnSearchText(el);
         el.dataset.search = visible ? `${base} ${visible}` : base;
       }
     }
@@ -320,7 +359,7 @@
       }
       const curLang = currentUrl.searchParams.get("lang");
       if (curLang && activeLocale !== defaultLocale) {
-        if (!targetUrl.searchParams.has("lang")) {
+        if (!targetUrl.searchParams.has("lang") || (link.dataset && link.dataset.i18nLangSynced === "1")) {
           targetUrl.searchParams.set("lang", activeLocale);
           link.href = targetUrl.href;
           if (link.dataset) {

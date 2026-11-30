@@ -106,7 +106,7 @@ class MediaWikiRenderer:
                     " · ".join(part for part in (
                         ", ".join(row["item_types"].values()),
                         "Magic and Rare items" if row["can_roll_on_rares"] else "Magic items only",
-                        row["excludes"],
+                        ", ".join(row["excludes"]),
                     ) if part),
                 ]
                 for row in group["rows"]

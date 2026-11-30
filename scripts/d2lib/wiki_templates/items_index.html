@@ -60,7 +60,7 @@
   </aside>
 
   <!-- results -->
-  <main>
+  <div class="items-results">
     <div class="toolbar" data-item-index-url="{{ site_root }}data/items-index.json" style="margin-bottom:16px">
       <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" />
     </div>
@@ -70,6 +70,6 @@
     <div id="item-index-root" style="display:grid;gap:32px">
       {% include "item_index_cards.html" %}
     </div>
-  </main>
+  </div>
 </div>
 {% endblock %}

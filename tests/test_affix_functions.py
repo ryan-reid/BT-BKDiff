@@ -461,7 +461,7 @@ class TestAffixFunctions(unittest.TestCase):
             groups = affix_function_groups(svc)
             self.assertEqual([g["title"] for g in groups], expected_titles[locale], locale)
             fire_min_row = next(g for g in groups if "Min" in g["title"] or "최소" in g["title"])["rows"][0]
-            self.assertEqual(fire_min_row["excludes"], f"Excludes · {strings['TypeAmulet']} (amul)")
+            self.assertEqual(fire_min_row["excludes"], [f"{strings['TypeAmulet']} (amul)"])
             # Structured dmg-cold split + cold-len accumulation still merges into a single cold duration entry
             cold_row = next(g for g in groups if g["title"] in {"Kälteschaden", "냉기 피해"})["rows"][0]
             self.assertEqual(len(cold_row["roll_ranges"]), 2)

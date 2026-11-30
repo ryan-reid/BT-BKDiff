@@ -56,6 +56,24 @@ def highlight_comparison(value: str, other: str, side: str, status: str = "") ->
     return result
 
 
+def format_history_value(value: Any) -> str:
+    """Format scalar, list, or dict history diff values cleanly without raw Python repr."""
+    if value is None or value == "" or value == [] or value == {}:
+        return "—"
+    if isinstance(value, dict):
+        items = [(str(k), v) for k, v in value.items() if v not in (None, "")]
+        non_zero = [(k, v) for k, v in items if str(v).strip() != "0"]
+        chosen = non_zero or items
+        if not chosen:
+            return "—"
+        return ", ".join(f"{k}: {format_history_value(v)}" for k, v in chosen)
+    if isinstance(value, (list, tuple)):
+        formatted = [format_history_value(item) for item in value if item not in (None, "")]
+        sep = "; " if any(isinstance(item, dict) for item in value) else ", "
+        return sep.join(formatted) if formatted else "—"
+    return str(value)
+
+
 def comparison_cell_content(label, value, other, side, note="", other_note="", *, always_label=False, status=""):
     content = highlight_comparison(value, other, side, status)
     if label or always_label:
@@ -77,6 +95,7 @@ class WikiRenderer:
         )
         self.environment.filters["slugify"] = slugify
         self.environment.filters["comparison_highlight"] = highlight_comparison
+        self.environment.filters["format_history_value"] = format_history_value
         default_translator = WikiTranslator("enUS")
         self.environment.globals["t"] = default_translator.t
         self.environment.globals["t_or"] = default_translator.t_or

@@ -192,17 +192,22 @@ def item_title(entry: Dict[str, Any], family: str) -> str:
     return entry.get("display_name") or entry.get("id") or entry.get("name") or "Unknown Item"
 
 
-def item_summary(entry: Dict[str, Any], family: str) -> str:
+def item_summary(entry: Dict[str, Any], family: str, t=None) -> str:
+    def tr(key: str, default: str, **kwargs: Any) -> str:
+        if t is None:
+            return default.format(**kwargs) if kwargs else default
+        return t(key, **kwargs)
+
     if family == "runeword":
-        base_items = ", ".join(entry.get("base_items", [])) or "Unknown base"
-        runes = " + ".join(entry.get("runes", [])) or "unknown runes"
+        base_items = ", ".join(entry.get("base_items", [])) or tr("items.unknown_base", "Unknown base")
+        runes = " + ".join(entry.get("runes", [])) or tr("items.unknown_runes", "unknown runes")
         socket_count = len(entry.get("runes", []))
-        socket_text = f"{socket_count}-socket " if socket_count else ""
-        return f"{runes} in {socket_text}{base_items}."
+        socket_text = tr("items.runeword_socket_prefix", "{count}-socket ", count=socket_count) if socket_count else ""
+        return tr("items.runeword_summary", "{runes} in {socket_text}{base_items}.", runes=runes, socket_text=socket_text, base_items=base_items)
     item_type_val = entry.get("item_type", "Item")
     base_item = entry.get("base_item", "Unknown base")
     lvl_req = entry.get("lvl_req", "0")
-    return f"{item_type_val} based on {base_item}. Level requirement {lvl_req}."
+    return tr("items.item_summary", "{item_type} based on {base_item}. Level requirement {level}.", item_type=item_type_val, base_item=base_item, level=lvl_req)
 
 
 def item_search_text(entry: Dict[str, Any], family: str) -> str:
