@@ -109,16 +109,9 @@ class SkillAnalyzerService:
     def get_dam_generic(self, s, lvl, prefix):
         try:
             base = int(s.get(prefix, "0") or "0")
-            p_root = prefix + "Lev" if prefix.startswith("E") else prefix.replace("Dam", "LevDam")
+            # Handles both skill columns ("MinDam") and missile columns ("MinDamage").
+            p_root = prefix + "Lev" if prefix.startswith("E") else re.sub(r"Damage?$", "LevDam", prefix)
             add = sum(int(s.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl))
-            return base + add
-        except: return 0
-
-    def get_missile_dam(self, m, lvl, prefix):
-        try:
-            base = int(m.get(prefix, "0") or "0")
-            p_root = prefix + "Lev" if prefix.startswith("E") else prefix.replace("Damage", "LevDam")
-            add = sum(int(m.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl))
             return base + add
         except: return 0
 
@@ -199,8 +192,8 @@ class SkillAnalyzerService:
                     m = self.missiles.get(m_name.lower())
                     if m:
                         m_type = var[2:]
-                        if m_type == "nm": return self.get_missile_dam(m, lvl, "MinDamage")
-                        if m_type == "xm": return self.get_missile_dam(m, lvl, "MaxDamage")
+                        if m_type == "nm": return self.get_dam_generic(m, lvl, "MinDamage")
+                        if m_type == "xm": return self.get_dam_generic(m, lvl, "MaxDamage")
                         if m_type == "eo": return self.get_dam_generic(m, lvl, "EMin")
                         if m_type == "ey": return self.get_dam_generic(m, lvl, "EMax")
                         if m_type == "rn": return int(m.get("Range", "0") or "0")
