@@ -804,7 +804,9 @@ class WikiContentBuilder:
         }
 
     def _load_class_pages(self) -> List[Dict[str, Any]]:
-        return SkillComparisonService(self._repo, self._retail_repo).class_pages()
+        translator = getattr(self, "_translator", None)
+        t = translator.t if translator is not None else None
+        return SkillComparisonService(self._repo, self._retail_repo, t=t).class_pages()
 
     def _load_area_entries(self) -> List[Dict[str, Any]]:
         if not os.path.isdir(self.game_data_dir):
