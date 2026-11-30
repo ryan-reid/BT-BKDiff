@@ -142,10 +142,10 @@ class CubeAnalyzerService:
     )
     CORRUPTION_RARITY_ORDER: Tuple[str, ...] = ("crf", "mag", "rar", "set", "uni")
 
-    def __init__(self, repo: D2RepositoryProtocol, retail_repo: Optional[D2RepositoryProtocol] = None):
+    def __init__(self, repo: D2RepositoryProtocol, retail_repo: Optional[D2RepositoryProtocol] = None, resolver: Optional[PropertyResolverService] = None):
         self.repo = repo
         self.retail_repo = retail_repo
-        self.resolver = PropertyResolverService(repo)
+        self.resolver = resolver or PropertyResolverService(repo)
         self.armor = {row["code"]: row for row in repo.get_excel_table("armor") if row.get("code")}
         self.weapons = {row["code"]: row for row in repo.get_excel_table("weapons") if row.get("code")}
         self.misc = {row["code"]: row for row in repo.get_excel_table("misc") if row.get("code")}
