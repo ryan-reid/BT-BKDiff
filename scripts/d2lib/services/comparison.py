@@ -1,5 +1,4 @@
 from __future__ import annotations
-import re
 from typing import List, Dict, Optional, Any, Tuple
 from d2lib.repository import normalize_d2_value
 from d2lib.models import ExcelDiffDTO, ItemDiffDTO
@@ -12,34 +11,6 @@ class ItemComparisonService:
 
     def normalize_text(self, s: str) -> str:
         return normalize_d2_text(s)
-
-    def align_properties(self, old_props: List[str], new_props: List[str]) -> List[Tuple[str, str]]:
-        def get_stat_key(s):
-            s = self.normalize_text(s)
-            return re.sub(r'[+-]?\d+(?:-\d+)?', '', s).strip().lower()
-
-        aligned = []
-        old_used, new_used = set(), set()
-        for i, op in enumerate(old_props):
-            onorm = self.normalize_text(op)
-            for j, np in enumerate(new_props):
-                if j in new_used: continue
-                if onorm == self.normalize_text(np):
-                    aligned.append((op, np))
-                    old_used.add(i); new_used.add(j); break
-        for i, op in enumerate(old_props):
-            if i in old_used: continue
-            okey = get_stat_key(op)
-            for j, np in enumerate(new_props):
-                if j in new_used: continue
-                if okey == get_stat_key(np) and okey != "":
-                    aligned.append((op, np))
-                    old_used.add(i); new_used.add(j); break
-        for i, op in enumerate(old_props):
-            if i not in old_used: aligned.append((op, "(removed)"))
-        for j, np in enumerate(new_props):
-            if j not in new_used: aligned.append(("", np))
-        return aligned
 
     @staticmethod
     def _property_signature(prop: Dict[str, Any]) -> Tuple[Any, ...]:
