@@ -7,7 +7,7 @@ from d2lib.services.resolver import PropertyResolverService, collapse_raw_proper
 from d2lib.utils import slugify
 
 
-def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
+def skill_card_context(skill: Dict[str, Any], t=None) -> Dict[str, Any]:
     tooltip = skill["tooltip"]
     base_rows = [tooltip] if tooltip["old"] or tooltip["new"] else []
     base_rows.extend(skill["facts"])
@@ -15,7 +15,7 @@ def skill_card_context(skill: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "title": skill["name"],
         "anchor": skill["slug"],
-        "summary": skill["display_status"].title(),
+        "summary": t("status." + skill["display_status"]) if t else skill["display_status"].title(),
         "status": skill["display_status"],
         "search_text": skill["search_text"],
         "card_quality": "magic",
@@ -70,7 +70,7 @@ def _affix_tier_match(old, new) -> int:
     )
 
 
-def affix_card_contexts(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
+def affix_card_contexts(entry: Dict[str, Any], t=None) -> List[Dict[str, Any]]:
     def _visible_settings(roll):
         entries = roll.get("setting_entries")
         if entries:
@@ -162,7 +162,7 @@ def affix_card_contexts(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
         rolls = (old_roll, new_roll)
         cards.append({
             "title": entry["label"],
-            "summary": status,
+            "summary": t("status." + status.lower()) if t else status,
             "status": status.lower(),
             "search_text": " ".join([
                 entry["label"], status,

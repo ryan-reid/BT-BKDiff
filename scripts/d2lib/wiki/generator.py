@@ -1093,7 +1093,7 @@ class WikiContentBuilder:
                 section["table"]: [
                     card
                     for row in section["comparison_rows"]
-                    for card in affix_card_contexts(row)
+                    for card in affix_card_contexts(row, t=self._translator.t)
                 ]
                 for section in comparison_sections
             }
@@ -1277,7 +1277,7 @@ class WikiContentBuilder:
                 category="class",
                 source_files=page["source_files"],
                 page=page,
-                item_entries={"skill": [skill_card_context(skill) for skill in page["skills"]]},
+                item_entries={"skill": [skill_card_context(skill, t=self._translator.t) for skill in page["skills"]]},
                 item_section_titles={"skill": self._translator.t("nav.skills") if getattr(self, "_translator", None) else "Skills"},
             )
             skill_terms = []
