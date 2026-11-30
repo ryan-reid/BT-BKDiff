@@ -798,5 +798,6 @@
   "recipes.filter.materials": "Runes and Materials",
   "references.group.raw_coverage.title": "Raw Coverage",
   "references.group.raw_coverage.desc": "Every raw Excel txt table detected in the mod data and whether it is mapped into a generated wiki surface.",
-  "references.table.coverage": "Raw Tables"
+  "references.table.coverage": "Raw Tables",
+  "recipes.filter.jewelry": "Gioielli"
 }

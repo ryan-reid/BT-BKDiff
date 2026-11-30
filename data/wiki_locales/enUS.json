@@ -798,5 +798,6 @@
   "recipes.crafting.section.classic-safety.title": "Classic Safety",
   "recipes.crafting.section.classic-safety.summary": "Classic jewel, rune, and perfect gem recipe. Shows fixed Safety properties by item type.",
   "recipes.crafting.section.tablet-safety.title": "Tablet Safety",
-  "recipes.crafting.section.tablet-safety.summary": "Tablet shortcut recipe using the matching crafting tablet. Shows fixed Safety properties by item type."
+  "recipes.crafting.section.tablet-safety.summary": "Tablet shortcut recipe using the matching crafting tablet. Shows fixed Safety properties by item type.",
+  "recipes.filter.jewelry": "Jewelry"
 }
