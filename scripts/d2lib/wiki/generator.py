@@ -1,5 +1,4 @@
 from __future__ import annotations
-from d2lib.services.item_types import ItemTypeTaxonomy
 import json
 import html
 import os
@@ -27,6 +26,7 @@ from d2lib.services import (
     ReferenceAnalyzerService,
 )
 from d2lib.services.items import ItemAnalyzerService
+from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups
 from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.services.recipes import RecipePresentationBuilder
@@ -163,11 +163,17 @@ class WikiContentBuilder:
             self._repo = self._provided_repo
         else:
             self._repo = D2Repository(self.game_data_dir, locale=self.locale)
-        self._taxonomy = ItemTypeTaxonomy(self._repo)
         if self._provided_retail_repo is not None and getattr(self._provided_retail_repo, "locale", self.locale) == self.locale:
             self._retail_repo = self._provided_retail_repo
         else:
             self._retail_repo = D2Repository(self.retail_data_dir, locale=self.locale)
+        # One resolution facade per repo — resolver + taxonomy + base-item names shared.
+        prop_groups_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
+        bk_prop_groups = load_property_groups(self._repo, prop_groups_path)
+        retail_prop_groups = load_property_groups(self._retail_repo, prop_groups_path) or bk_prop_groups
+        self._item_data = ItemDataService(self._repo, bk_prop_groups)
+        self._retail_item_data = ItemDataService(self._retail_repo, retail_prop_groups)
+        self._taxonomy = self._item_data.taxonomy
         self._translator = WikiTranslator(self.locale, repo=self._repo)
         self.site["ui_strings"] = dict(self._translator.strings)
 
@@ -240,12 +246,10 @@ class WikiContentBuilder:
     # ── Data loaders ────────────────────────────────────────────────────────
 
     def _load_base_item_families(self) -> List[BaseItemFamilyDTO]:
-        resolver = PropertyResolverService(self._repo)
-        return BaseItemAnalyzerService(self._repo, resolver).analyze_base_items()
+        return BaseItemAnalyzerService(self._repo, self._item_data.resolver).analyze_base_items()
 
     def _load_retail_base_items(self) -> Dict[str, Any]:
-        retail_resolver = PropertyResolverService(self._retail_repo)
-        retail_families = BaseItemAnalyzerService(self._retail_repo, retail_resolver).analyze_base_items()
+        retail_families = BaseItemAnalyzerService(self._retail_repo, self._retail_item_data.resolver).analyze_base_items()
         return {item["code"]: item for f in retail_families for item in f["members"]}
 
     def _load_monster_groups(self) -> List[MonsterActGroupDTO]:
@@ -255,8 +259,7 @@ class WikiContentBuilder:
         return {item["code"]: item for g in MiscAnalyzerService(self._retail_repo).analyze_misc_items() for item in g["members"]}
 
     def _load_misc_groups(self) -> Tuple[List[MiscGroupDTO], List[MiscGroupDTO]]:
-        resolver = PropertyResolverService(self._repo)
-        groups = MiscAnalyzerService(self._repo, resolver, self._retail_repo).analyze_misc_items()
+        groups = MiscAnalyzerService(self._repo, self._item_data.resolver, self._retail_repo).analyze_misc_items()
         for group in groups:
             for member in group["members"]:
                 member["history"] = item_history(self._history, "base", member, self._history_aliases)
@@ -640,13 +643,16 @@ class WikiContentBuilder:
 
     def _load_reference_pages(self) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         table_names = self._available_excel_tables()
-        group_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
-        property_groups = load_property_groups(self._repo, group_path)
-        retail_property_groups = load_property_groups(self._retail_repo, group_path) or property_groups
-        service = ReferenceAnalyzerService(self._repo, PropertyResolverService(self._repo, property_groups))
-        baseline = ReferenceAnalyzerService(
-            self._retail_repo, PropertyResolverService(self._retail_repo, retail_property_groups),
-        )
+        if not hasattr(self, "_item_data"):
+            group_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
+            bk_groups = load_property_groups(self._repo, group_path)
+            self._item_data = ItemDataService(self._repo, bk_groups)
+            self._retail_item_data = ItemDataService(
+                self._retail_repo,
+                load_property_groups(self._retail_repo, group_path) or bk_groups,
+            )
+        service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
+        baseline = ReferenceAnalyzerService(self._retail_repo, self._retail_item_data.resolver)
         pages = service.build_pages(table_names, baseline=baseline)
         coverage = service.build_coverage(pages, table_names, self._core_raw_table_coverage())
         affixes = next(page for page in pages if page["slug"] == "affixes")
@@ -739,9 +745,14 @@ class WikiContentBuilder:
         if repo is None:
             return items
 
-        fallback_group_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
-        property_groups = load_property_groups(repo, fallback_group_path)
-        resolver = PropertyResolverService(repo, property_groups)
+        if repo is self._repo:
+            resolver = self._item_data.resolver
+        elif repo is self._retail_repo:
+            resolver = self._retail_item_data.resolver
+        else:
+            fallback_group_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
+            property_groups = load_property_groups(repo, fallback_group_path)
+            resolver = PropertyResolverService(repo, property_groups)
         analyzer = ItemAnalyzerService(repo, resolver)
 
         for row in repo.get_excel_table("uniqueitems"):
@@ -1457,12 +1468,8 @@ class WikiContentBuilder:
             set_id = item.get("raw_row", {}).get("set", "Unknown Set")
             set_families.setdefault(set_id, []).append(item)
 
-        prop_groups_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
-        prop_groups = load_property_groups(self._repo, prop_groups_path)
-        retail_prop_groups = load_property_groups(self._retail_repo, prop_groups_path) or prop_groups
-
-        resolver_bk = PropertyResolverService(self._repo, prop_groups)
-        resolver_rt = PropertyResolverService(self._retail_repo, retail_prop_groups)
+        resolver_bk = self._item_data.resolver
+        resolver_rt = self._retail_item_data.resolver
 
         retail_sets = self._sets_lookup(self._retail_repo)
         bk_sets = self._sets_lookup(self._repo)
