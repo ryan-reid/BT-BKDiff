@@ -11,6 +11,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, resolve_property_sequence
+from d2lib.services.slots import iter_property_slots
 
 
 class AffixTier(NamedTuple):
@@ -681,16 +682,15 @@ class ReferenceAnalyzerService:
         max_suffix: str,
         count: int,
     ) -> List[Dict[str, Any]]:
-        raw_props = [
-            (
-                str(row.get(f"{prefix}{index}{code_suffix}", "")).strip(),
-                str(row.get(f"{prefix}{index}{param_suffix}", "")).strip(),
-                str(row.get(f"{prefix}{index}{min_suffix}", "")).strip(),
-                str(row.get(f"{prefix}{index}{max_suffix}", "")).strip(),
-            )
-            for index in range(1, count + 1)
-            if str(row.get(f"{prefix}{index}{code_suffix}", "")).strip()
-        ]
+        raw_props = list(iter_property_slots(
+            row,
+            f"{prefix}{{i}}{code_suffix}",
+            f"{prefix}{{i}}{param_suffix}",
+            f"{prefix}{{i}}{min_suffix}",
+            f"{prefix}{{i}}{max_suffix}",
+            count,
+            skip=(),
+        ))
         properties: List[Dict[str, Any]] = []
         cold_duration = None
         for code, param, min_val, max_val in collapse_raw_properties(raw_props):

@@ -10,7 +10,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
-from d2lib.services.resolver import calculate_poison_damage_total
+from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, parse_param_pair
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
@@ -60,16 +60,40 @@ _PRINTF_TOKEN_RE = re.compile(r"%\+?d")
 _PLACEHOLDER_STRIP_RE = re.compile(r"%\+?d\s*[-~]\s*%\+?d|-%\+?d|%\+?d(?:%%|%)?|%s")
 
 
-def parse_param_pair(digits: str) -> Tuple[int, int]:
-    """Resolves D2 skills.txt two-digit Param pair encoding (including D2R 91->9/10 and 21->11/12)."""
-    clean = str(digits or "").strip()
-    if clean == "91":
-        return (9, 10)
-    if clean == "21":
-        return (11, 12)
-    if len(clean) >= 2:
-        return (int(clean[0]), int(clean[1:]))
-    return (0, 0)
+def _level_bracket(level: int, thresholds: Tuple[int, ...] = (8, 16, 22, 28)) -> int:
+    """Return the 1-based D2 skills.txt level bracket for a character level."""
+    for idx, threshold in enumerate(thresholds, start=1):
+        if level < threshold:
+            return idx
+    return len(thresholds) + 1
+
+
+def _resolve_shared_symbol(s: Dict[str, str], lvl: int, var: str, *, floor_dm: bool = False) -> Tuple[Any, bool]:
+    """Resolve symbols whose formula is identical across both formula engines.
+
+    Returns ``(value, handled)``. ``floor_dm`` selects integer floor rounding for
+    ``dm`` (the export/skill-tree engine) vs float division (the display engine).
+    """
+    ln_m = re.match(r"ln(\d+)", var)
+    if ln_m:
+        p1, p2 = parse_param_pair(ln_m.group(1))
+        return int(s.get(f"Param{p1}", "0") or "0") + (lvl - 1) * int(s.get(f"Param{p2}", "0") or "0"), True
+    dm_m = re.match(r"dm(\d+)", var)
+    if dm_m:
+        p1_idx, p2_idx = parse_param_pair(dm_m.group(1))
+        p1 = int(s.get(f"Param{p1_idx}", "0") or "0")
+        p2 = int(s.get(f"Param{p2_idx}", "0") or "0")
+        if floor_dm:
+            return ((110 * lvl) * (p2 - p1)) // (100 * (lvl + 6)) + p1, True
+        return ((110.0 * lvl) * (p2 - p1)) / (100.0 * (lvl + 6)) + p1, True
+    if var in ("mps", "usmc"):
+        val = max(
+            int(s.get("minmana", "0") or "0"),
+            int(s.get("mana", "0") or "0") + int(s.get("lvlmana", "0") or "0") * (lvl - 1),
+        )
+        shift = int(s.get("manashift", "8") or "8")
+        return val / (2 ** (8 - shift)), True
+    return None, False
 
 
 class SkillAnalyzerService:
@@ -85,28 +109,9 @@ class SkillAnalyzerService:
     def get_dam_generic(self, s, lvl, prefix):
         try:
             base = int(s.get(prefix, "0") or "0")
-            p_root = prefix + "Lev" if prefix.startswith("E") else prefix.replace("Dam", "LevDam")
-            add = 0
-            for i in range(1, lvl):
-                if i < 8: add += int(s.get(f"{p_root}1", "0") or "0")
-                elif i < 16: add += int(s.get(f"{p_root}2", "0") or "0")
-                elif i < 22: add += int(s.get(f"{p_root}3", "0") or "0")
-                elif i < 28: add += int(s.get(f"{p_root}4", "0") or "0")
-                else: add += int(s.get(f"{p_root}5", "0") or "0")
-            return base + add
-        except: return 0
-
-    def get_missile_dam(self, m, lvl, prefix):
-        try:
-            base = int(m.get(prefix, "0") or "0")
-            p_root = prefix + "Lev" if prefix.startswith("E") else prefix.replace("Damage", "LevDam")
-            add = 0
-            for i in range(1, lvl):
-                if i < 8: add += int(m.get(f"{p_root}1", "0") or "0")
-                elif i < 16: add += int(m.get(f"{p_root}2", "0") or "0")
-                elif i < 22: add += int(m.get(f"{p_root}3", "0") or "0")
-                elif i < 28: add += int(m.get(f"{p_root}4", "0") or "0")
-                else: add += int(m.get(f"{p_root}5", "0") or "0")
+            # Handles both skill columns ("MinDam") and missile columns ("MinDamage").
+            p_root = prefix + "Lev" if prefix.startswith("E") else re.sub(r"Damage?$", "LevDam", prefix)
+            add = sum(int(s.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl))
             return base + add
         except: return 0
 
@@ -139,14 +144,8 @@ class SkillAnalyzerService:
             l2 = int(l2_raw) if l2_raw else l1
             l3_raw = str(s.get("ELevLen3", "") or "").strip()
             l3 = int(l3_raw) if l3_raw else l2
-            add = 0
-            for i in range(1, int(lvl)):
-                if i < 8:
-                    add += l1
-                elif i < 16:
-                    add += l2
-                else:
-                    add += l3
+            vals = (l1, l2, l3)
+            add = sum(vals[_level_bracket(i, (8, 16)) - 1] for i in range(1, int(lvl)))
             return base + add
         except Exception:
             return 0
@@ -165,23 +164,14 @@ class SkillAnalyzerService:
         if depth > 15: return 0
         try:
             def p(n): return int(s.get(f"Param{n}", "0") or "0")
-            ln_m = re.match(r"ln(\d+)", var)
-            if ln_m:
-                p1, p2 = parse_param_pair(ln_m.group(1))
-                return p(p1) + (lvl - 1) * p(p2)
-            dm_m = re.match(r"dm(\d+)", var)
-            if dm_m:
-                p1, p2 = parse_param_pair(dm_m.group(1))
-                return ((110 * lvl) * (p(p2) - p(p1))) // (100 * (lvl + 6)) + p(p1)
+            shared, handled = _resolve_shared_symbol(s, lvl, var, floor_dm=True)
+            if handled:
+                return shared
             if var in ["macr","madm","math"]:
                 off = 1 if var=="macr" else (3 if var=="madm" else 5)
                 return p(off) + (lvl - 1) * p(off+1)
             if var == "edln":
                 return self.get_elen_generic(s, lvl)
-            if var in ["mps", "usmc"]:
-                val = max(int(s.get("minmana", "0") or "0"), int(s.get("mana", "0") or "0") + int(s.get("lvlmana", "0") or "0") * (lvl - 1))
-                shift = int(s.get("manashift", "8") or "8")
-                return val / (2**(8 - shift))
             if var == "toht": return int(s.get("ToHit", "0") or "0") + int(s.get("LevToHit", "0") or "0") * (lvl - 1)
             if var == "pnma": return self.get_dam_generic(s, lvl, "MinDam")
             if var == "pxma": return self.get_dam_generic(s, lvl, "MaxDam")
@@ -193,7 +183,7 @@ class SkillAnalyzerService:
             if var in ["enms", "exms", "edns", "edxs"]:
                 base = self.get_dam_generic(s, lvl, "EMin" if var in ["enms","edns"] else "EMax")
                 elen = self.get_elen_generic(s, lvl)
-                val = (base * elen) / 256.0
+                val = calculate_poison_damage_total(base, elen)
                 return val * self.get_synergy_mult(s, blvl) * self.get_mastery_mult(s, lvl)
             if var == "mael": return (self.get_mastery_mult(s, lvl) - 1.0) * 100.0
             if desc_row and var.startswith("m") and len(var)==4:
@@ -202,8 +192,8 @@ class SkillAnalyzerService:
                     m = self.missiles.get(m_name.lower())
                     if m:
                         m_type = var[2:]
-                        if m_type == "nm": return self.get_missile_dam(m, lvl, "MinDamage")
-                        if m_type == "xm": return self.get_missile_dam(m, lvl, "MaxDamage")
+                        if m_type == "nm": return self.get_dam_generic(m, lvl, "MinDamage")
+                        if m_type == "xm": return self.get_dam_generic(m, lvl, "MaxDamage")
                         if m_type == "eo": return self.get_dam_generic(m, lvl, "EMin")
                         if m_type == "ey": return self.get_dam_generic(m, lvl, "EMax")
                         if m_type == "rn": return int(m.get("Range", "0") or "0")
@@ -381,17 +371,7 @@ class SkillAnalyzerService:
             base = float(val_raw)
             add = 0.0
             for i in range(1, int(lvl)):
-                idx = 1
-                if i < 8:
-                    idx = 1
-                elif i < 16:
-                    idx = 2
-                elif i < 22:
-                    idx = 3
-                elif i < 28:
-                    idx = 4
-                else:
-                    idx = 5
+                idx = _level_bracket(i)
 
                 l_val = 0.0
                 found_lev = False
@@ -436,19 +416,10 @@ class SkillAnalyzerService:
                 return float(s.get(f"Param{var[3:]}", "0") or '0')
             if var.startswith('pa'):
                 return float(s.get(f"Param{var[2:]}", "0") or '0')
-            ln_match = re.match(r'ln(\d+)', var)
-            if ln_match:
-                p1_idx, p2_idx = parse_param_pair(ln_match.group(1))
-                p1 = float(s.get(f"Param{p1_idx}", 0) or 0)
-                p2 = float(s.get(f"Param{p2_idx}", 0) or 0)
-                return p1 + (lvl - 1) * p2
-            dm_match = re.match(r'dm(\d+)', var)
-            if dm_match:
-                p1_idx, p2_idx = parse_param_pair(dm_match.group(1))
-                p1 = float(s.get(f"Param{p1_idx}", 0) or 0)
-                p2 = float(s.get(f"Param{p2_idx}", 0) or 0)
-                return ((110.0 * lvl) * (p2 - p1)) / (100.0 * (lvl + 6)) + p1
-            if var in ['mps', 'usmc', 'manc', 'manv']:
+            shared, handled = _resolve_shared_symbol(s, lvl, var)
+            if handled:
+                return float(shared)
+            if var in ['manc', 'manv']:
                 m = float(s.get('mana', '0') or '0')
                 lm = float(s.get('lvlmana', '0') or '0')
                 shift = int(s.get('manashift', '8') or '8')
@@ -486,8 +457,7 @@ class SkillAnalyzerService:
                 if var in ['exma', 'edmx', 'pxma', 'exms']:
                     prefix = 'EMax' if 'e' in var else 'MaxDam'
                 val = self.get_display_raw_value(s, lvl, prefix)
-                shift = int(s.get('HitShift', '8') or '8')
-                res = val * (2.0 ** shift)
+                res = apply_hitshift(val, int(s.get('HitShift', '8') or '8'))
                 if use_synergy:
                     res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels)
                 return res
@@ -505,8 +475,7 @@ class SkillAnalyzerService:
                         val = self.get_display_raw_value(m, lvl, value_map.get(var[2:], ''))
                         if var[2:] == 'rn':
                             return val
-                        shift = int(m.get('HitShift', '8') or '8')
-                        res = val * (2.0 ** shift)
+                        res = apply_hitshift(val, int(m.get('HitShift', '8') or '8'))
                         if use_synergy and var[2:] in ['eo', 'ey', 'nm', 'xm']:
                             res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels)
                         return res
@@ -681,7 +650,7 @@ class SkillAnalyzerService:
             calc_str = str(calc).replace(' ', '')
             calc_lower = calc_str.lower()
             if '/256' not in calc_str and abs(val) > 100 and any(x in calc_str for x in ['enma', 'exma', 'edmn', 'edmx', 'm1eo', 'm1ey', 'pnma', 'pxma', 'enms', 'exms']):
-                val /= 256.0
+                val = apply_hitshift(val, -8)
             if line_id in _RANGE_DESCLINES and 'edln' not in calc_lower and 'len' not in calc_lower:
                 etype = str(skill.get('EType', '') or '').strip().lower()
                 elen = self.get_display_raw_value(skill, lvl, 'ELen')
@@ -694,7 +663,7 @@ class SkillAnalyzerService:
                 if etype == 'pois' and elen > 0:
                     val = calculate_poison_damage_total(val, elen)
             if line_id == '12':
-                val /= 25.0
+                val /= FRAMES_PER_SECOND
             elif line_id in {'31', '36'} and apply_divisor and c2:
                 try:
                     divisor = float(c2)

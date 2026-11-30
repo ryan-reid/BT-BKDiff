@@ -4,6 +4,7 @@ from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_canonic
 from d2lib.models import MiscItemDTO, MiscGroupDTO
 from d2lib.services.item_types import ItemTypeTaxonomy
 from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
+from d2lib.services.slots import iter_property_slots
 from d2lib.services.base import _status_for_row, socket_slot_labels
 from d2lib.utils import slugify
 
@@ -269,17 +270,15 @@ class MiscAnalyzerService:
         effects: Dict[str, List[str]] = {}
         effects_by_slot: Dict[str, List[str]] = {}
         for slot_key, prefix in slot_prefixes:
-            raw_slot_props = [
-                (
-                    gem_row.get(f"{prefix}{i}Code", "").strip(),
-                    gem_row.get(f"{prefix}{i}Param", ""),
-                    gem_row.get(f"{prefix}{i}Min", ""),
-                    gem_row.get(f"{prefix}{i}Max", ""),
-                )
-                for i in range(1, 4)
-                if gem_row.get(f"{prefix}{i}Code", "").strip()
-                and gem_row.get(f"{prefix}{i}Code", "").strip() != "0"
-            ]
+            raw_slot_props = list(iter_property_slots(
+                gem_row,
+                prefix + "{i}" + "Code",
+                prefix + "{i}" + "Param",
+                prefix + "{i}" + "Min",
+                prefix + "{i}" + "Max",
+                3,
+                skip=("0",),
+            ))
             slot_effects = [
                 dto["resolved_text"]
                 for dto in resolve_property_sequence(self.resolver, raw_slot_props)

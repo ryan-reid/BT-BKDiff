@@ -12,6 +12,7 @@ from d2lib.models import AnalyzedItemDTO, PartialSetBonusDTO, RunewordDTO, BaseI
 from d2lib.services.base import socket_slot_labels
 from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
 from d2lib.services.item_types import ItemTypeTaxonomy
+from d2lib.services.slots import iter_property_slots
 
 
 class ItemAnalyzerService:
@@ -91,11 +92,7 @@ class ItemAnalyzerService:
     def analyze_unique(self, row: Dict[str, str]) -> AnalyzedItemDTO:
         idx = row.get('index', '').strip()
         item_code = row.get('code', '').strip()
-        raw_props = [
-            (row.get(f'prop{i}', ''), row.get(f'par{i}', ''), row.get(f'min{i}', ''), row.get(f'max{i}', ''))
-            for i in range(1, 13)
-            if row.get(f'prop{i}', '').strip() and row.get(f'prop{i}', '').strip() != 'xxx'
-        ]
+        raw_props = list(iter_property_slots(row, "prop{i}", "par{i}", "min{i}", "max{i}", 12))
         props = resolve_property_sequence(self.resolver, raw_props)
         return {
             "id": idx, "display_name": self.repo.get_string(idx),
@@ -121,11 +118,7 @@ class ItemAnalyzerService:
                     rune_levels.append(int(self.misc.get(r_code, {}).get("levelreq", "") or 0))
                 except ValueError:
                     pass
-        raw_props = [
-            (row.get(f'T1Code{i}', ''), row.get(f'T1Param{i}', ''), row.get(f'T1Min{i}', ''), row.get(f'T1Max{i}', ''))
-            for i in range(1, 8)
-            if row.get(f'T1Code{i}', '').strip() and row.get(f'T1Code{i}', '').strip() != 'xxx'
-        ]
+        raw_props = list(iter_property_slots(row, "T1Code{i}", "T1Param{i}", "T1Min{i}", "T1Max{i}", 7))
         props = resolve_property_sequence(self.resolver, raw_props)
 
         base_type_codes: List[str] = []
@@ -179,17 +172,14 @@ class ItemAnalyzerService:
                 if not gem_row:
                     continue
 
-                raw_rune_props = [
-                    (
-                        gem_row.get(f'{socket_group}Mod{slot}Code', '').strip(),
-                        gem_row.get(f'{socket_group}Mod{slot}Param', ''),
-                        gem_row.get(f'{socket_group}Mod{slot}Min', ''),
-                        gem_row.get(f'{socket_group}Mod{slot}Max', ''),
-                    )
-                    for slot in range(1, 4)
-                    if gem_row.get(f'{socket_group}Mod{slot}Code', '').strip()
-                    and gem_row.get(f'{socket_group}Mod{slot}Code', '').strip() != 'xxx'
-                ]
+                raw_rune_props = list(iter_property_slots(
+                    gem_row,
+                    f"{socket_group}Mod" + "{i}" + "Code",
+                    f"{socket_group}Mod" + "{i}" + "Param",
+                    f"{socket_group}Mod" + "{i}" + "Min",
+                    f"{socket_group}Mod" + "{i}" + "Max",
+                    3,
+                ))
                 properties = resolve_property_sequence(self.resolver, raw_rune_props)
 
                 if properties:

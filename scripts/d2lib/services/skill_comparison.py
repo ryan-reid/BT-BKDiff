@@ -17,7 +17,7 @@ from d2lib.repository import (
     resolve_element_name,
     resolve_localized_string,
 )
-from d2lib.services.skills import parse_param_pair
+from d2lib.game_math import parse_param_pair
 from d2lib.utils import slugify
 
 
