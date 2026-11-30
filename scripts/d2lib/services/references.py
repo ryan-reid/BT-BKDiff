@@ -10,6 +10,7 @@ from d2lib.repository import (
     resolve_difficulty_name,
     resolve_localized_string,
 )
+from d2lib.models import PropertySignature
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, resolve_property_sequence
 from d2lib.services.slots import iter_property_slots
 
@@ -24,7 +25,7 @@ class AffixTier(NamedTuple):
     property_details: Tuple[Dict[str, Any], ...] = ()
     excludes: Optional[Dict[str, str]] = None
     setting_entries: Tuple[Tuple[str, str], ...] = ()
-    property_signatures: Tuple[Tuple[str, str, str, str], ...] = ()
+    property_signatures: Tuple[PropertySignature, ...] = ()
     setting_signatures: Tuple[Tuple[str, str], ...] = ()
 
 
@@ -206,7 +207,7 @@ class ReferenceAnalyzerService:
                     "item_types": tier.item_types,
                     "excludes": dict(tier.excludes or {}),
                     "setting_entries": list(tier.setting_entries),
-                    "property_signatures": [list(sig) for sig in tier.property_signatures],
+                    "property_signatures": [sig.as_dict() for sig in tier.property_signatures],
                     "setting_signatures": [list(sig) for sig in tier.setting_signatures],
                     "spawnable": tier.spawnable,
                     "can_roll_on_rares": tier.can_roll_on_rares,
@@ -298,7 +299,7 @@ class ReferenceAnalyzerService:
         for row in self.repo.get_excel_table(table):
             name = row.get("Name", "")
 
-            def _prop_canon_key(prop: Dict[str, Any]) -> Tuple[str, str, str, str]:
+            def _prop_canon_key(prop: Dict[str, Any]) -> PropertySignature:
                 c_code = str(prop.get("canonical_code") or prop.get("code") or "").strip().casefold()
                 p_raw = prop.get("parameter_key")
                 if p_raw in (None, ""):
@@ -306,7 +307,7 @@ class ReferenceAnalyzerService:
                 p_key = str(p_raw or "").strip().casefold()
                 min_v = str(prop.get("min_val", "") or "").strip()
                 max_v = str(prop.get("max_val", "") or "").strip()
-                return (c_code, p_key, min_v, max_v)
+                return PropertySignature(c_code, p_key, min_v, max_v)
 
             property_details = sorted(self._properties(row, "mod"), key=_prop_canon_key)
             properties = tuple(prop["text"] for prop in property_details)

@@ -1,5 +1,44 @@
 from __future__ import annotations
-from typing import List, Dict, TypedDict, Optional, Any
+from typing import List, Dict, TypedDict, Optional, Any, NamedTuple, Tuple
+
+
+class PropertySignature(NamedTuple):
+    """Typed property signature separating identity (code) from value (param/min/max)."""
+
+    code: str
+    param: str
+    min_val: str
+    max_val: str
+
+    @property
+    def identity(self) -> Tuple[str, str]:
+        """Matching key (which before/after property pairs up).
+
+        Duration (param) is a *value* for poison/cold, not part of the identity,
+        so those match by code alone; everything else matches by code + param.
+        """
+        if self.code in {"dmg-pois", "dmg-cold"}:
+            return (self.code, "")
+        return (self.code, self.param)
+
+    @property
+    def value(self) -> Tuple[str, str, str]:
+        """Value portion (param + min + max), for change detection."""
+        return (self.param, self.min_val, self.max_val)
+
+    def as_dict(self) -> Dict[str, str]:
+        """Keyed JSON form (no positional arrays)."""
+        return {"code": self.code, "param": self.param, "min_val": self.min_val, "max_val": self.max_val}
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "PropertySignature":
+        return cls(
+            str(data.get("code", "") or ""),
+            str(data.get("param", "") or ""),
+            str(data.get("min_val", "") or ""),
+            str(data.get("max_val", "") or ""),
+        )
+
 
 class _PropertyDTORequired(TypedDict):
     code: str
