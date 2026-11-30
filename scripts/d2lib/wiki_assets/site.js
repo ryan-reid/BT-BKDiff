@@ -270,7 +270,7 @@ function wireStaticSearch() {
   const pageSearch = document.querySelector("#page-search");
   const hasLandingCards = Boolean(document.querySelector(".guide-card"));
   const searchInput = pageSearch || (hasLandingCards ? document.querySelector("#mast-search-input") : null);
-  const cards = Array.from(document.querySelectorAll(".item-card, .base-item-card, .recipe-card, .guide-card, .set-piece, .corruption-summary-card, .portal[data-skill-class]"));
+  const cards = Array.from(document.querySelectorAll(".item-card, .base-item-card, .recipe-card, .guide-card, .link-card[data-search], .set-piece, .corruption-summary-card, .portal[data-skill-class]"));
   const tableRows = Array.from(document.querySelectorAll("tbody tr[data-search]"));
   const sections = Array.from(document.querySelectorAll(".recipe-group, .recipe-group-section, .misc-group-section, .family-container, .set-block"));
   const filterButtons = Array.from(document.querySelectorAll("[data-recipe-filter], [data-search-filter]"));
@@ -357,7 +357,7 @@ function wireStaticSearch() {
     // Hide/show parent sections based on children or section metadata
     sections.forEach((section) => {
       const sectionMatch = matchesFilter(section) && matchesSearch(section, query);
-      const hasVisibleChildren = Array.from(section.querySelectorAll(".item-card, .base-item-card, .recipe-card, .guide-card, .set-piece, .corruption-summary-card, tbody tr[data-search]"))
+      const hasVisibleChildren = Array.from(section.querySelectorAll(".item-card, .base-item-card, .recipe-card, .guide-card, .link-card[data-search], .set-piece, .corruption-summary-card, tbody tr[data-search]"))
         .some(child => !child.hidden && child.style.display !== "none");
       
       const shouldShow = sectionMatch || hasVisibleChildren;

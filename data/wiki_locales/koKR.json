@@ -763,5 +763,18 @@
   "recipes.crafting.section.classic-safety.title": "클래식 안전",
   "recipes.crafting.section.classic-safety.summary": "주얼, 룬, 최상급 보석을 사용하는 기본 조합식입니다. 아이템 유형별 고정 안전 속성을 표시합니다.",
   "recipes.crafting.section.tablet-safety.title": "석판 안전",
-  "recipes.crafting.section.tablet-safety.summary": "해당 제작 석판을 사용하는 단축 조합식입니다. 아이템 유형별 고정 안전 속성을 표시합니다."
+  "recipes.crafting.section.tablet-safety.summary": "해당 제작 석판을 사용하는 단축 조합식입니다. 아이템 유형별 고정 안전 속성을 표시합니다.",
+  "history.reason.absent": "This item is not present in this source revision.",
+  "history.reason.duplicate": "This revision contains duplicate item identities.",
+  "history.reason.misc_unsurfaced": "This misc item is not surfaced in the comparison.",
+  "history.reason.reconstruct_failed": "Stats cannot be reconstructed for this revision: {error}",
+  "history.reason.not_analyzed": "Not analyzed.",
+  "history.shared_set_bonus_pieces": "Shared set bonus ({count} pieces): {text}",
+  "history.shared_set_bonus_full": "Shared set bonus (full set): {text}",
+  "items.with_partner": "(With {partner})",
+  "items.with_items": "(With {count} Items)",
+  "sets.piece_summary": "A {count}-piece set.",
+  "classes.skills_count": "{count} skills",
+  "items.drop_item_level": "item {level}",
+  "items.drop_base_level": "base {level}"
 }

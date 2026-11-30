@@ -763,5 +763,18 @@
   "recipes.crafting.section.classic-safety.title": "经典 安全",
   "recipes.crafting.section.classic-safety.summary": "使用珠宝、符文与无瑕完美宝石的经典配方。按物品类型显示固定的安全属性。",
   "recipes.crafting.section.tablet-safety.title": "石板 安全",
-  "recipes.crafting.section.tablet-safety.summary": "使用对应制作石板的快捷配方。按物品类型显示固定的安全属性。"
+  "recipes.crafting.section.tablet-safety.summary": "使用对应制作石板的快捷配方。按物品类型显示固定的安全属性。",
+  "history.reason.absent": "This item is not present in this source revision.",
+  "history.reason.duplicate": "This revision contains duplicate item identities.",
+  "history.reason.misc_unsurfaced": "This misc item is not surfaced in the comparison.",
+  "history.reason.reconstruct_failed": "Stats cannot be reconstructed for this revision: {error}",
+  "history.reason.not_analyzed": "Not analyzed.",
+  "history.shared_set_bonus_pieces": "Shared set bonus ({count} pieces): {text}",
+  "history.shared_set_bonus_full": "Shared set bonus (full set): {text}",
+  "items.with_partner": "(With {partner})",
+  "items.with_items": "(With {count} Items)",
+  "sets.piece_summary": "A {count}-piece set.",
+  "classes.skills_count": "{count} skills",
+  "items.drop_item_level": "item {level}",
+  "items.drop_base_level": "base {level}"
 }

@@ -18,7 +18,7 @@
 <div class="guide-card-grid">
   {% for card in overview.cards %}
   {% set ck = "recipes.card." ~ card.id|replace("-", "_") %}
-  <a class="guide-card" href="{{ card.href }}">
+  <a class="guide-card" href="{{ card.href }}" data-search="{{ card.title }} {{ card.summary }} {{ card.action }}">
     <span class="guide-card-kicker">{{ t_or(ck ~ ".action", card.action) }}</span>
     <h2>{{ t_or(ck ~ ".title", card.title) }}</h2>
     <p>{{ t_or(ck ~ ".summary", card.summary) }}</p>

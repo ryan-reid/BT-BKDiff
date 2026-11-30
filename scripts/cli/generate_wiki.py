@@ -23,6 +23,7 @@ from d2lib.wiki.renderers import HtmlWikiRenderer, WikiOutputWriter, WikiPublish
 from d2lib.wiki.routes import WikiRoutes
 
 _REVISIONS_DATA_RE = re.compile(r"^data/item-revisions/[^/]+/([^/]+)$")
+_LOCALE_BY_CASEFOLD = {code.casefold(): code for code in ALL_D2R_LOCALES}
 
 
 class _RenderedLocale(NamedTuple):
@@ -46,7 +47,7 @@ def parse_locales(locale: str = "enUS", locales: str = "") -> List[str]:
         if item.casefold() == "all":
             expanded.extend(ALL_D2R_LOCALES)
         else:
-            expanded.append(item)
+            expanded.append(_LOCALE_BY_CASEFOLD.get(item.casefold(), item))
     ordered: List[str] = []
     seen = set()
     for item in expanded:

@@ -18,7 +18,7 @@ VOID_TAGS: frozenset[str] = frozenset({
     "input", "link", "meta", "param", "source", "track", "wbr",
 })
 
-RAW_CONTAINER_TAGS: frozenset[str] = frozenset({"script", "style", "svg"})
+RAW_CONTAINER_TAGS: frozenset[str] = frozenset({"script", "style", "svg", "noscript"})
 
 INLINE_HTML_TAGS: frozenset[str] = frozenset({
     "strong", "em", "b", "i", "small", "code", "mark", "span",

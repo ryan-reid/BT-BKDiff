@@ -154,10 +154,12 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 /* ── Stat strip ────────────────────────────────────────────────────────── */
 
 .stat-strip, .stat-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
+  display: grid; gap: 1px;
   background: var(--line); border: 1px solid var(--line);
   border-radius: var(--radius); overflow: hidden;
 }
+.stat-strip { grid-template-columns: repeat(5, 1fr); }
+.stat-grid  { grid-template-columns: repeat(4, 1fr); }
 .stat-cell           { background: var(--surface); padding: 20px 16px; text-align: center; }
 .stat-cell strong    { display: block; font-family: var(--font-display); font-size: 1.9rem; color: var(--gold-bright); }
 .stat-cell span      { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
@@ -236,7 +238,19 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 /* legacy item-card internals — kept for JS-rendered cards */
 .item-card-meta   { display: none; }
 .item-card-family { display: none; }
-.item-card-status { display: none; }
+.item-card-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  background: var(--surface-2);
+  vertical-align: middle;
+}
 .item-card-main   { display: contents; }
 .item-card-main h3{ font-family: var(--font-display); font-size: 0.98rem; color: var(--q-color, var(--text)); margin: 0 0 3px; }
 .item-card-main p { font-size: 0.8rem; color: var(--muted); margin: 0; }
@@ -294,7 +308,7 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 .filter-row   { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .filter-row-stacked { align-items: end; }
 .filter-row label { display: grid; gap: 5px; color: var(--muted); font-size: 0.82rem; }
-.filter-row label > span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); }
+.filter-row label:not(.facet) > span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--faint); }
 .filter-row .filter-wide { flex: 1 1 260px; min-width: min(260px, 100%); }
 .filter-row input[type="search"] {
   width: 100%; background: var(--surface); border: 1px solid var(--line); color: var(--text);
@@ -541,8 +555,10 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 .guide-card p  { margin: 0; color: var(--muted); font-size: 0.86rem; }
 .guide-card-kicker, .guide-card-action { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: var(--gold-deep); }
 
-/* status labels hidden (kept so JS logic works) */
-.item-card-status.is-added, .item-card-status.is-modified, .item-card-status.is-removed { display: none; }
+/* status labels: visible badges on Bestiary/Mercenaries/Misc/Drops */
+.item-card-status.is-added { color: var(--added); border-color: rgba(79,193,46,0.4); background: rgba(79,193,46,0.1); }
+.item-card-status.is-modified { color: var(--gold-bright); border-color: rgba(227,179,65,0.4); background: rgba(227,179,65,0.1); }
+.item-card-status.is-removed { color: var(--removed); border-color: rgba(192,86,63,0.4); background: rgba(192,86,63,0.12); }
 
 /* ── Skill cards ────────────────────────────────────────────────────────── */
 
@@ -968,7 +984,7 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 /* Source history remains usable without JavaScript. */
 .item-history { padding: 10px 14px; font-size: 0.76rem; color: var(--muted); text-align: left; line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
 .history-heading { display: block; color: var(--text); font-weight: 600; }
-.history-open { display: none; margin-top: 6px; color: var(--gold); background: transparent; border: 1px solid var(--border); border-radius: 5px; padding: 5px 9px; cursor: pointer; font: inherit; }
+.history-open { display: none; margin-top: 6px; color: var(--gold); background: transparent; border: 1px solid var(--line-strong); border-radius: 5px; padding: 5px 9px; cursor: pointer; font: inherit; }
 .has-item-revisions .history-open { display: block; }
 .item-revisions-dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); box-sizing: border-box; padding: 20px; background: #17130d; color: var(--text); border: 1px solid #65502c; border-radius: 12px; overflow-y: auto; }
 .item-revisions-dialog::backdrop { background: rgb(0 0 0 / 75%); }

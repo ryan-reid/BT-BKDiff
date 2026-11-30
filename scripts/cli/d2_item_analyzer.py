@@ -7,6 +7,7 @@ from d2lib.repository import D2Repository
 from d2lib.services import PropertyResolverService, ItemAnalyzerService
 from d2lib.services.resolver import load_property_groups
 from d2lib.exporters import MarkdownExporter, JsonExporter
+from d2lib.wiki.item_helpers import should_include_item
 
 class ExportOrchestrator:
     def __init__(self, repo: D2Repository, analyzer: ItemAnalyzerService, exporter: MarkdownExporter, json_exporter: JsonExporter):
@@ -16,19 +17,23 @@ class ExportOrchestrator:
         self.json_exporter = json_exporter
 
     def run_export(self, output_dir: str, export_format: str):
-        # Clear output directory to prevent stale files (e.g. from renamed categories)
-        if os.path.exists(output_dir):
-            import shutil
-            for sub in ["uniques", "sets", "runewords"]:
-                sub_path = os.path.join(output_dir, sub)
-                if os.path.exists(sub_path):
-                    shutil.rmtree(sub_path)
+        # Clear only the active format's files so Markdown and JSON exports persist side by side.
+        ext = "md" if export_format == "markdown" else "json"
+        for sub in ["uniques", "sets", "runewords"]:
+            sub_path = os.path.join(output_dir, sub)
+            if os.path.isdir(sub_path):
+                for root, _dirs, files in os.walk(sub_path):
+                    for name in files:
+                        if name.endswith("." + ext):
+                            os.remove(os.path.join(root, name))
 
         # 1. Uniques
         unique_data: Dict[str, Dict[str, Tuple[str, List[Any]]]] = {}
         for row in self.repo.get_excel_table('uniqueitems'):
             if row.get('disabled') == '1': continue
             item = self.analyzer.analyze_unique(row)
+            if not should_include_item(item, "unique"):
+                continue
             top_group, granular_code, granular_label = self.analyzer.get_unique_export_groups(row)
 
             by_category = unique_data.setdefault(top_group or "other", {})
@@ -48,6 +53,8 @@ class ExportOrchestrator:
         for row in self.repo.get_excel_table('runes'):
             if row.get('complete') != '1': continue
             rw = self.analyzer.analyze_runeword(row)
+            if not should_include_item(rw, "runeword"):
+                continue
             group, base_code, base_label = self.analyzer.get_runeword_export_group(row)
             by_base = rw_data.setdefault(group or "other", {})
             if base_code not in by_base:
@@ -65,6 +72,8 @@ class ExportOrchestrator:
         set_data = {"normal": {}, "expansion": {}}
         for row in self.repo.get_excel_table('setitems'):
             item = self.analyzer.analyze_set_item(row)
+            if not should_include_item(item, "set"):
+                continue
             is_expansion = item.get('is_expansion', False)
             group = "expansion" if is_expansion else "normal"
             

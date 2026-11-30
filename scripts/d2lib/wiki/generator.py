@@ -87,6 +87,20 @@ REPO_ROOT = os.path.abspath(os.path.join(D2LIB_DIR, "..", ".."))
 DEFAULT_GAME_DATA_DIR = os.path.join(REPO_ROOT, "mods", "BKDiablo", "bkdiablo.mpq")
 
 
+def _normalize_source_files(source_files: List[str]) -> List[str]:
+    """Normalize source file paths to repo/data-relative POSIX paths for manifests."""
+    normalized: List[str] = []
+    for path in source_files:
+        p = str(path).replace("\\", "/")
+        for marker in ("/data/global/excel/", "/data/", "/global/excel/"):
+            idx = p.find(marker)
+            if idx != -1:
+                p = p[idx + 1:]
+                break
+        normalized.append(p)
+    return normalized
+
+
 class WikiContentBuilder:
     def __init__(
         self,
@@ -564,6 +578,7 @@ class WikiContentBuilder:
                 "act": act_num,
                 "class_id": first.get("class_id", ""),
                 "name": first["name"],
+                "canonical_group": canonical_group,
                 "variant": first["variant"],
                 "slug": slug,
                 "levels": len(type_rows),
@@ -1022,6 +1037,7 @@ class WikiContentBuilder:
         self.writer.write_text("data/references-raw-coverage.json", json.dumps(coverage, indent=2))
         index_entries = [
             {
+                "slug": page["slug"],
                 "title": page["title"],
                 "description": page["description"],
                 "href": WikiRoutes.route_from_output_path(WikiRoutes.reference_output_path(page["slug"])),
@@ -1056,7 +1072,7 @@ class WikiContentBuilder:
                     for code, label in row["item_types"].items()
                 }
                 for slug in ("affixes", AFFIX_FUNCTIONS_SLUG):
-                    function_page = dict(page, title="Affixes") if slug == "affixes" else page
+                    function_page = dict(page, title="Affixes", slug="affixes") if slug == "affixes" else page
                     self._write_page(
                         title=f"{function_page['title']} | {self.new_label} Wiki",
                         output_path=WikiRoutes.reference_output_path(slug),
@@ -1103,7 +1119,7 @@ class WikiContentBuilder:
                     affix_item_types.items(),
                     key=lambda item: ((self._taxonomy.canonical_label(item[0]) or item[0]).casefold(), item[0]),
                 ),
-                item_section_titles={section["table"]: section["title"] for section in comparison_sections},
+                item_section_titles={section["table"]: self._translator.t_or(f"references.table.{section['table']}", section["title"]) for section in comparison_sections},
                 affix_view="cards" if is_affix_page else None,
             )
 
@@ -1180,7 +1196,7 @@ class WikiContentBuilder:
                 if family == "runeword":
                     entry["rune_requirements"] = self._runeword_rune_requirements(entry, icon_exporter)
                 entry["drop_info"] = self._item_drop_info(entry, family, drop_base_lookup)
-                comparison = item_comparison_context(entry, family, old_entry)
+                comparison = item_comparison_context(entry, family, old_entry, t=self._translator.t)
                 base_stats = []
                 if family in ("unique", "set"):
                     raw_row = entry.get("raw_row", {})
@@ -1272,7 +1288,7 @@ class WikiContentBuilder:
             entries.append({
                 "title": title,
                 "href": href,
-                "summary": f"{len(page['skills'])} skills",
+                "summary": self._translator.t("classes.skills_count", count=len(page["skills"])),
                 "search_text": f"{title} {' '.join(skill_terms)}",
             })
         return entries
@@ -1323,7 +1339,7 @@ class WikiContentBuilder:
             ]
 
             old_entry = old_runewords.get(item_identity(entry, "runeword"))
-            comparison = item_comparison_context(entry, "runeword", old_entry)
+            comparison = item_comparison_context(entry, "runeword", old_entry, t=self._translator.t)
             comparison["rune_property_rows"] = self._rune_property_rows(entry, old_entry)
             rune_filter_terms = []
             rune_requirement_codes = []
@@ -1465,7 +1481,7 @@ class WikiContentBuilder:
                     old_set_id = str(old_item.get("raw_row", {}).get("set") or "").strip()
                     if old_set_id:
                         old_item = {**old_item, "set_name": self._set_display_name(self._retail_repo, retail_sets, old_set_id)}
-                item["comparison"] = item_comparison_context(item, "set", old_item)
+                item["comparison"] = item_comparison_context(item, "set", old_item, t=self._translator.t)
                 item["summary"] = item_summary(item, "set")
                 base_code = item.get("raw_row", {}).get("item", "")
                 item["base_stats"] = self._base_comparison_rows(
@@ -1488,7 +1504,7 @@ class WikiContentBuilder:
                     "id": set_id,
                     "anchor": slugify(set_id),
                     "name": display_name,
-                    "summary": f"A {len(members)}-piece set.",
+                    "summary": self._translator.t("sets.piece_summary", count=len(members)),
                     "set_bonuses": bonus_diffs,
                     "members": members,
                     "status": status,
@@ -1752,17 +1768,18 @@ class WikiContentBuilder:
 
     def _write_page(self, title: str, output_path: str, template_name: str, category: str, source_files: List[str], **context: Any) -> None:
         normalized = output_path.replace("\\", "/")
+        normalized_sources = _normalize_source_files(source_files)
         self.site["pages"].append({
             "kind": os.path.splitext(template_name)[0],
             "title": title,
             "output_path": normalized,
             "template_name": template_name,
             "category": category,
-            "source_files": source_files,
+            "source_files": normalized_sources,
             "payload": context,
         })
         self.writer.generated_paths.add(normalized)
-        self.manifest.append({"title": title, "path": WikiRoutes.route_from_output_path(output_path), "category": category, "sources": source_files})
+        self.manifest.append({"title": title, "path": WikiRoutes.route_from_output_path(output_path), "category": category, "sources": normalized_sources})
 
     # ── Item page context (needs instance state) ─────────────────────────────
 
@@ -1940,8 +1957,7 @@ class WikiContentBuilder:
                 lookup[code] = {"code": code, "name": display_name, "level": to_int(row.get("level")), "source_table": f"{table_name}.txt"}
         return lookup
 
-    @staticmethod
-    def _item_drop_info(entry: Dict[str, Any], family: str, base_lookup: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    def _item_drop_info(self, entry: Dict[str, Any], family: str, base_lookup: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         if family not in {"unique", "set"}:
             return {}
         raw_row = entry.get("raw_row", {}) or {}
@@ -1963,9 +1979,9 @@ class WikiContentBuilder:
 
         parts = []
         if item_level:
-            parts.append(f"item {item_level}")
+            parts.append(self._translator.t("items.drop_item_level", level=item_level))
         if base_level:
-            parts.append(f"base {base_level}")
+            parts.append(self._translator.t("items.drop_base_level", level=base_level))
         detail = f" ({', '.join(parts)})" if parts else ""
         return {
             "drop_level": drop_level,

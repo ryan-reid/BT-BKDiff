@@ -763,5 +763,18 @@
   "recipes.crafting.section.classic-safety.title": "Seguridad clásica",
   "recipes.crafting.section.classic-safety.summary": "Receta clásica con joya, runa y gema perfecta. Muestra las propiedades fijas de Seguridad por tipo de objeto.",
   "recipes.crafting.section.tablet-safety.title": "Tablilla: Seguridad",
-  "recipes.crafting.section.tablet-safety.summary": "Receta rápida usando la tablilla de fabricación correspondiente. Muestra las propiedades fijas de Seguridad por tipo de objeto."
+  "recipes.crafting.section.tablet-safety.summary": "Receta rápida usando la tablilla de fabricación correspondiente. Muestra las propiedades fijas de Seguridad por tipo de objeto.",
+  "history.reason.absent": "This item is not present in this source revision.",
+  "history.reason.duplicate": "This revision contains duplicate item identities.",
+  "history.reason.misc_unsurfaced": "This misc item is not surfaced in the comparison.",
+  "history.reason.reconstruct_failed": "Stats cannot be reconstructed for this revision: {error}",
+  "history.reason.not_analyzed": "Not analyzed.",
+  "history.shared_set_bonus_pieces": "Shared set bonus ({count} pieces): {text}",
+  "history.shared_set_bonus_full": "Shared set bonus (full set): {text}",
+  "items.with_partner": "(With {partner})",
+  "items.with_items": "(With {count} Items)",
+  "sets.piece_summary": "A {count}-piece set.",
+  "classes.skills_count": "{count} skills",
+  "items.drop_item_level": "item {level}",
+  "items.drop_base_level": "base {level}"
 }
