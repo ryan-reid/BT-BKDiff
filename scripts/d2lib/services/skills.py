@@ -10,7 +10,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
-from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, parse_param_pair
+from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, diminishing_return, parse_param_pair
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
@@ -68,11 +68,10 @@ def _level_bracket(level: int, thresholds: Tuple[int, ...] = (8, 16, 22, 28)) ->
     return len(thresholds) + 1
 
 
-def _resolve_shared_symbol(s: Dict[str, str], lvl: int, var: str, *, floor_dm: bool = False) -> Tuple[Any, bool]:
+def _resolve_shared_symbol(s: Dict[str, str], lvl: int, var: str) -> Tuple[Any, bool]:
     """Resolve symbols whose formula is identical across both formula engines.
 
-    Returns ``(value, handled)``. ``floor_dm`` selects integer floor rounding for
-    ``dm`` (the export/skill-tree engine) vs float division (the display engine).
+    Returns ``(value, handled)``.
     """
     ln_m = re.match(r"ln(\d+)", var)
     if ln_m:
@@ -83,16 +82,20 @@ def _resolve_shared_symbol(s: Dict[str, str], lvl: int, var: str, *, floor_dm: b
         p1_idx, p2_idx = parse_param_pair(dm_m.group(1))
         p1 = int(s.get(f"Param{p1_idx}", "0") or "0")
         p2 = int(s.get(f"Param{p2_idx}", "0") or "0")
-        if floor_dm:
-            return ((110 * lvl) * (p2 - p1)) // (100 * (lvl + 6)) + p1, True
-        return ((110.0 * lvl) * (p2 - p1)) / (100.0 * (lvl + 6)) + p1, True
-    if var in ("mps", "usmc"):
+        return diminishing_return(lvl, p1, p2), True
+    if var == "mps":
+        # Mana per second (D2MOO case 22): ((25*Mana + (lvl-1)*LevelMana)/2) << ManaShift >> 8
+        val = ((25 * int(s.get("mana", "0") or "0")) + int(s.get("lvlmana", "0") or "0") * (lvl - 1)) // 2
+        shift = int(s.get("manashift", "8") or "8")
+        return apply_hitshift(float(val), shift - 8), True
+    if var == "usmc":
+        # Mana cost (D2MOO case 21): (Mana + (lvl-1)*LevelMana) << ManaShift >> 8
         val = max(
             int(s.get("minmana", "0") or "0"),
             int(s.get("mana", "0") or "0") + int(s.get("lvlmana", "0") or "0") * (lvl - 1),
         )
         shift = int(s.get("manashift", "8") or "8")
-        return val / (2 ** (8 - shift)), True
+        return apply_hitshift(float(val), shift - 8), True
     return None, False
 
 
@@ -164,7 +167,7 @@ class SkillAnalyzerService:
         if depth > 15: return 0
         try:
             def p(n): return int(s.get(f"Param{n}", "0") or "0")
-            shared, handled = _resolve_shared_symbol(s, lvl, var, floor_dm=True)
+            shared, handled = _resolve_shared_symbol(s, lvl, var)
             if handled:
                 return shared
             if var in ["macr","madm","math"]:
