@@ -3,7 +3,7 @@ from difflib import SequenceMatcher
 from itertools import zip_longest
 from typing import Any, Dict, List, Optional, Tuple
 
-from d2lib.models import PropertySignature
+from d2lib.models import PropertySignature, property_identity
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties
 from d2lib.utils import slugify
 
@@ -864,8 +864,7 @@ def set_bonus_comparison(
 
     def _tier_match_key(prop: Dict[str, Any]) -> Tuple[str, str]:
         code = str(prop.get("canonical_code") or prop.get("code") or "").strip().lower()
-        param = "" if code in {"dmg-pois", "dmg-cold"} else _prop_match_param(prop).lower()
-        return code, param
+        return property_identity(code, _prop_match_param(prop).lower())
 
     def _align_props(rt_props: List[Dict[str, Any]], bk_props: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         rt_sigs = [_property_signature(prop) for prop in rt_props]

@@ -2,6 +2,17 @@ from __future__ import annotations
 from typing import List, Dict, TypedDict, Optional, Any, NamedTuple, Tuple
 
 
+def property_identity(code: str, param: str) -> Tuple[str, str]:
+    """Matching key for a property: (code, param), except that poison/cold match by code alone.
+
+    For ``dmg-pois``/``dmg-cold`` the ``param`` is a *duration* (part of the value),
+    not an identity attribute, so it must not break before/after row pairing.
+    """
+    if code in {"dmg-pois", "dmg-cold"}:
+        return (code, "")
+    return (code, param)
+
+
 class PropertySignature(NamedTuple):
     """Typed property signature separating identity (code) from value (param/min/max)."""
 
@@ -12,14 +23,8 @@ class PropertySignature(NamedTuple):
 
     @property
     def identity(self) -> Tuple[str, str]:
-        """Matching key (which before/after property pairs up).
-
-        Duration (param) is a *value* for poison/cold, not part of the identity,
-        so those match by code alone; everything else matches by code + param.
-        """
-        if self.code in {"dmg-pois", "dmg-cold"}:
-            return (self.code, "")
-        return (self.code, self.param)
+        """Matching key (which before/after property pairs up)."""
+        return property_identity(self.code, self.param)
 
     @property
     def value(self) -> Tuple[str, str, str]:
