@@ -2,6 +2,7 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from d2lib.repository import resolve_canonical_string, resolve_localized_string
+from d2lib.services.item_data import _CanonicalRepoView
 from d2lib.services.references import ReferenceAnalyzerService
 from d2lib.services.resolver import PropertyResolverService
 from d2lib.utils import slugify
@@ -102,36 +103,6 @@ def _property_identity(tier, resolver) -> Tuple[Tuple[str, ...], Tuple[Tuple[str
     if {"poisonmindam", "poisonmaxdam"} <= stats:
         stats.discard("poisonlength")
     return tuple(sorted(stats)), tuple(sorted(parameters))
-
-
-class _CanonicalRepoView:
-    """Lightweight read-only view exposing canonical enUS strings from an existing repo."""
-
-    def __init__(self, repo: Any) -> None:
-        self._repo = repo
-        self.mpq_path = getattr(repo, "mpq_path", "")
-        self.strings = dict(getattr(repo, "canonical_strings", None) or {})
-        self.canonical_strings = self.strings
-
-    def get_excel_table(self, table_name: str) -> List[Dict[str, str]]:
-        return self._repo.get_excel_table(table_name)
-
-    def get_string(self, key: str) -> str:
-        if not key:
-            return ""
-        getter = getattr(self._repo, "get_canonical_string", None)
-        if callable(getter):
-            val = getter(key)
-            if val:
-                return val
-        return self._repo.get_string(key)
-
-    def get_canonical_string(self, key: str) -> str:
-        return self.get_string(key)
-
-    def load_tsv(self, file_path: str) -> List[Dict[str, str]]:
-        loader = getattr(self._repo, "load_tsv", None)
-        return loader(file_path) if callable(loader) else []
 
 
 def _canonical_resolver_for(resolver: Any) -> Optional[PropertyResolverService]:

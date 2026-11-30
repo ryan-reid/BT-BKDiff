@@ -4,7 +4,8 @@ import sys
 import json
 from typing import List, Dict, Optional, Tuple, Any
 from d2lib.repository import D2Repository
-from d2lib.services import PropertyResolverService, ItemAnalyzerService
+from d2lib.services import ItemAnalyzerService
+from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups
 from d2lib.exporters import MarkdownExporter, JsonExporter
 from d2lib.wiki.item_helpers import should_include_item
@@ -99,8 +100,8 @@ def run(mpq_path: str, output_dir: str, export_format: str, repo: Optional[D2Rep
         prop_groups_path = os.path.join(os.path.dirname(scripts_dir), "data", "propertygroups.txt")
         property_groups = load_property_groups(repo, prop_groups_path)
     
-    resolver = PropertyResolverService(repo, property_groups)
-    analyzer = ItemAnalyzerService(repo, resolver)
+    item_data = ItemDataService(repo, property_groups)
+    analyzer = ItemAnalyzerService(repo, item_data.resolver)
     
     orchestrator = ExportOrchestrator(repo, analyzer, MarkdownExporter(), JsonExporter())
     orchestrator.run_export(output_dir, export_format)
@@ -121,8 +122,8 @@ def main() -> None:
         repo = D2Repository(args.mpq)
         scripts_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         prop_groups_path = os.path.join(os.path.dirname(scripts_dir), "data", "propertygroups.txt")
-        resolver = PropertyResolverService(repo, load_property_groups(repo, prop_groups_path))
-        analyzer = ItemAnalyzerService(repo, resolver)
+        item_data = ItemDataService(repo, load_property_groups(repo, prop_groups_path))
+        analyzer = ItemAnalyzerService(repo, item_data.resolver)
         for row in repo.get_excel_table('uniqueitems'):
             if args.name.lower() in row.get('index', '').lower():
                 analyzed = analyzer.analyze_unique(row)
