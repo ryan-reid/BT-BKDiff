@@ -3,6 +3,7 @@ from difflib import SequenceMatcher
 from itertools import zip_longest
 from typing import Any, Dict, List, Optional, Tuple
 
+from d2lib.models import PropertySignature
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties
 from d2lib.utils import slugify
 
@@ -128,8 +129,8 @@ def affix_card_contexts(entry: Dict[str, Any], t=None) -> List[Dict[str, Any]]:
         elif field == "properties":
             old_raw_sigs = old_roll.get("property_signatures")
             new_raw_sigs = new_roll.get("property_signatures")
-            old_sigs = [tuple(sig) for sig in old_raw_sigs] if old_raw_sigs is not None else []
-            new_sigs = [tuple(sig) for sig in new_raw_sigs] if new_raw_sigs is not None else []
+            old_sigs = [PropertySignature.from_dict(sig) for sig in old_raw_sigs] if old_raw_sigs is not None else []
+            new_sigs = [PropertySignature.from_dict(sig) for sig in new_raw_sigs] if new_raw_sigs is not None else []
             if (
                 (old_raw_sigs is not None or new_raw_sigs is not None)
                 and (not old_roll or (old_raw_sigs is not None and len(old_sigs) == len(old_values)))
@@ -140,7 +141,7 @@ def affix_card_contexts(entry: Dict[str, Any], t=None) -> List[Dict[str, Any]]:
                     new_values,
                     old_sigs,
                     new_sigs,
-                    lambda sig: (sig[0], "") if sig[0] in {"dmg-pois", "dmg-cold"} else (sig[0], sig[1] if len(sig) > 1 else ""),
+                    lambda sig: sig.identity,
                 )
 
         rows = []
