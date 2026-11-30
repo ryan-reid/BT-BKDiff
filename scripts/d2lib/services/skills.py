@@ -460,7 +460,13 @@ class SkillAnalyzerService:
                 if var in ['exma', 'edmx', 'pxma', 'exms']:
                     prefix = 'EMax' if 'e' in var else 'MaxDam'
                 val = self.get_display_raw_value(s, lvl, prefix)
-                res = apply_hitshift(val, int(s.get('HitShift', '8') or '8'))
+                shift = int(s.get('HitShift', '8') or '8')
+                if var not in ['enms', 'exms']:
+                    # Instant damage is stored << HitShift in 1/256 units; D2MOO case
+                    # 17/18 shifts it back >> 8 for display. Per-second symbols
+                    # (enms/exms) stay raw; their calc string divides by /256.
+                    shift -= 8
+                res = apply_hitshift(val, shift)
                 if use_synergy:
                     res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels)
                 return res
@@ -652,8 +658,6 @@ class SkillAnalyzerService:
             val = self.evaluate_display_formula(calc, skill, lvl, blvl, desc_row, scenario_skill_levels, use_synergy=True)
             calc_str = str(calc).replace(' ', '')
             calc_lower = calc_str.lower()
-            if '/256' not in calc_str and abs(val) > 100 and any(x in calc_str for x in ['enma', 'exma', 'edmn', 'edmx', 'm1eo', 'm1ey', 'pnma', 'pxma', 'enms', 'exms']):
-                val = apply_hitshift(val, -8)
             if line_id in _RANGE_DESCLINES and 'edln' not in calc_lower and 'len' not in calc_lower:
                 etype = str(skill.get('EType', '') or '').strip().lower()
                 elen = self.get_display_raw_value(skill, lvl, 'ELen')
