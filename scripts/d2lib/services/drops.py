@@ -276,6 +276,7 @@ class DropSourceAnalyzerService:
         sources.extend(
             {
                 "name": parent["name"],
+                "kind": "parent",
                 "label": (
                     f"Nested parent, count {parent['prob']}"
                     if parent.get("guaranteed")
@@ -283,7 +284,8 @@ class DropSourceAnalyzerService:
                 )
                 if parent.get("prob")
                 else "Nested parent",
-                "kind": "parent",
+                "prob": parent.get("prob") or "",
+                "guaranteed": bool(parent.get("guaranteed")),
             }
             for parent in row["parents"]
         )

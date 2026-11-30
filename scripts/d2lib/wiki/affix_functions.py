@@ -213,7 +213,7 @@ def affix_function_groups(service: ReferenceAnalyzerService):
                     canon_title = title
                 identity = _property_identity(tier, resolver)
                 excludes_map = getattr(tier, "excludes", None) or {}
-                excludes = f"Excludes · {', '.join(excludes_map.values())}" if excludes_map else ""
+                excludes = list(excludes_map.values()) if excludes_map else []
                 groups[title, identity].append({
                     "level": tier.identity["level"],
                     "roll_ranges": roll_ranges,

@@ -12,7 +12,7 @@
 <div class="recipe-filter-bar" aria-label="{{ t('recipes.all_filters_aria') }}">
   <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ t("common.all") }}</button>
   {% for filter in page.filters %}
-  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ filter.label }} <span class="filter-count">{{ filter.count }}</span></button>
+  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ t_or("recipes.filter." ~ filter.value|replace("-", "_"), filter.label) }} <span class="filter-count">{{ filter.count }}</span></button>
   {% endfor %}
 </div>
 

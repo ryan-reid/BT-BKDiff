@@ -1136,9 +1136,9 @@ class WikiContentBuilder:
                         {
                             "label": row["table"],
                             "fields": [
-                                {"label": "Rows", "value": str(row["row_count"])},
-                                {"label": "Coverage", "value": row["coverage"]},
-                                {"label": "Status", "value": row["status"]},
+                                {"label": self._translator.t("references.field_rows"), "value": str(row["row_count"])},
+                                {"label": self._translator.t("references.field_coverage"), "value": row["coverage"]},
+                                {"label": self._translator.t("references.field_status"), "value": row["status"]},
                             ],
                             "properties": [],
                             "search_text": row["search_text"],
@@ -1242,7 +1242,7 @@ class WikiContentBuilder:
                     "identity": identity,
                     "title": title,
                     "href": href,
-                    "summary": item_summary(entry, family),
+                    "summary": item_summary(entry, family, t=self._translator.t),
                     "search_text": item_search_text(entry, family),
                     "status": status,
                     "history": entry["history"],
@@ -1370,7 +1370,7 @@ class WikiContentBuilder:
                 "title": title,
                 "href": page_entry.get("href", ""),
                 "status": page_entry.get("status", "unchanged"),
-                "summary": item_summary(entry, "runeword"),
+                "summary": item_summary(entry, "runeword", t=self._translator.t),
                 "history": entry.get("history"),
                 "base_items": base_items,
                 "base_filter_codes": "|".join(base_filter_codes),
@@ -1482,7 +1482,7 @@ class WikiContentBuilder:
                     if old_set_id:
                         old_item = {**old_item, "set_name": self._set_display_name(self._retail_repo, retail_sets, old_set_id)}
                 item["comparison"] = item_comparison_context(item, "set", old_item, t=self._translator.t)
-                item["summary"] = item_summary(item, "set")
+                item["summary"] = item_summary(item, "set", t=self._translator.t)
                 base_code = item.get("raw_row", {}).get("item", "")
                 item["base_stats"] = self._base_comparison_rows(
                     base_item_lookup.get(base_code), retail_base_items.get(base_code)

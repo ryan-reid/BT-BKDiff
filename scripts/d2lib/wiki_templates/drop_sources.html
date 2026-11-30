@@ -50,7 +50,7 @@
             {% if row.picks %}<span class="chip">{{ t("drop_sources.picks_prefix", picks=row.picks) }}</span>{% endif %}
             {% if row.no_drop %}<span class="chip">{{ t("drop_sources.nodrop_prefix", no_drop=row.no_drop) }}</span>{% endif %}
             {% for weight in row.quality_weights %}
-            <span class="chip">{{ weight.label }} {{ weight.value }}</span>
+            <span class="chip">{{ t("quality." ~ weight.label|lower) }} {{ weight.value }}</span>
             {% endfor %}
           </td>
           <td>
@@ -72,7 +72,7 @@
             {% if row.sources %}
             <ul class="compact-list">
               {% for source in row.sources[:5] %}
-              <li><strong>{{ source.name }}</strong> <small>{{ source.label }}</small></li>
+              <li><strong>{{ source.name }}</strong> <small>{% if source.kind == "parent" %}{% if source.prob %}{{ t("drop_sources.nested_count" if source.guaranteed else "drop_sources.nested_weight", prob=source.prob) }}{% else %}{{ t("drop_sources.nested_parent") }}{% endif %}{% else %}{{ source.label }}{% endif %}</small></li>
               {% endfor %}
             </ul>
             {% if row.sources|length > 5 %}<small class="muted">{{ t("drop_sources.more_sources", count=row.sources|length - 5) }}</small>{% endif %}
