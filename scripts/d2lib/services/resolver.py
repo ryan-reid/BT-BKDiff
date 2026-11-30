@@ -31,33 +31,17 @@ _MISSING_PROPERTY_GROUP_FALLBACKS: Dict[str, str] = {
     "mystical-affix5": "(Missing Affix 5 data)",
 }
 
-POISON_BITRATE_DIVISOR = 256
-POISON_FRAMES_PER_SECOND = 25
+from d2lib.game_math import (
+    FRAMES_PER_SECOND,
+    POISON_BITRATE_DIVISOR,
+    apply_hitshift,
+    calculate_poison_damage_total,
+    format_poison_duration_seconds,
+    round_poison_damage_total,
+)
 
-
-def calculate_poison_damage_total(bitrate: float, frames: int) -> float:
-    """Convert raw D2 poison bitrate (1/256 per frame) over `frames` into total damage."""
-    if frames <= 0:
-        return float(bitrate)
-    return (float(bitrate) * int(frames)) / POISON_BITRATE_DIVISOR
-
-
-def round_poison_damage_total(bitrate: int, frames: int) -> int:
-    """Round D2 poison bitrate * frames / 256 to displayed total poison damage."""
-    if frames <= 0:
-        return int(bitrate)
-    total = (int(bitrate) * int(frames) + (POISON_BITRATE_DIVISOR // 2)) // POISON_BITRATE_DIVISOR
-    if bitrate > 0 and total == 0:
-        return 1
-    return total
-
-
-def format_poison_duration_seconds(frames: int) -> str:
-    """Format poison duration frames (25 frames/sec) as displayed seconds."""
-    if frames >= POISON_FRAMES_PER_SECOND:
-        return str(frames // POISON_FRAMES_PER_SECOND)
-    seconds = frames / POISON_FRAMES_PER_SECOND
-    return f"{seconds:.3f}".rstrip("0").rstrip(".") or "0"
+# Backwards-compatible alias kept for any external importers.
+POISON_FRAMES_PER_SECOND = FRAMES_PER_SECOND
 
 
 def _parse_int_safe(raw: Any, default: int = 0) -> int:
@@ -1308,13 +1292,13 @@ class PropertyResolverService:
                 text = self._substitute_numeric(singular_tpl, "1", 1)
                 label = self.label_from_template(singular_tpl)
             elif plural_tpl:
-                min_s = self._format_decimal(min_f / 25)
-                max_s = self._format_decimal(max_f / 25)
+                min_s = self._format_decimal(min_f / FRAMES_PER_SECOND)
+                max_s = self._format_decimal(max_f / FRAMES_PER_SECOND)
                 sec_range = min_s if min_f == max_f else f"{min_s}-{max_s}"
                 text = self._substitute_numeric(plural_tpl, sec_range, 1)
                 label = self.label_from_template(plural_tpl)
             else:
-                text = self._substitute_numeric(singular_tpl, self._format_decimal(min_f / 25), 1)
+                text = self._substitute_numeric(singular_tpl, self._format_decimal(min_f / FRAMES_PER_SECOND), 1)
                 label = self.label_from_template(singular_tpl)
             return self._make_dto(
                 code_orig, param, min_val, max_val, text,
@@ -1573,7 +1557,7 @@ class PropertyResolverService:
             min_frames = max_frames
 
         def seconds_text(frames: int) -> str:
-            seconds = frames / 25
+            seconds = frames / FRAMES_PER_SECOND
             return str(int(seconds)) if seconds.is_integer() else f"{seconds:.2f}".rstrip("0").rstrip(".")
 
         if min_frames == max_frames:

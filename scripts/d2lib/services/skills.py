@@ -10,7 +10,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
-from d2lib.services.resolver import calculate_poison_damage_total
+from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, parse_param_pair
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
@@ -58,18 +58,6 @@ _POISON_DURATION_KEYS = frozenset({"strskillpoisonlengthsingular", "strskill63"}
 _COLD_DURATION_KEYS = frozenset({"strskillcoldlengthsingular", "strskill13"})
 _PRINTF_TOKEN_RE = re.compile(r"%\+?d")
 _PLACEHOLDER_STRIP_RE = re.compile(r"%\+?d\s*[-~]\s*%\+?d|-%\+?d|%\+?d(?:%%|%)?|%s")
-
-
-def parse_param_pair(digits: str) -> Tuple[int, int]:
-    """Resolves D2 skills.txt two-digit Param pair encoding (including D2R 91->9/10 and 21->11/12)."""
-    clean = str(digits or "").strip()
-    if clean == "91":
-        return (9, 10)
-    if clean == "21":
-        return (11, 12)
-    if len(clean) >= 2:
-        return (int(clean[0]), int(clean[1:]))
-    return (0, 0)
 
 
 class SkillAnalyzerService:
@@ -193,7 +181,7 @@ class SkillAnalyzerService:
             if var in ["enms", "exms", "edns", "edxs"]:
                 base = self.get_dam_generic(s, lvl, "EMin" if var in ["enms","edns"] else "EMax")
                 elen = self.get_elen_generic(s, lvl)
-                val = (base * elen) / 256.0
+                val = calculate_poison_damage_total(base, elen)
                 return val * self.get_synergy_mult(s, blvl) * self.get_mastery_mult(s, lvl)
             if var == "mael": return (self.get_mastery_mult(s, lvl) - 1.0) * 100.0
             if desc_row and var.startswith("m") and len(var)==4:
@@ -486,8 +474,7 @@ class SkillAnalyzerService:
                 if var in ['exma', 'edmx', 'pxma', 'exms']:
                     prefix = 'EMax' if 'e' in var else 'MaxDam'
                 val = self.get_display_raw_value(s, lvl, prefix)
-                shift = int(s.get('HitShift', '8') or '8')
-                res = val * (2.0 ** shift)
+                res = apply_hitshift(val, int(s.get('HitShift', '8') or '8'))
                 if use_synergy:
                     res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels)
                 return res
@@ -505,8 +492,7 @@ class SkillAnalyzerService:
                         val = self.get_display_raw_value(m, lvl, value_map.get(var[2:], ''))
                         if var[2:] == 'rn':
                             return val
-                        shift = int(m.get('HitShift', '8') or '8')
-                        res = val * (2.0 ** shift)
+                        res = apply_hitshift(val, int(m.get('HitShift', '8') or '8'))
                         if use_synergy and var[2:] in ['eo', 'ey', 'nm', 'xm']:
                             res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels)
                         return res
@@ -681,7 +667,7 @@ class SkillAnalyzerService:
             calc_str = str(calc).replace(' ', '')
             calc_lower = calc_str.lower()
             if '/256' not in calc_str and abs(val) > 100 and any(x in calc_str for x in ['enma', 'exma', 'edmn', 'edmx', 'm1eo', 'm1ey', 'pnma', 'pxma', 'enms', 'exms']):
-                val /= 256.0
+                val = apply_hitshift(val, -8)
             if line_id in _RANGE_DESCLINES and 'edln' not in calc_lower and 'len' not in calc_lower:
                 etype = str(skill.get('EType', '') or '').strip().lower()
                 elen = self.get_display_raw_value(skill, lvl, 'ELen')
@@ -694,7 +680,7 @@ class SkillAnalyzerService:
                 if etype == 'pois' and elen > 0:
                     val = calculate_poison_damage_total(val, elen)
             if line_id == '12':
-                val /= 25.0
+                val /= FRAMES_PER_SECOND
             elif line_id in {'31', '36'} and apply_divisor and c2:
                 try:
                     divisor = float(c2)
