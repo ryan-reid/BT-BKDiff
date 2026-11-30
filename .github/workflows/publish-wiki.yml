@@ -107,7 +107,7 @@ jobs:
 
       - name: Generate reports and wiki
         if: steps.wiki-cache.outputs.cache-hit != 'true'
-        run: python -u scripts/generate_reports.py --locale-workers 3
+        run: python -u scripts/generate_reports.py --locales all --locale-workers 3
 
       - name: Include source revisions in the deployed site
         run: |
