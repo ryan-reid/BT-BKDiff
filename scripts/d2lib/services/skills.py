@@ -68,6 +68,34 @@ def _level_bracket(level: int, thresholds: Tuple[int, ...] = (8, 16, 22, 28)) ->
     return len(thresholds) + 1
 
 
+def _resolve_shared_symbol(s: Dict[str, str], lvl: int, var: str, *, floor_dm: bool = False) -> Tuple[Any, bool]:
+    """Resolve symbols whose formula is identical across both formula engines.
+
+    Returns ``(value, handled)``. ``floor_dm`` selects integer floor rounding for
+    ``dm`` (the export/skill-tree engine) vs float division (the display engine).
+    """
+    ln_m = re.match(r"ln(\d+)", var)
+    if ln_m:
+        p1, p2 = parse_param_pair(ln_m.group(1))
+        return int(s.get(f"Param{p1}", "0") or "0") + (lvl - 1) * int(s.get(f"Param{p2}", "0") or "0"), True
+    dm_m = re.match(r"dm(\d+)", var)
+    if dm_m:
+        p1_idx, p2_idx = parse_param_pair(dm_m.group(1))
+        p1 = int(s.get(f"Param{p1_idx}", "0") or "0")
+        p2 = int(s.get(f"Param{p2_idx}", "0") or "0")
+        if floor_dm:
+            return ((110 * lvl) * (p2 - p1)) // (100 * (lvl + 6)) + p1, True
+        return ((110.0 * lvl) * (p2 - p1)) / (100.0 * (lvl + 6)) + p1, True
+    if var in ("mps", "usmc"):
+        val = max(
+            int(s.get("minmana", "0") or "0"),
+            int(s.get("mana", "0") or "0") + int(s.get("lvlmana", "0") or "0") * (lvl - 1),
+        )
+        shift = int(s.get("manashift", "8") or "8")
+        return val / (2 ** (8 - shift)), True
+    return None, False
+
+
 class SkillAnalyzerService:
     def __init__(self, repo: D2RepositoryProtocol):
         self.repo = repo
@@ -143,23 +171,14 @@ class SkillAnalyzerService:
         if depth > 15: return 0
         try:
             def p(n): return int(s.get(f"Param{n}", "0") or "0")
-            ln_m = re.match(r"ln(\d+)", var)
-            if ln_m:
-                p1, p2 = parse_param_pair(ln_m.group(1))
-                return p(p1) + (lvl - 1) * p(p2)
-            dm_m = re.match(r"dm(\d+)", var)
-            if dm_m:
-                p1, p2 = parse_param_pair(dm_m.group(1))
-                return ((110 * lvl) * (p(p2) - p(p1))) // (100 * (lvl + 6)) + p(p1)
+            shared, handled = _resolve_shared_symbol(s, lvl, var, floor_dm=True)
+            if handled:
+                return shared
             if var in ["macr","madm","math"]:
                 off = 1 if var=="macr" else (3 if var=="madm" else 5)
                 return p(off) + (lvl - 1) * p(off+1)
             if var == "edln":
                 return self.get_elen_generic(s, lvl)
-            if var in ["mps", "usmc"]:
-                val = max(int(s.get("minmana", "0") or "0"), int(s.get("mana", "0") or "0") + int(s.get("lvlmana", "0") or "0") * (lvl - 1))
-                shift = int(s.get("manashift", "8") or "8")
-                return val / (2**(8 - shift))
             if var == "toht": return int(s.get("ToHit", "0") or "0") + int(s.get("LevToHit", "0") or "0") * (lvl - 1)
             if var == "pnma": return self.get_dam_generic(s, lvl, "MinDam")
             if var == "pxma": return self.get_dam_generic(s, lvl, "MaxDam")
@@ -404,19 +423,10 @@ class SkillAnalyzerService:
                 return float(s.get(f"Param{var[3:]}", "0") or '0')
             if var.startswith('pa'):
                 return float(s.get(f"Param{var[2:]}", "0") or '0')
-            ln_match = re.match(r'ln(\d+)', var)
-            if ln_match:
-                p1_idx, p2_idx = parse_param_pair(ln_match.group(1))
-                p1 = float(s.get(f"Param{p1_idx}", 0) or 0)
-                p2 = float(s.get(f"Param{p2_idx}", 0) or 0)
-                return p1 + (lvl - 1) * p2
-            dm_match = re.match(r'dm(\d+)', var)
-            if dm_match:
-                p1_idx, p2_idx = parse_param_pair(dm_match.group(1))
-                p1 = float(s.get(f"Param{p1_idx}", 0) or 0)
-                p2 = float(s.get(f"Param{p2_idx}", 0) or 0)
-                return ((110.0 * lvl) * (p2 - p1)) / (100.0 * (lvl + 6)) + p1
-            if var in ['mps', 'usmc', 'manc', 'manv']:
+            shared, handled = _resolve_shared_symbol(s, lvl, var)
+            if handled:
+                return float(shared)
+            if var in ['manc', 'manv']:
                 m = float(s.get('mana', '0') or '0')
                 lm = float(s.get('lvlmana', '0') or '0')
                 shift = int(s.get('manashift', '8') or '8')
