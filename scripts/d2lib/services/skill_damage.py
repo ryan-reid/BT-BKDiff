@@ -154,7 +154,7 @@ def skill_damage_preview(skill: Optional[Dict[str, Any]], skills: Dict[str, Dict
                 (_integer(skill, field), [_integer(skill, f"{prefix}{i}") for i in range(1, 6)])
                 for field, prefix in ((minimum, min_levels), (maximum, max_levels))
             ]
-            if not any(base or any(increments) for base, increments in ranges):
+            if not all(base or any(increments) for base, increments in ranges):
                 continue
             if not label or (not elemental and skill.get("kick") == "1"):
                 raise ValueError("Damage requires a different calculation")

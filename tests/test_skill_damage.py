@@ -75,6 +75,15 @@ class TestSkillDamagePreview(unittest.TestCase):
         skill = {"skill": "Passive", "charclass": "bar", "maxlvl": "20"}
         self.assertIsNone(skill_damage_preview(skill, {"passive": skill}))
 
+    def test_one_sided_damage_field_is_not_a_damage_range(self):
+        # Inner Sight repurposes EMin/EMinLev for defense reduction with no EMax.
+        skill = {
+            "skill": "Inner Sight", "charclass": "ama", "maxlvl": "20", "EType": "mag",
+            "HitShift": "8", "EMin": "40", "EMax": "",
+            "EMinLev1": "25", "EMinLev2": "45", "EMinLev3": "60", "EMinLev4": "80", "EMinLev5": "100",
+        }
+        self.assertIsNone(skill_damage_preview(skill, {"inner sight": skill}))
+
     def test_missing_synergy_is_omitted(self):
         skill = {
             "skill": "Broken", "charclass": "bar", "maxlvl": "20", "EType": "fire",
