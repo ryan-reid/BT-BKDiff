@@ -6,7 +6,7 @@ Baseline comparison:
 
 - BK source: `mods/BKDiablo/bkdiablo.mpq`
 - Retail source: `data/retail`
-- Data guide baseline: `docs/Diablo_II_Data_File_Guide/index.md`
+- Data guide baseline: `workspace_tools/D2R-RotW-DataGuide/files/` (D2R-RotW-DataGuide)
 - Existing raw reports: `output/excel_diff_report_retail_bk` and `output/file_diff_report_retail_bk`
 
 ## Inventory
@@ -67,14 +67,14 @@ Many files with unchanged row counts still have broad value changes. For example
 
 ## BK-Only Guide Gaps
 
-The local Diablo II Data File Guide is the baseline for retail table meanings, but BK adds patterns the guide does not fully explain.
+The D2R-RotW-DataGuide (`workspace_tools/D2R-RotW-DataGuide/files/`) is the baseline for retail table meanings, but BK adds patterns the guide does not fully explain.
 
 Known gaps to handle explicitly:
 
 - `itemtypes.txt` adds BK-only columns `*skillID` and `*CTC`.
 - `itemtypes.txt` grows from 110 retail rows to 25,667 BK rows. Many rows appear generated, with codes such as `M636` and CTC-style descriptors like `id 400 lev56`.
 - `misc.txt` adds `normcode`, `ubercode`, `ultracode`, and `auto prefix`, making misc items behave more like base item families and automagic-capable items.
-- `misc.txt` does not currently have a modular guide page under `docs/Diablo_II_Data_File_Guide`, so its use should be documented locally as BK behavior is understood.
+- `misc.txt` is covered by the DataGuide at `workspace_tools/D2R-RotW-DataGuide/files/misc.html`; BK-only additions to it should be documented locally as BK behavior is understood.
 - `UICatOverride` is used by the current analyzer as a practical grouping signal for BK misc items, but it is not part of the guide-derived baseline.
 - HD assets, UI layout JSON, tile files, and VFX files connect to gameplay by file path, item code, monster code, string key, or visual reference rather than by the Excel relationships described in the guide.
 
