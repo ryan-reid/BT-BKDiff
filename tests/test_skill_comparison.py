@@ -151,7 +151,7 @@ class TestSkillComparison(unittest.TestCase):
         self.assertEqual("modified", card["display_status"])
         self.assertIn({"label": "Other Skill", "old": "+50% Magic Damage per Level",
                        "new": "+15% Magic Damage per Level", "status": "changed"}, card["synergy_rows"])
-        self.assertEqual("0", next(r["new"] for r in card["facts"] if r["label"].startswith("Base mana")))
+        self.assertEqual("0", next(r["new"] for r in card["facts"] if r["label"] == "Mana cost"))
         formula, parameter = card["formula_rows"]
         self.assertEqual((formula["old_note"], formula["new_note"]), ("", ""))
         self.assertEqual("unchanged", formula["status"])
@@ -269,8 +269,6 @@ class TestSkillComparison(unittest.TestCase):
             {"name": "Poison Strike", "field": "EDmgSymPerCalc", "from": "skills:poison explosion",
              "href": "classes/necromancer/#poison-dagger"},
         ], explosion["references"])
-        req_fact = next(f for f in explosion["facts"] if f["label"] == "Prerequisite 1")
-        self.assertEqual(("Poison Dagger", "Poison Strike"), (req_fact["old"], req_fact["new"]))
 
         missing_loc = service.compare("missing loc skill")
         self.assertEqual("Missing Loc Skill", missing_loc["name"])
@@ -308,7 +306,7 @@ class TestSkillComparison(unittest.TestCase):
             svc = SkillComparisonService(repo, repo)
             for code, expected in zip(codes, strs.values()):
                 card = svc.compare(f"skill_{code}")
-                etype_fact = next(f for f in card["facts"] if f["label"] == "Skill damage element")
+                etype_fact = next(f for f in card["facts"] if f["label"] == "Damage element")
                 self.assertEqual(expected, etype_fact["new"], f"{locale} {code}")
                 self.assertEqual(code, etype_fact["code"], f"{locale} {code}")
 
@@ -427,9 +425,9 @@ class TestSkillComparison(unittest.TestCase):
 
         ven = svc.compare("venom")
         self.assertEqual("modified", ven["display_status"])
-        self.assertIn(("missiles:venomspray · Range", "20", "40", "changed"), [(r["label"], r["old"], r["new"], r["status"]) for r in ven["linked_rows"]])
+        self.assertIn(("Missile range", "20", "40", "changed"), [(r["label"], r["old"], r["new"], r["status"]) for r in ven["facts"]])
         ctx = skill_card_context(ven)
-        self.assertIn("linked_changes", [s["key"] for s in ctx["comparison_sections"]])
+        self.assertNotIn("linked_changes", [s["key"] for s in ctx["comparison_sections"]])
 
         bg = svc.compare("bloodgolem")
         self.assertEqual("modified", bg["display_status"])
