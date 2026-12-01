@@ -34,6 +34,14 @@
               <option value="unchanged">{{ t("status.unchanged") }}</option>
             </select>
           </div>
+          {% if page.skills|selectattr("damage")|list %}
+          <div class="filter-block" data-damage-controls hidden>
+            <h4>{{ t("skills.damage_preview") }}</h4>
+            <label class="facet">{{ t("skills.damage_hard_points") }} <input id="skill-damage-points" type="number" min="1" max="99" placeholder="{{ t('skills.damage_points_placeholder') }}" style="width:6em;height:auto"></label>
+            <label class="facet"><input id="skill-max-synergies" type="checkbox" checked> {{ t("skills.damage_max_synergies") }}</label>
+            <p class="skill-help">{{ t("skills.damage_help") }}</p>
+          </div>
+          {% endif %}
         </div>
       </details>
     </aside>
@@ -45,5 +53,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261128-i18n3"></script>
+<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261201-damage"></script>
 {% endblock %}

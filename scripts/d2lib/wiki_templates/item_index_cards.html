@@ -43,6 +43,15 @@
       </div>
       {% if item.history is defined %}{{ item_history(item.history, item_id) }}{% endif %}
       <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
+      {% if item.damage %}
+      <div data-skill-damage="{{ item.damage|tojson|forceescape }}" hidden>
+        <div class="sp-sep">{{ locale_slot(t("skills.damage_heading"), "skills.damage-heading", item_id) }}</div>
+        <div class="sp-row">
+          <output class="sp-cell" data-damage-side="old" aria-label="{{ locale_slot(t('skills.damage_aria', label=old_label), 'skills.damage-aria', item_id, 'old') }}"></output>
+          <output class="sp-cell" data-damage-side="new" aria-label="{{ locale_slot(t('skills.damage_aria', label=new_label), 'skills.damage-aria', item_id, 'new') }}"></output>
+        </div>
+      </div>
+      {% endif %}
       {{ comparison_rows(item.stat_rows, (item_id, "stats")) }}
       {% if item.base_stats %}
       <div class="sp-sep">{{ locale_slot(t("common.base_stats"), "item.base-heading", item_id) }}</div>
