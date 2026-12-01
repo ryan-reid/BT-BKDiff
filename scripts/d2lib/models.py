@@ -2,6 +2,17 @@ from __future__ import annotations
 from typing import List, Dict, TypedDict, Optional, Any, NamedTuple, Tuple
 
 
+def property_identity(code: str, param: str) -> Tuple[str, str]:
+    """Matching key for a property: (code, param), except that poison/cold match by code alone.
+
+    For ``dmg-pois``/``dmg-cold`` the ``param`` is a *duration* (part of the value),
+    not an identity attribute, so it must not break before/after row pairing.
+    """
+    if code in {"dmg-pois", "dmg-cold"}:
+        return (code, "")
+    return (code, param)
+
+
 class PropertySignature(NamedTuple):
     """Typed property signature separating identity (code) from value (param/min/max)."""
 
@@ -12,14 +23,8 @@ class PropertySignature(NamedTuple):
 
     @property
     def identity(self) -> Tuple[str, str]:
-        """Matching key (which before/after property pairs up).
-
-        Duration (param) is a *value* for poison/cold, not part of the identity,
-        so those match by code alone; everything else matches by code + param.
-        """
-        if self.code in {"dmg-pois", "dmg-cold"}:
-            return (self.code, "")
-        return (self.code, self.param)
+        """Matching key (which before/after property pairs up)."""
+        return property_identity(self.code, self.param)
 
     @property
     def value(self) -> Tuple[str, str, str]:
@@ -38,6 +43,37 @@ class PropertySignature(NamedTuple):
             str(data.get("min_val", "") or ""),
             str(data.get("max_val", "") or ""),
         )
+
+
+class ItemPropertySignature(NamedTuple):
+    """Signature for comparing a resolved item property (tagged ``struct`` vs ``text``).
+
+    Built by :meth:`build`; both the item-diff report and the wiki comparison sort and
+    compare these, so the fields are ordered to keep ``kind/code/param`` first (the
+    detail fields only matter within the same kind).
+    """
+
+    kind: str
+    code: str
+    param: str
+    min_val: str
+    max_val: str
+    resolved_text: str
+    numeric_values: Tuple[float, ...]
+
+    @classmethod
+    def build(cls, prop: Dict[str, Any]) -> "ItemPropertySignature":
+        code = str(prop.get("canonical_code") or prop.get("code") or "").strip().lower()
+        param = str(prop.get("parameter_key") or prop.get("param", "") or "").strip().lower()
+        structured = any(key in prop for key in ("min_val", "max_val", "numeric_values", "parameter_key"))
+        if structured:
+            if code.startswith("randclassskill") and not str(prop.get("parameter_key") or "").strip():
+                return cls("struct", code, "", "", "", "", tuple(prop.get("numeric_values") or ()))
+            return cls(
+                "struct", code, param,
+                str(prop.get("min_val", "")).strip(), str(prop.get("max_val", "")).strip(), "", (),
+            )
+        return cls("text", code, param, "", "", str(prop.get("resolved_text", "")).strip(), ())
 
 
 class _PropertyDTORequired(TypedDict):

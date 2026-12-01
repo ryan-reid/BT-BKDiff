@@ -2,7 +2,7 @@ from __future__ import annotations
 import re
 from typing import List, Dict, Optional, Any, Tuple
 from d2lib.repository import normalize_d2_value
-from d2lib.models import ExcelDiffDTO, ItemDiffDTO
+from d2lib.models import ExcelDiffDTO, ItemDiffDTO, ItemPropertySignature
 
 from d2lib.utils import normalize_d2_text
 
@@ -43,17 +43,7 @@ class ItemComparisonService:
 
     @staticmethod
     def _property_signature(prop: Dict[str, Any]) -> Tuple[Any, ...]:
-        code = str(prop.get("canonical_code") or prop.get("code") or "").strip().lower()
-        param_raw = prop.get("parameter_key")
-        if param_raw in (None, ""):
-            param_raw = prop.get("param", "")
-        param = str(param_raw).strip().lower()
-        # Keep in sync with d2lib.wiki.comparison._property_signature.
-        if code.startswith("randclassskill") and not str(prop.get("parameter_key") or "").strip():
-            return (code, "", tuple(prop.get("numeric_values") or ()))
-        min_v = str(prop.get("min_val", "")).strip()
-        max_v = str(prop.get("max_val", "")).strip()
-        return (code, param, min_v, max_v)
+        return ItemPropertySignature.build(prop)
 
     @staticmethod
     def _raw_sequence(raw_row: Dict[str, Any], prefix: str, count: int) -> Tuple[bool, List[str]]:
