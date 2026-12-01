@@ -3,7 +3,7 @@ import sys
 from d2lib.repository import D2Repository
 
 def main() -> None:
-    groups_path = os.path.join("..", "data", "propertygroups.txt")
+    groups_path = os.path.join("..", "data", "retail", "global", "excel", "propertygroups.txt")
     repo = D2Repository(".")
     data = repo.load_tsv(groups_path)
     

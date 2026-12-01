@@ -88,11 +88,10 @@ def main() -> None:
     repo_bt = orch.get_repo(bt_mpq)
     repo_retail = orch.get_repo(retail_data)
 
-    # Pre-load property groups per repository with fallback to shared data/propertygroups.txt
-    prop_groups_path = os.path.join(SCRIPTS_ROOT, "../data/propertygroups.txt")
-    prop_groups_bk = load_property_groups(repo_bk, prop_groups_path)
-    prop_groups_bt = load_property_groups(repo_bt, prop_groups_path)
-    prop_groups_retail = load_property_groups(repo_retail, prop_groups_path)
+    # Property groups resolve from the repo (mod) or the retail supplemental data.
+    prop_groups_bk = load_property_groups(repo_bk)
+    prop_groups_bt = load_property_groups(repo_bt)
+    prop_groups_retail = load_property_groups(repo_retail)
 
     # 1. Export BK Item Database
     if not orch.run_task("Exporting BK Item Database (Markdown)", d2_item_analyzer.run, bk_mpq, bk_out, "markdown", repo=repo_bk, property_groups=prop_groups_bk):

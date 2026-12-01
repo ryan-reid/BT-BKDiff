@@ -376,7 +376,7 @@ class HistoryCollector:
         pg_path = (
             Path(property_groups_path)
             if property_groups_path is not None
-            else Path(__file__).resolve().parents[3] / 'data' / 'propertygroups.txt'
+            else Path(__file__).resolve().parents[3] / 'data' / 'retail' / 'global' / 'excel' / 'propertygroups.txt'
         )
         try:
             self._fallback_property_groups = parse_table(pg_path.read_bytes()) if pg_path and pg_path.is_file() else []

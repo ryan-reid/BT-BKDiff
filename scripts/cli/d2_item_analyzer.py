@@ -96,9 +96,7 @@ def run(mpq_path: str, output_dir: str, export_format: str, repo: Optional[D2Rep
         repo = D2Repository(mpq_path)
     
     if property_groups is None:
-        scripts_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        prop_groups_path = os.path.join(os.path.dirname(scripts_dir), "data", "propertygroups.txt")
-        property_groups = load_property_groups(repo, prop_groups_path)
+        property_groups = load_property_groups(repo)
     
     item_data = ItemDataService(repo, property_groups)
     analyzer = ItemAnalyzerService(repo, item_data.resolver)
@@ -120,9 +118,7 @@ def main() -> None:
         run(args.mpq, args.out, args.format)
     elif args.type == "unique" and args.name:
         repo = D2Repository(args.mpq)
-        scripts_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        prop_groups_path = os.path.join(os.path.dirname(scripts_dir), "data", "propertygroups.txt")
-        item_data = ItemDataService(repo, load_property_groups(repo, prop_groups_path))
+        item_data = ItemDataService(repo, load_property_groups(repo))
         analyzer = ItemAnalyzerService(repo, item_data.resolver)
         for row in repo.get_excel_table('uniqueitems'):
             if args.name.lower() in row.get('index', '').lower():

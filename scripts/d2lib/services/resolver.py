@@ -1197,6 +1197,14 @@ class PropertyResolverService:
         """Format poison damage consistently by converting 1/256-per-frame bitrates into total damage."""
         effective_stats = list(stats or ["poisonmindam", "poisonmaxdam", "poisonlength"])
         frames = self._parse_int(param, 0)
+        if frames <= 0:
+            # func3=17 (ItemModsSetParam): length = param, else a random roll in [min, max].
+            # With no explicit param, the game rolls the length from the property's min/max;
+            # when min == max that roll is deterministic.
+            lo = self._parse_int(actual_min, 0)
+            hi = self._parse_int(actual_max or actual_min, lo)
+            if lo == hi and lo > 0:
+                frames = lo
         if frames > 0:
             br_min = self._parse_int(actual_min, 0)
             br_max = self._parse_int(actual_max or actual_min, br_min)
