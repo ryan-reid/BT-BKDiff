@@ -2,74 +2,85 @@
 {% block title %}{{ locale_slot(t("items.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_items %} class="is-active"{% endblock %}
 {% block content %}
+{% set total_items = family_counts.unique + family_counts.set + family_counts.runeword %}
 <section class="hero">
   <span class="hero-eyebrow">{{ locale_slot(t("items.eyebrow"), "items-filters.items.eyebrow") }}</span>
   <h1>{{ locale_slot(t("items.heading"), "items-filters.items.heading") }}</h1>
   <p class="hero-copy">{{ locale_slot(t("items.subtitle"), "items-filters.items.subtitle") }}</p>
 </section>
 
+<section class="item-index-toolbar">
+  <div class="toolbar" data-item-index-url="{{ site_root }}data/items-index.json">
+    <input id="page-search" class="search-input" type="search" aria-label="{{ locale_slot(t('items.search_aria'), "items-filters.items.search_aria") }}" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" />
+  </div>
+  <div class="results-bar">
+    <span class="count" id="item-result-count" role="status" aria-live="polite">{{ locale_slot(t("common.count_of_total", visible=total_items, total=total_items, noun=t("items.noun")), "items-filters.items.result_count") }}</span>
+    <button type="button" class="filter-button" id="item-reset-filters">{{ locale_slot(t("common.reset_filters"), "items-filters.common.reset_filters") }}</button>
+  </div>
+</section>
+
 <div class="index-layout">
   <!-- filter rail -->
   <aside class="filters" aria-label="{{ locale_slot(t('items.filters_aria'), "items-filters.items.filters_aria") }}">
-    <div class="filter-block">
-      <h4>{{ locale_slot(t("common.quality"), "items-filters.common.quality") }}</h4>
-      <label class="facet" style="color:var(--q-unique)">
-        <input type="checkbox" checked data-filter-family="unique"> <span class="dot"></span>
-        {{ locale_slot(t("quality.unique"), "items-filters.quality.unique") }} <span class="tally">{{ family_counts.unique }}</span>
-      </label>
-      <label class="facet" style="color:var(--q-set)">
-        <input type="checkbox" checked data-filter-family="set"> <span class="dot"></span>
-        {{ locale_slot(t("quality.set"), "items-filters.quality.set") }} <span class="tally">{{ family_counts.set }}</span>
-      </label>
-      <label class="facet" style="color:var(--q-runeword)">
-        <input type="checkbox" checked data-filter-family="runeword"> <span class="dot"></span>
-        {{ locale_slot(t("quality.runeword"), "items-filters.quality.runeword") }} <span class="tally">{{ family_counts.runeword }}</span>
-      </label>
-    </div>
-    <div class="filter-block">
-      <h4>{{ locale_slot(t("items.item_group"), "items-filters.items.item_group") }}</h4>
-      <select id="item-group-filter" class="filter-select" style="width:100%">
-        <option value="all">{{ locale_slot(t("items.all_groups"), "items-filters.items.all_groups") }}</option>
-        {% for group in item_groups %}
-        <option value="{{ group.code }}">{{ locale_slot(t_or('item_group.' ~ group.code, group.name), 'items.group', group.code) }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="filter-block">
-      <h4>{{ locale_slot(t("items.item_type"), "items-filters.items.item_type") }}</h4>
-      <select id="item-type-filter" class="filter-select" style="width:100%">
-        <option value="all">{{ locale_slot(t("items.all_types"), "items-filters.items.all_types") }}</option>
-        {% for group in item_groups %}
-        <optgroup label="{{ locale_slot(t_or('item_group.' ~ group.code, group.name), 'items.type-group', group.code) }}" data-group-code="{{ group.code }}">
-          {% for item_type in group.types %}
-          <option value="{{ item_type.code }}">{{ locale_slot(item_type.label, 'items.type', group.code, item_type.code) }}</option>
-          {% endfor %}
-        </optgroup>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="filter-block">
-      <h4>{{ locale_slot(t("items.drop_level"), "items-filters.items.drop_level") }}</h4>
-      <select id="item-drop-level-filter" class="filter-select" style="width:100%">
-        <option value="0">{{ locale_slot(t("items.any_drop_level"), "items-filters.items.any_drop_level") }}</option>
-        {% for level in drop_level_breakpoints %}
-        <option value="{{ level }}">{{ level }}+</option>
-        {% endfor %}
-      </select>
-    </div>
+    <details class="item-filter-panel" open>
+      <summary>{{ locale_slot(t("items.filter_heading"), "items-filters.items.filter_heading") }}</summary>
+      <div class="item-filter-controls">
+        <div class="filter-block">
+          <h4>{{ locale_slot(t("common.quality"), "items-filters.common.quality") }}</h4>
+          <label class="facet" style="color:var(--q-unique)">
+            <input type="checkbox" checked data-filter-family="unique"> <span class="dot"></span>
+            {{ locale_slot(t("quality.unique"), "items-filters.quality.unique") }} <span class="tally">{{ family_counts.unique }}</span>
+          </label>
+          <label class="facet" style="color:var(--q-set)">
+            <input type="checkbox" checked data-filter-family="set"> <span class="dot"></span>
+            {{ locale_slot(t("quality.set"), "items-filters.quality.set") }} <span class="tally">{{ family_counts.set }}</span>
+          </label>
+          <label class="facet" style="color:var(--q-runeword)">
+            <input type="checkbox" checked data-filter-family="runeword"> <span class="dot"></span>
+            {{ locale_slot(t("quality.runeword"), "items-filters.quality.runeword") }} <span class="tally">{{ family_counts.runeword }}</span>
+          </label>
+        </div>
+        <div class="filter-block">
+          <h4 id="item-group-label">{{ locale_slot(t("items.item_group"), "items-filters.items.item_group") }}</h4>
+          <select id="item-group-filter" aria-labelledby="item-group-label" class="filter-select" style="width:100%">
+            <option value="all">{{ locale_slot(t("items.all_groups"), "items-filters.items.all_groups") }}</option>
+            {% for group in item_groups %}
+            <option value="{{ group.code }}">{{ locale_slot(t_or('item_group.' ~ group.code, group.name), 'items.group', group.code) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="filter-block">
+          <h4 id="item-type-label">{{ locale_slot(t("items.item_type"), "items-filters.items.item_type") }}</h4>
+          <select id="item-type-filter" aria-labelledby="item-type-label" class="filter-select" style="width:100%">
+            <option value="all">{{ locale_slot(t("items.all_types"), "items-filters.items.all_types") }}</option>
+            {% for group in item_groups %}
+            <optgroup label="{{ locale_slot(t_or('item_group.' ~ group.code, group.name), 'items.type-group', group.code) }}" data-group-code="{{ group.code }}">
+              {% for item_type in group.types %}
+              <option value="{{ item_type.code }}">{{ locale_slot(item_type.label, 'items.type', group.code, item_type.code) }}</option>
+              {% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="filter-block">
+          <h4 id="item-drop-level-label">{{ locale_slot(t("items.drop_level"), "items-filters.items.drop_level") }}</h4>
+          <select id="item-drop-level-filter" aria-labelledby="item-drop-level-label" class="filter-select" style="width:100%">
+            <option value="0">{{ locale_slot(t("items.any_drop_level"), "items-filters.items.any_drop_level") }}</option>
+            {% for level in drop_level_breakpoints %}
+            <option value="{{ level }}">{{ level }}+</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+    </details>
   </aside>
 
   <!-- results -->
-  <div class="items-results">
-    <div class="toolbar" data-item-index-url="{{ site_root }}data/items-index.json" style="margin-bottom:16px">
-      <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" />
-    </div>
-    <div class="results-bar">
-      <span class="count"><b>{{ family_counts.unique + family_counts.set + family_counts.runeword }}</b> {{ locale_slot(t("items.results_count"), "items-filters.items.results_count") }}</span>
-    </div>
+  <section class="items-results" aria-label="{{ locale_slot(t("items.results_aria"), "items-filters.items.results_aria") }}">
+    <p id="item-empty-message" class="muted" hidden>{{ locale_slot(t("items.empty"), "items-filters.items.empty") }}</p>
     <div id="item-index-root" style="display:grid;gap:32px">
       {% include "item_index_cards.html" %}
     </div>
-  </div>
+  </section>
 </div>
 {% endblock %}
