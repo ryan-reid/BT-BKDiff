@@ -228,3 +228,9 @@ output/mediawiki/
 output/mediawiki-preview/
 output/retail-baseline-audit/
 output/wiki-raw-txt-coverage.json
+
+# Agent instruction files (kept local, not committed to the repo)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+CODEX.md
