@@ -22,6 +22,8 @@ class Repository:
         self.loaded_paths = []
 
     def get_excel_table(self, name):
+        if name == "propertygroups":
+            return self.property_groups
         return self.tables.get(name, [])
 
     def get_string(self, key):
@@ -72,7 +74,6 @@ class TestAffixFunctions(unittest.TestCase):
         page = next(page for page in pages if page["slug"] == "affixes-by-function")
         self.assertEqual("Strength", page["sections"][0]["title"])
         self.assertEqual(("+2-5 to Strength",), page["sections"][0]["rows"][0]["roll_ranges"])
-        self.assertTrue(builder._repo.loaded_paths[0].endswith("propertygroups.txt"))
         comparison = next(page for page in pages if page["slug"] == "affixes")["sections"][0]["comparison_rows"][0]
         self.assertEqual("Unchanged", comparison["status"])
         self.assertEqual(("+2-5 to Strength",), comparison["old"][0]["properties"])

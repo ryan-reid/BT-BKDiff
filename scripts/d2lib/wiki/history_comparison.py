@@ -248,8 +248,7 @@ def write_history_comparisons(collector, artifact, repo, items, bases, misc_grou
 
 
 def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label):
-    fallback_group_path = os.path.join(repo.repo_root, "data", "propertygroups.txt")
-    property_groups = load_property_groups(repo, fallback_group_path)
+    property_groups = load_property_groups(repo)
     # Coalesce change and coverage gap events that share a commit.
     requests = defaultdict(set)
     revisions = {}

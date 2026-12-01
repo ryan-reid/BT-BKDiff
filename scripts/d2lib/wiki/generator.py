@@ -168,9 +168,8 @@ class WikiContentBuilder:
         else:
             self._retail_repo = D2Repository(self.retail_data_dir, locale=self.locale)
         # One resolution facade per repo — resolver + taxonomy + base-item names shared.
-        prop_groups_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
-        bk_prop_groups = load_property_groups(self._repo, prop_groups_path)
-        retail_prop_groups = load_property_groups(self._retail_repo, prop_groups_path) or bk_prop_groups
+        bk_prop_groups = load_property_groups(self._repo)
+        retail_prop_groups = load_property_groups(self._retail_repo) or bk_prop_groups
         self._item_data = ItemDataService(self._repo, bk_prop_groups)
         self._retail_item_data = ItemDataService(self._retail_repo, retail_prop_groups)
         self._taxonomy = self._item_data.taxonomy
@@ -644,12 +643,11 @@ class WikiContentBuilder:
     def _load_reference_pages(self) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         table_names = self._available_excel_tables()
         if not hasattr(self, "_item_data"):
-            group_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
-            bk_groups = load_property_groups(self._repo, group_path)
+            bk_groups = load_property_groups(self._repo)
             self._item_data = ItemDataService(self._repo, bk_groups)
             self._retail_item_data = ItemDataService(
                 self._retail_repo,
-                load_property_groups(self._retail_repo, group_path) or bk_groups,
+                load_property_groups(self._retail_repo) or bk_groups,
             )
         service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
         baseline = ReferenceAnalyzerService(self._retail_repo, self._retail_item_data.resolver)
@@ -750,9 +748,7 @@ class WikiContentBuilder:
         elif repo is self._retail_repo:
             resolver = self._retail_item_data.resolver
         else:
-            fallback_group_path = os.path.join(REPO_ROOT, "data", "propertygroups.txt")
-            property_groups = load_property_groups(repo, fallback_group_path)
-            resolver = PropertyResolverService(repo, property_groups)
+            resolver = PropertyResolverService(repo)
         analyzer = ItemAnalyzerService(repo, resolver)
 
         for row in repo.get_excel_table("uniqueitems"):

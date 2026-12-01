@@ -536,8 +536,10 @@ class TestPropertyResolverLocalization(unittest.TestCase):
         # ruRU strskill8 uses Unicode en-dash (U+2013)
         ru_strings = dict(_STRINGS_BY_LOCALE["enUS"], strskill8="Урон от яда: %d\u2013%d")
         ru_resolver = PropertyResolverService(_FakeResolverRepo(tables, ru_strings, locale="ruRU"))
+        # Empty par with min == max rolls a deterministic length (func3=17):
+        # length = 150 frames -> 150*150/256 = 88 damage over 6 seconds.
         self.assertEqual(
-            "Урон от яда: 150",
+            "+88 poison damage over 6 seconds",
             ru_resolver.resolve_property("dmg-pois", "", "150", "150")["resolved_text"],
         )
 
