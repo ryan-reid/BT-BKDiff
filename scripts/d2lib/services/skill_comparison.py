@@ -18,6 +18,7 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.game_math import parse_param_pair
+from d2lib.services.skill_damage import skill_damage_preview
 from d2lib.utils import slugify
 
 
@@ -728,7 +729,20 @@ class SkillComparisonService:
         if skill_id and skill_id.casefold() != name.casefold():
             search_terms.append(skill_id)
         text = " ".join([*search_terms, *(f"{r['label']} {r['old']} {r['new']}" for r in visible_rows)])
+        damage = {
+            side: skill_damage_preview(root["row"] if root else None, source.tables["skills"])
+            for side, root, source in (("old", root_old, self.baseline), ("new", root_new, self.current))
+        }
+        for side, source in (("old", self.baseline), ("new", self.current)):
+            side_damage = damage.get(side)
+            if not side_damage:
+                continue
+            for component in side_damage["components"]:
+                localized = resolve_element_name(source.repo, component.get("code") or "")
+                if localized:
+                    component["label"] = localized
         return {"id": skill_id, "name": name, "slug": slugify(skill_id or name), "status": status, "facts": facts,
+                "damage": damage if any(damage.values()) else None,
                 "display_status": display_status, "formula_rows": formula_rows, "tooltip": tooltip_row,
                 "synergy_rows": synergy_rows, "linked_rows": linked_rows,
                 "records": records, "references": refs, "warnings": warnings,
