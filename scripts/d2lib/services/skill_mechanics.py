@@ -4,7 +4,58 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from d2lib.services.skill_procs import MELEE_SRVDOFUNCS, _effective_missile_src_damage
+from d2lib.game_math import FRAMES_PER_SECOND
+from d2lib.services.skill_procs import _effective_missile_src_damage
+from d2lib.skill_engine import (
+    FIXED_POINT_SCALE,
+    FROZEN_ORB_DEFAULT_BOLT_FREQ,
+    FROZEN_ORB_TRAVEL_FRAMES,
+    HITFLAGS_LEECH,
+    HYDRA_HEADS_PER_CAST,
+    JAB_STRIKES,
+    MELEE_SRVDOFUNCS,
+    PERMANENT_DURATION_FRAMES,
+    PERMANENT_DURATION_HOURS_DIVISOR,
+    PIERCE_MAX_IMPACTS,
+    PIERCE_MAX_PIERCES,
+    PSRVDOFUNC_NORMAL,
+    PSRVDOFUNC_ORB,
+    PSRVDOFUNC_POISON_CONTAGION,
+    PSRVDOFUNC_POISON_TRAIL,
+    PSRVHITFUNC_AREA_BOLTS,
+    PSRVHITFUNC_BOULDER,
+    PSRVHITFUNC_BOULDER_EMERGE,
+    PSRVHITFUNC_CHAIN,
+    PSRVHITFUNC_EXPLOSION,
+    PSRVHITFUNC_FIRE_PATCH,
+    PSRVHITFUNC_FULL_DAMAGE_TARGETS,
+    PSRVHITFUNC_IMPACT_DELAY,
+    PSRVHITFUNC_LINGERING_CLOUD,
+    PSRVHITFUNC_NOVA,
+    PSRVHITFUNC_ORB,
+    PSRVHITFUNC_POISON_CLOUD,
+    PSRVHITFUNC_SKIP_NEXTDELAY,
+    PSRVHITFUNC_SPLIT,
+    RESULTFLAGS_KNOCKBACK,
+    RESULTFLAGS_PULL,
+    SRVDOFUNC_ARMAGEDDON,
+    SRVDOFUNC_BLADE_FURY,
+    SRVDOFUNC_CHARGED_STRIKE,
+    SRVDOFUNC_CLEAVE,
+    SRVDOFUNC_ELDRITCH,
+    SRVDOFUNC_FAN,
+    SRVDOFUNC_HYDRA,
+    SRVDOFUNC_JAB,
+    SRVDOFUNC_LIGHTNING_STRIKE,
+    SRVDOFUNC_NOVA,
+    SRVDOFUNC_RABIES,
+    SRVDOFUNC_REDEMPTION,
+    SRVDOFUNC_SMITE,
+    THROW_SRVDOFUNCS,
+    cell_value as _cell,
+    lookup_record as _lookup_record,
+    parse_int as _parse_int,
+)
 
 
 _CATEGORY_ORDER = {"delivery": 0, "damage": 1, "timing": 2, "effect": 3}
@@ -16,35 +67,21 @@ def _row(category: str, label: str, value: str) -> Dict[str, str]:
     return {"category": category, "label": label, "value": value}
 
 
-def _cell(row: Optional[Mapping[str, Any]], field: str) -> str:
-    return str((row or {}).get(field, "") or "").strip()
-
-
-def _parse_int(raw: Any, default: int = 0) -> int:
-    text = str(raw or "").strip()
-    if not text:
-        return default
-    try:
-        return int(float(text))
-    except ValueError:
-        return default
-
-
 def _fmt_pct(num_over_128: int) -> str:
-    pct = num_over_128 * 100.0 / 128.0
+    pct = num_over_128 * 100.0 / FIXED_POINT_SCALE
     if abs(pct - round(pct)) < 1e-6:
         return f"{int(round(pct))}%"
     return f"{pct:.1f}".rstrip("0").rstrip(".") + "%"
 
 
 def _fmt_frames(frames: int) -> str:
-    return f"{frames}f ({frames / 25.0:.2f}s)"
+    return f"{frames}f ({frames / FRAMES_PER_SECOND:.2f}s)"
 
 
 def _fmt_rate_verb(verb: str, frames: int) -> str:
-    hz = 25.0 / frames
+    hz = FRAMES_PER_SECOND / frames
     hz_str = f"{int(round(hz))}" if abs(hz - round(hz)) < 1e-6 else f"{hz:.2f}".rstrip("0").rstrip(".")
-    return f"{verb} every {frames}f ({frames / 25.0:.2f}s, {hz_str}/s)"
+    return f"{verb} every {frames}f ({frames / FRAMES_PER_SECOND:.2f}s, {hz_str}/s)"
 
 
 def _fmt_yards(subtiles: int) -> str:
@@ -62,19 +99,6 @@ def _fmt_scale(v1: Optional[int], v20: Optional[int], v30: Optional[int]) -> Opt
     if v1 != v20:
         return f"{v1} \u2192 {v20} (L1 / L20)"
     return str(v1)
-
-
-def _lookup_record(
-    table: Mapping[str, Mapping[str, Any]],
-    requested: str,
-    aliases: Optional[Mapping[str, str]] = None,
-) -> Tuple[str, Optional[Mapping[str, Any]]]:
-    key = str(requested or "").strip().lower()
-    if not key:
-        return "", None
-    if key not in table and aliases:
-        key = aliases.get(key, key)
-    return key, table.get(key)
 
 
 def _skill_missiles(
@@ -198,10 +222,10 @@ def _throwing_chain_summary(
         if not mtype or mtype not in missiles_by_id:
             continue
         cur_row = missiles_table.get(missiles_by_id[mtype])
-        if not cur_row or _cell(cur_row, "pSrvHitFunc") != "20":
+        if not cur_row or _cell(cur_row, "pSrvHitFunc") != PSRVHITFUNC_SPLIT:
             continue
         chain: List[Tuple[Mapping[str, Any], float]] = []
-        stage_pct = max(0, _parse_int(_cell(cur_row, "SrcDamage"), 128)) * 100.0 / 128.0
+        stage_pct = max(0, _parse_int(_cell(cur_row, "SrcDamage"), FIXED_POINT_SCALE)) * 100.0 / FIXED_POINT_SCALE
         visited = set()
         node = cur_row
         while node is not None and len(chain) < 10:
@@ -218,9 +242,9 @@ def _throwing_chain_summary(
                 break
             nxt_miss_dmg = _parse_int(_cell(nxt_row, "SrcMissDmg"), 0)
             if nxt_miss_dmg > 0:
-                stage_pct = stage_pct * (nxt_miss_dmg / 128.0)
+                stage_pct = stage_pct * (nxt_miss_dmg / FIXED_POINT_SCALE)
             else:
-                stage_pct = max(0, _parse_int(_cell(nxt_row, "SrcDamage"), 0)) * 100.0 / 128.0
+                stage_pct = max(0, _parse_int(_cell(nxt_row, "SrcDamage"), 0)) * 100.0 / FIXED_POINT_SCALE
             node = nxt_row
 
         if len(chain) >= 2:
@@ -240,7 +264,7 @@ def _throwing_chain_summary(
                 proc_part = " & procs On Striking" if first_procs else ""
                 return (
                     f"{len(chain)}-hit chain per impact ({' \u2192 '.join(pcts)}{search_part}); "
-                    f"1st hit pierces up to 4\u00d7 (5 impacts, each spawns a chain{proc_part})"
+                    f"1st hit pierces up to {PIERCE_MAX_PIERCES}\u00d7 ({PIERCE_MAX_IMPACTS} impacts, each spawns a chain{proc_part})"
                 )
             proc_part = ", 1st hit procs On Striking" if first_procs else ""
             return f"Up to {len(chain)} hits ({' \u2192 '.join(pcts)}{search_part}{proc_part})"
@@ -258,13 +282,13 @@ def _missile_split_chain_mechanics(
     analyzer: Any = None,
 ) -> List[Dict[str, str]]:
     """Summarize pSrvHitFunc=20 split-missile / pierce-chain behavior (e.g. Lightning Fury)."""
-    if primary_missile is None or _cell(primary_missile, "pSrvHitFunc") != "20":
+    if primary_missile is None or _cell(primary_missile, "pSrvHitFunc") != PSRVHITFUNC_SPLIT:
         return []
     sub_name = _cell(primary_missile, "HitSubMissile1")
     if not sub_name:
         return []
     _, sub_row = _lookup_record(missiles_table, sub_name, aliases=missile_aliases)
-    if sub_row is None or _cell(sub_row, "pSrvHitFunc") == "5":
+    if sub_row is None or _cell(sub_row, "pSrvHitFunc") == PSRVHITFUNC_NOVA:
         return []
 
     radius = _parse_int(_cell(primary_missile, "sHitPar1"), 0)
@@ -284,7 +308,7 @@ def _missile_split_chain_mechanics(
         rows.append(_row(
             "delivery",
             "Pierce",
-            f"Up to 5 impacts (4 pierces via Pierce%); each splits into bolts{radius_part}{proc_part}",
+            f"Up to {PIERCE_MAX_IMPACTS} impacts ({PIERCE_MAX_PIERCES} pierces via Pierce%); each splits into bolts{radius_part}{proc_part}",
         ))
     else:
         rows.append(_row(
@@ -296,7 +320,7 @@ def _missile_split_chain_mechanics(
     pass_through = _cell(sub_row, "CollideKill") != "1"
     nd = _parse_int(_cell(sub_row, "NextDelay"), 0)
     has_nd = _cell(sub_row, "NextHit") == "1" and nd > 0
-    re_splits = _cell(sub_row, "pSrvHitFunc") == "20"
+    re_splits = _cell(sub_row, "pSrvHitFunc") == PSRVHITFUNC_SPLIT
     child_eff_src, child_disabled = _effective_missile_src_damage(
         skill_row, sub_row, skills_table, skill_aliases=skill_aliases
     )
@@ -327,14 +351,14 @@ def _chain_lightning_mechanics(
     analyzer: Any,
 ) -> List[Dict[str, str]]:
     """Summarize pSrvHitFunc=12 chaining skills (Chain Lightning, Lightning Strike)."""
-    if primary_missile is None or _cell(primary_missile, "pSrvHitFunc") != "12":
+    if primary_missile is None or _cell(primary_missile, "pSrvHitFunc") != PSRVHITFUNC_CHAIN:
         return []
     chain_r = _parse_int(_cell(primary_missile, "sHitPar1"), 0)
     if chain_r <= 0:
         chain_r = _eval_calc_int(analyzer, _cell(skill_row, "aurarangecalc"), skill_row, 1, 1) or 0
     rehit = "; can re-hit after NextDelay" if _cell(primary_missile, "NextHit") == "1" else ""
 
-    if do == "14":
+    if do == SRVDOFUNC_LIGHTNING_STRIKE:
         first_r = _eval_calc_int(analyzer, _cell(skill_row, "calc1"), skill_row, 1, 1) or 0
         cnt = _fmt_l1_l20_l30(analyzer, _cell(skill_row, "calc2"), skill_row)
         if not cnt:
@@ -357,7 +381,7 @@ def _foh_split_mechanics(
     analyzer: Any,
 ) -> List[Dict[str, str]]:
     """Summarize pSrvHitFunc=22 area bolt release (Fist of the Heavens)."""
-    if primary_missile is None or _cell(primary_missile, "pSrvHitFunc") != "22":
+    if primary_missile is None or _cell(primary_missile, "pSrvHitFunc") != PSRVHITFUNC_AREA_BOLTS:
         return []
     sub_name = _cell(primary_missile, "HitSubMissile1")
     if not sub_name:
@@ -391,7 +415,7 @@ def _charged_strike_mechanics(
     analyzer: Any,
 ) -> List[Dict[str, str]]:
     """Summarize srvdofunc=11 charged bolt release (Charged Strike)."""
-    if do != "11" or primary_missile is None or not _cell(skill_row, "calc1"):
+    if do != SRVDOFUNC_CHARGED_STRIKE or primary_missile is None or not _cell(skill_row, "calc1"):
         return []
     cnt = _fmt_l1_l20_l30(analyzer, _cell(skill_row, "calc1"), skill_row)
     if not cnt:
@@ -408,10 +432,10 @@ def _frozen_orb_mechanics(
     missile_aliases: Optional[Mapping[str, str]],
 ) -> List[Dict[str, str]]:
     """Summarize pSrvDoFunc=15 + pSrvHitFunc=29 orb delivery (Frozen Orb)."""
-    if primary_missile is None or _cell(primary_missile, "pSrvDoFunc") != "15" or _cell(primary_missile, "pSrvHitFunc") != "29":
+    if primary_missile is None or _cell(primary_missile, "pSrvDoFunc") != PSRVDOFUNC_ORB or _cell(primary_missile, "pSrvHitFunc") != PSRVHITFUNC_ORB:
         return []
-    step = max(1, _parse_int(_cell(primary_missile, "sHitPar1"), 4))
-    burst = 64 // step
+    step = max(1, _parse_int(_cell(primary_missile, "sHitPar1"), FROZEN_ORB_DEFAULT_BOLT_FREQ))
+    burst = FROZEN_ORB_TRAVEL_FRAMES // step
     shard_names = [_cell(primary_missile, "SubMissile1"), _cell(primary_missile, "HitSubMissile1")]
     has_nd = _cell(primary_missile, "NextHit") == "1" and _parse_int(_cell(primary_missile, "NextDelay"), 0) > 0
     for sn in shard_names:
@@ -438,7 +462,7 @@ def _piercing_and_passthrough_mechanics(
     if primary_missile is None or do in MELEE_SRVDOFUNCS:
         return []
     if existing_labels & {"Chain", "Pierce", "Split"} or (
-        "Delivery" in existing_labels and _cell(primary_missile, "pSrvDoFunc") == "15"
+        "Delivery" in existing_labels and _cell(primary_missile, "pSrvDoFunc") == PSRVDOFUNC_ORB
     ):
         return []
 
@@ -449,36 +473,36 @@ def _piercing_and_passthrough_mechanics(
     p_pierce = _cell(primary_missile, "Pierce")
 
     if p_ck == "1" and p_pierce == "1":
-        if p_hit in {"2", "4", "5", "9"}:
-            if p_hit == "4":
+        if p_hit in {PSRVHITFUNC_POISON_CLOUD, PSRVHITFUNC_EXPLOSION, PSRVHITFUNC_NOVA, PSRVHITFUNC_FIRE_PATCH}:
+            if p_hit == PSRVHITFUNC_EXPLOSION:
                 sub_name = _cell(primary_missile, "HitSubMissile1")
                 _, sub_row = _lookup_record(missiles_table, sub_name, aliases=missile_aliases) if sub_name else ("", None)
                 sub_r = _parse_int(_cell(sub_row, "sHitPar1"), 0) if sub_row is not None else 0
                 trig_desc = f"explosion ({_fmt_yards(sub_r)} radius)" if sub_r > 0 else "explosion"
-            elif p_hit == "5":
+            elif p_hit == PSRVHITFUNC_NOVA:
                 trig_desc = "on-hit nova"
-            elif p_hit == "9":
+            elif p_hit == PSRVHITFUNC_FIRE_PATCH:
                 trig_desc = "fire patch"
             else:
                 trig_desc = "poison cloud"
             return [_row(
                 "delivery",
                 "Pierce",
-                f"Up to 5 impacts (4 pierces via Pierce%); each re-triggers {trig_desc}",
+                f"Up to {PIERCE_MAX_IMPACTS} impacts ({PIERCE_MAX_PIERCES} pierces via Pierce%); each re-triggers {trig_desc}",
             )]
 
-        if p_do == "2" and _cell(primary_missile, "SubMissile1"):
-            val = "Up to 5 hits (4 pierces via Pierce%); trails poison cloud"
+        if p_do == PSRVDOFUNC_POISON_TRAIL and _cell(primary_missile, "SubMissile1"):
+            val = f"Up to {PIERCE_MAX_IMPACTS} hits ({PIERCE_MAX_PIERCES} pierces via Pierce%); trails poison cloud"
         else:
-            val = "Up to 5 hits (4 pierces via Pierce%)"
+            val = f"Up to {PIERCE_MAX_IMPACTS} hits ({PIERCE_MAX_PIERCES} pierces via Pierce%)"
         return [_row("delivery", "Pierce", val)]
 
     if (
         do in {"", "0", "8", "19", "73", "154"}
-        and p_do == "1"
+        and p_do == PSRVDOFUNC_NORMAL
         and p_ck != "1"
         and p_ct == "3"
-        and p_hit not in {"14", "48"}
+        and p_hit not in {PSRVHITFUNC_IMPACT_DELAY, PSRVHITFUNC_BOULDER}
     ):
         has_nd = _cell(primary_missile, "NextHit") == "1" and _parse_int(_cell(primary_missile, "NextDelay"), 0) > 0
         nd_tail = "" if has_nd else ", no NextDelay"
@@ -498,8 +522,8 @@ def _summon_cap_mechanic(skill_row: Mapping[str, Any], analyzer: Any) -> Optiona
 
     def fmt_const_cap(cap: int) -> str:
         # Hydra (srvdofunc=144) spawns 3 head pets per cast against petmax.
-        if do == "144" and cap % 3 == 0:
-            return f"{cap // 3} Hydras ({cap} heads max)"
+        if do == SRVDOFUNC_HYDRA and cap % HYDRA_HEADS_PER_CAST == 0:
+            return f"{cap // HYDRA_HEADS_PER_CAST} Hydras ({cap} heads max)"
         return f"{cap} max"
 
     syn_bp = _eval_synergy_breakpoints(petmax, skill_row, analyzer)
@@ -554,7 +578,7 @@ def extract_skill_mechanics(
     handled_nd_missiles = set()
 
     # 1. Throwing weapon bounce chain (e.g. Double Throw)
-    if do in {"3", "5", "74"}:
+    if do in THROW_SRVDOFUNCS:
         chain_txt = _throwing_chain_summary(missiles_table, weapons_table, missile_aliases=missile_aliases)
         if chain_txt:
             rows.append(_row("delivery", "Chain", chain_txt))
@@ -585,20 +609,20 @@ def extract_skill_mechanics(
     rows.extend(_frozen_orb_mechanics(primary_missile, missiles_table, missile_aliases))
 
     # 2. Weapon damage scaling (SrcDam / Half2HSrc)
-    sd = _parse_int(_cell(skill_row, "SrcDam"), 128) if _cell(skill_row, "SrcDam") else 128
+    sd = _parse_int(_cell(skill_row, "SrcDam"), FIXED_POINT_SCALE) if _cell(skill_row, "SrcDam") else FIXED_POINT_SCALE
     half_2h = any(_cell(m, "Half2HSrc") == "1" for _, m in missiles)
-    if (0 < sd < 128) or half_2h:
+    if (0 < sd < FIXED_POINT_SCALE) or half_2h:
         pct_1h = _fmt_pct(sd)
         if half_2h:
-            pct_2h_val = (sd * 100.0 / 128.0) / 2.0
+            pct_2h_val = (sd * 100.0 / FIXED_POINT_SCALE) / 2.0
             pct_2h = (
                 f"{int(round(pct_2h_val))}%"
                 if abs(pct_2h_val - round(pct_2h_val)) < 1e-6
                 else f"{pct_2h_val:.1f}".rstrip("0").rstrip(".") + "%"
             )
-            rows.append(_row("damage", "Weapon Dmg", f"{pct_1h} 1H / {pct_2h} 2H (SrcDam {sd}/128, Half2HSrc)"))
+            rows.append(_row("damage", "Weapon Dmg", f"{pct_1h} 1H / {pct_2h} 2H (SrcDam {sd}/{FIXED_POINT_SCALE}, Half2HSrc)"))
         else:
-            rows.append(_row("damage", "Weapon Dmg", f"{pct_1h} (SrcDam {sd}/128)"))
+            rows.append(_row("damage", "Weapon Dmg", f"{pct_1h} (SrcDam {sd}/{FIXED_POINT_SCALE})"))
 
     # 3. On-hit nova submissile spawns (pSrvHitFunc == 5) within up to 2 HitSubMissile1 hops
     if primary_missile is not None:
@@ -606,7 +630,7 @@ def extract_skill_mechanics(
         for _ in range(3):
             if cur is None:
                 break
-            if _cell(cur, "pSrvHitFunc") == "5" and _cell(cur, "HitSubMissile1"):
+            if _cell(cur, "pSrvHitFunc") == PSRVHITFUNC_NOVA and _cell(cur, "HitSubMissile1"):
                 n_key, nova = _lookup_record(missiles_table, _cell(cur, "HitSubMissile1"), aliases=missile_aliases)
                 if nova is not None:
                     handled_nd_missiles.add(n_key)
@@ -629,19 +653,19 @@ def extract_skill_mechanics(
             _, cur = _lookup_record(missiles_table, nxt, aliases=missile_aliases)
 
     # 4. Melee-to-nova / special projectile delivery
-    if do == "22" and _cell(skill_row, "range").lower() == "h2h" and primary_missile is not None:
+    if do == SRVDOFUNC_NOVA and _cell(skill_row, "range").lower() == "h2h" and primary_missile is not None:
         rng_part = _fmt_range_frames(_cell(primary_missile, "Range"), skill_row, analyzer, in_parens=True)
         rows.append(_row("delivery", "Delivery", f"Nova ring ({primary_name}, {rng_part})"))
 
-    if do == "121" and primary_missile is not None and _cell(primary_missile, "pSrvDoFunc") == "30" and _cell(primary_missile, "SubMissile1"):
+    if do == SRVDOFUNC_RABIES and primary_missile is not None and _cell(primary_missile, "pSrvDoFunc") == PSRVDOFUNC_POISON_CONTAGION and _cell(primary_missile, "SubMissile1"):
         rows.append(_row("delivery", "Delivery", "Spreads poison contagion periodically to nearby enemies"))
 
-    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == "48" and _cell(primary_missile, "HitSubMissile1"):
+    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == PSRVHITFUNC_BOULDER and _cell(primary_missile, "HitSubMissile1"):
         _, boulder_row = _lookup_record(missiles_table, _cell(primary_missile, "HitSubMissile1"), aliases=missile_aliases)
-        if boulder_row is not None and _cell(boulder_row, "pSrvHitFunc") == "47":
+        if boulder_row is not None and _cell(boulder_row, "pSrvHitFunc") == PSRVHITFUNC_BOULDER_EMERGE:
             rows.append(_row("delivery", "Delivery", "Knocks back & rolls through small/medium enemies; explodes on large targets/walls"))
 
-    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == "41" and _cell(primary_missile, "HitSubMissile1"):
+    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == PSRVHITFUNC_LINGERING_CLOUD and _cell(primary_missile, "HitSubMissile1"):
         rows.append(_row("delivery", "Delivery", "Explodes into a lingering cloud on impact"))
 
     # 5. Summon Splash (scan all sumskill1..sumskill5 dynamically via splash passive stats)
@@ -674,7 +698,7 @@ def extract_skill_mechanics(
         rows.append(cap_row)
 
     # 6. Multi-projectile fans (srvdofunc=8 with calc1 projectile count)
-    if do == "8":
+    if do == SRVDOFUNC_FAN:
         c1 = _cell(skill_row, "calc1")
         if c1:
             v1 = _eval_calc_int(analyzer, c1, skill_row, 1, 1, with_synergies=False)
@@ -686,10 +710,10 @@ def extract_skill_mechanics(
                     rows.append(_row("delivery", "Projectiles", scaled))
 
     # 7. Multi-Hit melee (Jab) & Warlock / Eldritch hit rules
-    if do == "7":
-        rows.append(_row("delivery", "Multi-Hit", "3 rapid strikes per attack"))
+    if do == SRVDOFUNC_JAB:
+        rows.append(_row("delivery", "Multi-Hit", f"{JAB_STRIKES} rapid strikes per attack"))
 
-    if do == "166" and primary_missile is None:
+    if do == SRVDOFUNC_ELDRITCH and primary_missile is None:
         c5 = _cell(skill_row, "calc5")
         c6 = _cell(skill_row, "calc6")
         a1 = _eval_calc_int(analyzer, c5, skill_row, 1, 1)
@@ -705,7 +729,7 @@ def extract_skill_mechanics(
             if c7_1 and c7_20 and c8_1 and c8_20:
                 cb_part = f"; CB divisor {c7_1}\u2013{c7_20} (melee) / {c8_1}\u2013{c8_20} (ranged)"
             rows.append(_row("delivery", "Multi-Hit", f"{a1}\u2013{a20} attacks; duplicates deal {d1}%\u2013{d20}% dmg{cb_part}"))
-    elif do == "166" and primary_missile is not None:
+    elif do == SRVDOFUNC_ELDRITCH and primary_missile is not None:
         c5 = _cell(skill_row, "calc5")
         c6 = _cell(skill_row, "calc6")
         if c5 and c6:
@@ -736,7 +760,7 @@ def extract_skill_mechanics(
                 else:
                     rows.append(_row("delivery", "Multi-Hit", hits_desc))
 
-    if do == "164" and _cell(skill_row, "calc5") and _cell(skill_row, "calc6"):
+    if do == SRVDOFUNC_CLEAVE and _cell(skill_row, "calc5") and _cell(skill_row, "calc6"):
         c5_1 = _eval_calc_int(analyzer, _cell(skill_row, "calc5"), skill_row, 1, 1)
         c5_20 = _eval_calc_int(analyzer, _cell(skill_row, "calc5"), skill_row, 20, 20)
         c6_val = _eval_calc_int(analyzer, _cell(skill_row, "calc6"), skill_row, 1, 1)
@@ -757,20 +781,20 @@ def extract_skill_mechanics(
     )
 
     # 9. Effect category flags (Hit Rule, Knockback, Pull, Target Filter, Leech)
-    if do == "150":
+    if do == SRVDOFUNC_SMITE:
         rows.append(_row("effect", "Hit Rule", "Always hits & unblockable (shield damage, ignores Defense)"))
 
     skill_rf = _parse_int(_cell(skill_row, "ResultFlags"), 0)
     primary_rf = _parse_int(_cell(primary_missile, "ResultFlags"), 0) if primary_missile is not None else 0
-    if (skill_rf & 8) or (primary_rf & 8):
+    if (skill_rf & RESULTFLAGS_KNOCKBACK) or (primary_rf & RESULTFLAGS_KNOCKBACK):
         if _cell(skill_row, "aurastate").lower() == "sanctuary":
-            rf_val = skill_rf if (skill_rf & 8) else primary_rf
+            rf_val = skill_rf if (skill_rf & RESULTFLAGS_KNOCKBACK) else primary_rf
             rows.append(_row("effect", "Knockback", f"Knocks back Undead & bypasses Undead physical immunity (ResultFlags={rf_val})"))
         else:
-            rows.append(_row("effect", "Knockback", "Built-in knockback (ResultFlags & 8)"))
+            rows.append(_row("effect", "Knockback", f"Built-in knockback (ResultFlags & {RESULTFLAGS_KNOCKBACK})"))
 
-    if primary_rf & 64:
-        rows.append(_row("effect", "Pull", "Pulls enemies toward center (ResultFlags=64)"))
+    if primary_rf & RESULTFLAGS_PULL:
+        rows.append(_row("effect", "Pull", f"Pulls enemies toward center (ResultFlags={RESULTFLAGS_PULL})"))
 
     filter_missiles: List[Mapping[str, Any]] = []
     for _, m_row in missiles:
@@ -780,15 +804,15 @@ def extract_skill_mechanics(
             _, sub_row = _lookup_record(missiles_table, sub_name, aliases=missile_aliases)
             if sub_row is not None:
                 filter_missiles.append(sub_row)
-    if any(_cell(m, "pSrvHitFunc") == "7" and _cell(m, "sHitPar2") == "0" for m in filter_missiles):
+    if any(_cell(m, "pSrvHitFunc") == PSRVHITFUNC_FULL_DAMAGE_TARGETS and _cell(m, "sHitPar2") == "0" for m in filter_missiles):
         rows.append(_row("effect", "Target Filter", "Damages all monster types (not Undead/Demon only)"))
 
     skill_hf = _parse_int(_cell(skill_row, "HitFlags"), 0)
-    if skill_hf & 64:
-        rows.append(_row("effect", "Leech", "Magic damage feeds Life & Mana Steal (HitFlags=64)"))
+    if skill_hf & HITFLAGS_LEECH:
+        rows.append(_row("effect", "Leech", f"Magic damage feeds Life & Mana Steal (HitFlags={HITFLAGS_LEECH})"))
 
     # 10. Timing category (Rate, Duration, NextDelay, Cast Delay, Impact Delay)
-    if do == "124":
+    if do == SRVDOFUNC_ARMAGEDDON:
         p4 = _parse_int(_cell(skill_row, "Param4"), 0)
         if p4 > 0:
             rows.append(_row("timing", "Rate", _fmt_rate_verb("Ticks" if primary_missile is None else "Spawns", p4)))
@@ -819,12 +843,12 @@ def extract_skill_mechanics(
         if pd > 0 and (
             _parse_int(_cell(skill_row, "EMin"), 0) > 0
             or _parse_int(_cell(skill_row, "MinDam"), 0) > 0
-            or do == "82"
+            or do == SRVDOFUNC_REDEMPTION
             or any(_cell(skill_row, f"aurastat{i}").lower() in {"hitpoints", "mana"} for i in range(1, 7))
         ):
             rows.append(_row("timing", "Rate", _fmt_rate_verb("Pulses", pd)))
 
-    if do != "124":
+    if do != SRVDOFUNC_ARMAGEDDON:
         for idx in range(1, 13):
             desc = (
                 _cell(skill_row, f"*Param{idx} Description")
@@ -833,7 +857,7 @@ def extract_skill_mechanics(
             if "missile spawn rate" in desc or "delay between missiles created" in desc:
                 val = _parse_int(_cell(skill_row, f"Param{idx}"), 0)
                 if val > 0:
-                    verb = "Fires" if do == "48" else "Spawns"
+                    verb = "Fires" if do == SRVDOFUNC_BLADE_FURY else "Spawns"
                     rows.append(_row("timing", "Rate", _fmt_rate_verb(verb, val)))
                     break
 
@@ -841,7 +865,7 @@ def extract_skill_mechanics(
     auralencalc = _cell(skill_row, "auralencalc")
     if auralencalc:
         alc_val = int(auralencalc) if auralencalc.isdigit() else (_eval_calc_int(analyzer, auralencalc, skill_row, 1, 1, with_synergies=False) or 0)
-        if alc_val >= 900000:
+        if alc_val >= PERMANENT_DURATION_FRAMES:
             perm_frames = alc_val
     if perm_frames == 0:
         for i in range(1, 13):
@@ -849,13 +873,13 @@ def extract_skill_mechanics(
             if not raw_p.isdigit():
                 continue
             pval = int(raw_p)
-            if pval >= 900000:
+            if pval >= PERMANENT_DURATION_FRAMES:
                 pdesc = (_cell(skill_row, f"*Param{i} Description") or _cell(skill_row, f"*Param{i}Description")).lower()
                 if not pdesc or "duration" in pdesc:
                     perm_frames = pval
                     break
-    if perm_frames >= 900000:
-        rows.append(_row("timing", "Duration", f"Permanent ({perm_frames:,}f / ~{perm_frames / 90000.0:.1f}h)"))
+    if perm_frames >= PERMANENT_DURATION_FRAMES:
+        rows.append(_row("timing", "Duration", f"Permanent ({perm_frames:,}f / ~{perm_frames / PERMANENT_DURATION_HOURS_DIVISOR:.1f}h)"))
 
     nd_values: List[int] = []
     nd_seen = set()
@@ -868,7 +892,7 @@ def extract_skill_mechanics(
             if sub_row is not None:
                 nd_candidates.append((s_key, sub_row))
     for mkey, m_row in nd_candidates:
-        if mkey in handled_nd_missiles or _cell(m_row, "pSrvHitFunc") == "18":
+        if mkey in handled_nd_missiles or _cell(m_row, "pSrvHitFunc") == PSRVHITFUNC_SKIP_NEXTDELAY:
             continue
         nd = _parse_int(_cell(m_row, "NextDelay"), 0)
         if _cell(m_row, "NextHit") == "1" and nd > 0 and nd not in nd_seen:
@@ -881,7 +905,7 @@ def extract_skill_mechanics(
     if ld > 0:
         rows.append(_row("timing", "Cast Delay", _fmt_frames(ld)))
 
-    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == "14":
+    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == PSRVHITFUNC_IMPACT_DELAY:
         rng = _parse_int(_cell(primary_missile, "Range"), 0)
         if rng > 0:
             rows.append(_row("timing", "Impact Delay", _fmt_frames(rng)))

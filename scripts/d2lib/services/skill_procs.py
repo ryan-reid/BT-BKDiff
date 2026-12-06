@@ -13,51 +13,33 @@ from __future__ import annotations
 
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-
-MELEE_SRVDOFUNCS = frozenset({
-    "1", "2", "7", "9", "11", "13", "14", "32", "34", "35",
-    "42", "46", "50", "52", "64", "67", "70", "78", "79",
-    "120", "121", "122", "150", "164",
-})
-INITIAL_MELEE_ONLY_SRVDOFUNCS = frozenset({"11", "14", "50", "121"})
-MISSILE_SRVDOFUNCS = frozenset({"", "0", "3", "5", "8", "10", "12", "22", "48", "74"})
-THROW_SRVDOFUNCS = frozenset({"3", "5", "74"})
-UNVERIFIED_ROTW_SRVDOFUNCS: frozenset[str] = frozenset()
-MINION_TRAP_SRVDOFUNCS = frozenset({
-    "16", "31", "44", "45", "49", "56", "57", "58", "114", "115", "119", "144",
-})
-DECOY_WALL_SRVDOFUNCS = frozenset({"15", "60", "62"})
-NON_KILLING_SRVDOFUNCS = frozenset({
-    "6", "25", "27", "30", "47", "59", "61", "65", "69", "71",
-    "72", "75", "77", "82", "116", "155", "157", "158", "159", "161",
-})
-
-
-def _cell(row: Optional[Mapping[str, Any]], field: str) -> str:
-    return str((row or {}).get(field, "") or "").strip()
-
-
-def _parse_int(raw: str, default: int = 0) -> int:
-    text = str(raw or "").strip()
-    if not text:
-        return default
-    try:
-        return int(text)
-    except ValueError:
-        return default
-
-
-def _lookup_record(
-    table: Mapping[str, Mapping[str, Any]],
-    requested: str,
-    aliases: Optional[Mapping[str, str]] = None,
-) -> Tuple[str, Optional[Mapping[str, Any]]]:
-    key = str(requested or "").strip().lower()
-    if not key:
-        return "", None
-    if key not in table and aliases:
-        key = aliases.get(key, key)
-    return key, table.get(key)
+from d2lib.skill_engine import (
+    DECOY_WALL_SRVDOFUNCS,
+    HITFLAGS_FORCE_SRC_EVENT,
+    HITFLAGS_NO_TRIGGERED_EVENTS,
+    INITIAL_MELEE_ONLY_SRVDOFUNCS,
+    MELEE_SRVDOFUNCS,
+    MINION_TRAP_SRVDOFUNCS,
+    MISSILE_SRVDOFUNCS,
+    NON_KILLING_SRVDOFUNCS,
+    RESULTFLAGS_BLOCKS_DMG_EVENT,
+    SRVDOFUNC_BLADE_FURY,
+    SRVDOFUNC_BLADE_SHIELD,
+    SRVDOFUNC_COLD_ARMOR,
+    SRVDOFUNC_CORPSE_EXPLOSION,
+    SRVDOFUNC_ELDRITCH,
+    SRVDOFUNC_FAN,
+    SRVDOFUNC_NOVA,
+    SRVDOFUNC_STATIC_FIELD,
+    SRVDOFUNC_STRAFE,
+    SRVDOFUNC_UNINTERRUPTABLE,
+    SRVDOFUNC_WEAPON_BUFF,
+    THROW_SRVDOFUNCS,
+    UNVERIFIED_ROTW_SRVDOFUNCS,
+    cell_value as _cell,
+    lookup_record as _lookup_record,
+    parse_int as _parse_int,
+)
 
 
 def _lookup_missile(
@@ -137,7 +119,7 @@ def _classify_on_kill(
 ) -> Dict[str, Any]:
     if do in UNVERIFIED_ROTW_SRVDOFUNCS:
         return _entry(None, f"Unverified (RotW srvdofunc {do})", f"srvdofunc={do}")
-    if do == "76":
+    if do == SRVDOFUNC_UNINTERRUPTABLE:
         return _entry(False, "No (uninterruptable)", "srvdofunc=76 (STATE_UNINTERRUPTABLE)")
     if blocks_dmg_event:
         return _entry(False, "No (ResultFlags=32)", f"srvdofunc={do or '0'}, ResultFlags={rf}")
@@ -147,11 +129,11 @@ def _classify_on_kill(
         return _entry(False, "No", f"srvdofunc={do} (decoy/wall)")
     if _cell(skill_row, "summon") != "" and do not in MELEE_SRVDOFUNCS:
         return _entry(False, "No (minion/trap)", f"summon={_cell(skill_row, 'summon')}")
-    if do == "20":
+    if do == SRVDOFUNC_STATIC_FIELD:
         return _entry(False, "No (cannot kill)", "srvdofunc=20 (Static Field)")
-    if do in MELEE_SRVDOFUNCS or do in THROW_SRVDOFUNCS or do == "55":
+    if do in MELEE_SRVDOFUNCS or do in THROW_SRVDOFUNCS or do == SRVDOFUNC_CORPSE_EXPLOSION:
         return _entry(True, "Yes", f"srvdofunc={do} (player kill)")
-    if do == "18":
+    if do == SRVDOFUNC_COLD_ARMOR:
         if (
             _cell(skill_row, "EType").lower() == "cold"
             and _parse_int(_cell(skill_row, "EMin"), 0) > 0
@@ -162,7 +144,7 @@ def _classify_on_kill(
     if do in NON_KILLING_SRVDOFUNCS:
         return _entry(False, "No", f"srvdofunc={do}")
     if (
-        do == "23"
+        do == SRVDOFUNC_WEAPON_BUFF
         and _cell(skill_row, "passiveitype") != ""
         and _lookup_missile(skill_row, missiles_table, missile_aliases=missile_aliases)[1] is None
     ):
@@ -191,9 +173,9 @@ def _classify_missile_on_striking(
     eff_src, explicitly_disabled = _effective_missile_src_damage(
         skill_row, missile_row, skills_table, skill_aliases=skill_aliases
     )
-    blocks_dmg = blocks_dmg_event or bool(m_rf & 32)
-    no_triggered_events = applies_txt_hitflags and bool(m_hf & 128)
-    force_src_event = applies_txt_hitflags and bool(m_hf & 32)
+    blocks_dmg = blocks_dmg_event or bool(m_rf & RESULTFLAGS_BLOCKS_DMG_EVENT)
+    no_triggered_events = applies_txt_hitflags and bool(m_hf & HITFLAGS_NO_TRIGGERED_EVENTS)
+    force_src_event = applies_txt_hitflags and bool(m_hf & HITFLAGS_FORCE_SRC_EVENT)
 
     if blocks_dmg:
         trig = False
@@ -206,19 +188,19 @@ def _classify_missile_on_striking(
         txt = "No (SrcDamage=-1)" if explicitly_disabled else "No"
     else:
         trig = True
-        if do == "166":
+        if do == SRVDOFUNC_ELDRITCH:
             txt = "Yes (warp explosion)" if _cell(skill_row, "warp") == "1" else "Yes (missile hit)"
-        elif do == "8":
+        elif do == SRVDOFUNC_FAN:
             calc3 = _cell(skill_row, "calc3")
             if calc3 in {"", "0"}:
                 txt = "Yes (all arrows)" if "arrow" in missile_name else "Yes (all missiles)"
             else:
                 txt = f"Yes (center {calc3} arrows only)"
-        elif do == "22":
+        elif do == SRVDOFUNC_NOVA:
             txt = "Yes (nova missiles)"
-        elif do == "48":
+        elif do == SRVDOFUNC_BLADE_FURY:
             txt = "Yes (blade missile)"
-        elif do == "12":
+        elif do == SRVDOFUNC_STRAFE:
             txt = "Yes (each arrow)"
         else:
             txt = "Yes (arrow hit)" if "arrow" in missile_name else "Yes (missile hit)"
@@ -244,7 +226,7 @@ def classify_skill_procs(
 
     do = _cell(skill_row, "srvdofunc")
     rf = _parse_int(_cell(skill_row, "ResultFlags"), 0)
-    blocks_dmg_event = bool(rf & 32)
+    blocks_dmg_event = bool(rf & RESULTFLAGS_BLOCKS_DMG_EVENT)
     on_kill = _classify_on_kill(
         skill_row, do, rf, blocks_dmg_event, missiles_table, missile_aliases=missile_aliases
     )
@@ -259,7 +241,7 @@ def classify_skill_procs(
             "on_kill": on_kill,
         }
 
-    if do == "76":
+    if do == SRVDOFUNC_UNINTERRUPTABLE:
         ev = "srvdofunc=76 (STATE_UNINTERRUPTABLE)"
         return {
             "melee_splash": _entry(False, "No (uninterruptable)", ev),
@@ -268,7 +250,7 @@ def classify_skill_procs(
             "on_kill": on_kill,
         }
 
-    if do == "54":
+    if do == SRVDOFUNC_BLADE_SHIELD:
         ev_dmg = f"srvdofunc=54, ResultFlags={rf}"
         dmg_triggers = not blocks_dmg_event
         dmg_text = "No (ResultFlags=32)" if blocks_dmg_event else "Yes"
@@ -292,7 +274,7 @@ def classify_skill_procs(
             "on_kill": on_kill,
         }
 
-    if do == "166":
+    if do == SRVDOFUNC_ELDRITCH:
         missile_name, missile_row = _lookup_missile(
             skill_row, missiles_table, missile_aliases=missile_aliases
         )
