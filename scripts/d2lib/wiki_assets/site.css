@@ -1075,6 +1075,25 @@ summary.skill-head:hover { background: var(--surface-2); }
 .synergy-chip.is-proc-warn { border-style: dashed; }
 .synergy-chip.is-mech { border-color: rgba(130, 175, 225, 0.35); }
 .synergy-chip.is-mech .syn-name { color: #9ec5ee; }
+.mech-list { display: grid; gap: 6px; margin: 0; }
+.mech-row {
+  display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 10px; align-items: baseline;
+  padding: 6px 10px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line);
+  border-left-width: 3px; font-size: 0.85rem; line-height: 1.45;
+}
+.mech-label { margin: 0; font-family: var(--font-display); font-size: 0.8rem; letter-spacing: 0.03em; color: var(--text); }
+.mech-value { margin: 0; color: var(--muted); }
+.mech-row.is-cat-delivery { border-left-color: #6ea8e5; }
+.mech-row.is-cat-delivery .mech-label { color: #9ec5ee; }
+.mech-row.is-cat-damage { border-left-color: var(--gold); }
+.mech-row.is-cat-damage .mech-label { color: var(--gold-bright); }
+.mech-row.is-cat-timing { border-left-color: #5bc2b4; }
+.mech-row.is-cat-timing .mech-label { color: #84dcd0; }
+.mech-row.is-cat-effect { border-left-color: #b48ce6; }
+.mech-row.is-cat-effect .mech-label { color: #ceb3f2; }
+@media (max-width: 600px) {
+  .mech-row { grid-template-columns: 1fr; gap: 2px; }
+}
 .skill-desc { margin: 0; font-size: 0.9rem; color: var(--text); white-space: pre-line; line-height: 1.55; }
 .skill-inline-bar {
   position: sticky; top: var(--skill-bar-top, 76px); z-index: 20;

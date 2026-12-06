@@ -7,6 +7,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
 from d2lib.repository import D2Repository
+from d2lib.services.skill_mechanics import extract_skill_mechanics
 from d2lib.services.skills import SkillAnalyzerService, _convert_ternaries
 from d2lib.wiki.comparison import skill_classic_context
 from d2lib.wiki.routes import WikiRoutes
@@ -34,6 +35,109 @@ class TestTernaryAndRouteHelpers(unittest.TestCase):
     def test_class_default_and_cards_routes(self):
         self.assertEqual("classes/warlock/index.html", WikiRoutes.class_output_path("warlock"))
         self.assertEqual("classes/warlock/cards/index.html", WikiRoutes.class_cards_output_path("warlock"))
+
+    def test_synthetic_split_chain_and_nova_activator_guard(self):
+        skill_row = {"skill": "Test Split", "srvmissile": "prim", "SrcDam": "128"}
+        skills_tbl = {"test split": skill_row}
+        missiles_tbl = {
+            "prim": {
+                "Missile": "prim",
+                "pSrvHitFunc": "20",
+                "Pierce": "0",
+                "sHitPar1": "12",
+                "HitSubMissile1": "child",
+                "Skill": "Test Split",
+            },
+            "child": {
+                "Missile": "child",
+                "CollideKill": "1",
+                "SrcDamage": "64",
+            },
+        }
+        raw = extract_skill_mechanics(skill_row, skills_tbl, missiles_tbl)
+        mechs = {m["label"]: (m["category"], m["value"]) for m in raw}
+        self.assertEqual(("delivery", "Splits into bolts on impact (8y search) & procs On Striking"), mechs["Delivery"])
+        self.assertEqual(("delivery", "Bolts stop on first target (CollideKill=1), do not chain/re-split, triggers On Striking"), mechs["Split"])
+
+        nova_skill = {"skill": "Nova Split", "srvmissile": "prim_n", "SrcDam": "128"}
+        nova_tbl = {"nova split": nova_skill}
+        nova_missiles = {
+            "prim_n": {"Missile": "prim_n", "pSrvHitFunc": "20", "Pierce": "1", "HitSubMissile1": "act", "Skill": "Nova Split"},
+            "act": {"Missile": "act", "pSrvHitFunc": "5", "HitSubMissile1": "ring"},
+            "ring": {"Missile": "ring", "Range": "6"},
+        }
+        nova_mechs = {m["label"]: (m["category"], m["value"]) for m in extract_skill_mechanics(nova_skill, nova_tbl, nova_missiles)}
+        self.assertEqual("delivery", nova_mechs["Delivery"][0])
+        self.assertIn("Spawns nova ring on hit", nova_mechs["Delivery"][1])
+        self.assertNotIn("Pierce", nova_mechs)
+        self.assertNotIn("Split", nova_mechs)
+
+    def test_synthetic_mechanics_are_data_driven_not_hardcoded(self):
+        class _MiniAnalyzer:
+            def resolve_calc(self, expr, row, lvl, blvl, with_synergies=False):
+                py_expr = _convert_ternaries(expr)
+                env = {"lvl": lvl, "blvl": blvl, "min": min, "max": max}
+                return eval(py_expr, {"__builtins__": None}, env)
+
+        mini = _MiniAnalyzer()
+
+        # Non-summon skill with stale petmax (like Energy Shield petmax=74) must not emit Summon Cap.
+        stale_row = {"skill": "Synthetic Shield", "srvdofunc": "23", "petmax": "74", "Param1": "999999"}
+        stale_mechs = {m["label"]: m["value"] for m in extract_skill_mechanics(stale_row, {}, {}, analyzer=mini)}
+        self.assertNotIn("Summon Cap", stale_mechs)
+        self.assertEqual("Permanent (999,999f / ~11.1h)", stale_mechs["Duration"])
+
+        # Renamed / retuned synergy-gated summon cap parses dynamically.
+        syn_cap_row = {
+            "skill": "Renamed Demon",
+            "srvdofunc": "56",
+            "summon": "demon1",
+            "pettype": "demon",
+            "petmax": "(skill('Custom Mastery'.blvl)>=12)?4:((skill('Custom Mastery'.blvl)>=6)?2:1)",
+        }
+        syn_cap_mechs = {m["label"]: m["value"] for m in extract_skill_mechanics(syn_cap_row, {}, {}, analyzer=mini)}
+        self.assertEqual("1 \u2192 2 \u2192 4 max (at 0 / 6 / 12 hard Custom Mastery)", syn_cap_mechs["Summon Cap"])
+
+        # Renamed sumskill with passivestat1=item_splashonhit detects Summon Splash dynamically.
+        splash_owner = {"skill": "Renamed Companion", "sumskill2": "Custom Pet Splash"}
+        splash_skills = {
+            "renamed companion": splash_owner,
+            "custom pet splash": {
+                "skill": "Custom Pet Splash",
+                "passivestat1": "item_splashonhit",
+                "srvmissilea": "custom_splash_m",
+            },
+        }
+        splash_missiles = {
+            "custom_splash_m": {"Missile": "custom_splash_m", "SrcDamage": "96", "Range": "8", "NextDelay": "4"}
+        }
+        splash_mechs = {
+            m["label"]: m["value"]
+            for m in extract_skill_mechanics(splash_owner, splash_skills, splash_missiles, analyzer=mini)
+        }
+        self.assertEqual("75% melee splash (8f travel, 4f NextDelay)", splash_mechs["Summon Splash"])
+
+        # Renamed Sanctuary-like aura and heal-pulsing aura are driven by aurastate/aurastat, not skill name.
+        sanc_row = {
+            "skill": "Renamed Cleansing",
+            "aura": "1",
+            "aurastate": "sanctuary",
+            "perdelay": "25",
+            "ResultFlags": "11",
+            "aurastat2": "hitpoints",
+        }
+        sanc_mechs = {m["label"]: m["value"] for m in extract_skill_mechanics(sanc_row, {}, {}, analyzer=mini)}
+        self.assertEqual("Pulses every 25f (1.00s, 1/s)", sanc_mechs["Rate"])
+        self.assertEqual("Knocks back Undead & bypasses Undead physical immunity (ResultFlags=11)", sanc_mechs["Knockback"])
+
+        # Disabled/zero SrcDam falls back to 128 in SUnitDmg, so Half2HSrc reports 100% 1H / 50% 2H (never 0%).
+        disabled_sd_row = {"skill": "Half2H Test", "srvmissile": "h2h_m", "SrcDam": "*96"}
+        disabled_sd_missiles = {"h2h_m": {"Missile": "h2h_m", "Half2HSrc": "1"}}
+        disabled_sd_mechs = {
+            m["label"]: m["value"]
+            for m in extract_skill_mechanics(disabled_sd_row, {}, disabled_sd_missiles, analyzer=mini)
+        }
+        self.assertEqual("100% 1H / 50% 2H (SrcDam 128/128, Half2HSrc)", disabled_sd_mechs["Weapon Dmg"])
 
 
 class TestLiveFormulasAndMechanics(unittest.TestCase):
@@ -75,32 +179,113 @@ class TestLiveFormulasAndMechanics(unittest.TestCase):
 
     def test_hidden_mechanics_across_classes(self):
         mechs = {}
+        cats = {}
+        raw_by_name = {}
+        cat_order = {"delivery": 0, "damage": 1, "timing": 2, "effect": 3}
+        raw_mech_tokens = ("min(", "max(", "lvl+", "ln12", "ln34", "dm12", "par1", "par2", "par3", "skill(", "blvl(")
         for abbr in ("ama", "sor", "nec", "pal", "bar", "dru", "ass", "war"):
             ctx = skill_classic_context(abbr, self.analyzer)
             for sk in ctx["skills"]:
-                mechs[sk["name"]] = {m["label"]: m["value"] for m in sk.get("mechanic_rows", [])}
+                rows = sk.get("mechanic_rows", [])
+                labels = [m["label"] for m in rows]
+                self.assertEqual(len(labels), len(set(labels)), f"Duplicate mechanic labels on {sk['name']}: {labels}")
+                orders = [cat_order[m["category"]] for m in rows]
+                self.assertEqual(orders, sorted(orders), f"Unsorted mechanic categories on {sk['name']}: {rows}")
+                for mr in rows:
+                    val_low = mr["value"].lower()
+                    for tok in raw_mech_tokens:
+                        self.assertNotIn(tok, val_low, f"Unexpanded token {tok!r} on {sk['name']} | {mr['label']}: {mr['value']}")
+                mechs[sk["name"]] = {m["label"]: m["value"] for m in rows}
+                cats[sk["name"]] = {m["label"]: m["category"] for m in rows}
+                raw_row = self.analyzer.skills.get(sk["name"].lower()) or {}
+                if raw_row:
+                    raw_by_name[sk["name"]] = raw_row
 
+        for sk_name, raw_row in raw_by_name.items():
+            if not (raw_row.get("pettype") or "").strip() and not (raw_row.get("summon") or "").strip():
+                self.assertNotIn("Summon Cap", mechs[sk_name], f"Unexpected Summon Cap on non-summon skill {sk_name}")
+
+        # Delivery: Chain, Pierce, Split, Projectiles, Multi-Hit, special Delivery
         self.assertEqual(
-            "Up to 5 hits (100% \u2192 50% \u2192 25% \u2192 12.5% \u2192 6.25%, 1st hit pierces & procs On Striking)",
-            mechs["Double Throw"]["Bounce Chain"],
+            "5-hit chain per impact (100% \u2192 50% \u2192 25% \u2192 12.5% \u2192 6.25%, 10y search); "
+            "1st hit pierces up to 4\u00d7 (5 impacts, each spawns a chain & procs On Striking)",
+            mechs["Double Throw"]["Chain"],
         )
-        self.assertIn("triggers On Striking", mechs["Fire Arrow"]["On-Hit Nova"])
-        self.assertIn("triggers On Striking", mechs["Poison Strike"]["On-Hit Nova"])
-        self.assertIn("Triggers Nova ring", mechs["Thunder Storm"]["On-Hit Nova"])
-        self.assertNotIn("triggers On Striking", mechs["Thunder Storm"]["On-Hit Nova"])
-        self.assertIn("Strike Rate", mechs["Thunder Storm"])
+        self.assertEqual("delivery", cats["Double Throw"]["Chain"])
+        self.assertEqual(
+            "Up to 5 impacts (4 pierces via Pierce%); each splits into bolts (10y search) & procs On Striking",
+            mechs["Lightning Fury"]["Pierce"],
+        )
+        self.assertEqual(
+            "Bolts pass through all targets (CollideKill=0, no NextDelay), do not chain/re-split, skill dmg only (SrcDamage=-1, no On Striking)",
+            mechs["Lightning Fury"]["Split"],
+        )
+        self.assertIn("5 \u2192 9 \u2192 11 (L1 / L20 / L20+10) hits, 16.7y jump search", mechs["Chain Lightning"]["Chain"])
+        self.assertIn("Melee hit + 2 \u2192 21 \u2192 31 (L1 / L20 / L20+10) jumps, 13.3y 1st jump, 16.7y chain", mechs["Lightning Strike"]["Chain"])
+        self.assertIn("Up to 6 \u2192 25 \u2192 35 (L1 / L20 / L20+10) bolts in 13.3y", mechs["Fist of the Heavens"]["Split"])
+        self.assertIn("3 \u2192 7 \u2192 9 (L1 / L20 / L20+10) bolts on melee hit", mechs["Charged Strike"]["Split"])
+        self.assertIn("bursts into 16 bolts on expiry", mechs["Frozen Orb"]["Delivery"])
+        self.assertIn("4.7y radius", mechs["Exploding Arrow"]["Pierce"])
+        self.assertIn("3.3y radius", mechs["Freezing Arrow"]["Pierce"])
+        self.assertIn("on-hit nova", mechs["Fire Arrow"]["Pierce"])
+        self.assertIn("fire patch", mechs["Immolation Arrow"]["Pierce"])
+        self.assertIn("poison cloud", mechs["Plague Javelin"]["Pierce"])
+        self.assertIn("trails poison cloud", mechs["Poison Javelin"]["Pierce"])
+        for sk_name in ("Multiple Shot", "Guided Arrow", "Teeth"):
+            self.assertEqual("Up to 5 hits (4 pierces via Pierce%)", mechs[sk_name]["Pierce"], sk_name)
+        for sk_name in ("Bone Spear", "Lightning", "Blessed Hammer"):
+            self.assertEqual("Passes through all targets in path (CollideKill=0, no NextDelay)", mechs[sk_name]["Delivery"], sk_name)
+        self.assertEqual("Passes through all targets in path (CollideKill=0)", mechs["Ring of Fire"]["Delivery"])
+        self.assertEqual("3 rapid strikes per attack", mechs["Jab"]["Multi-Hit"])
+        self.assertIn("poison contagion", mechs["Rabies"]["Delivery"])
+        self.assertIn("rolls through small/medium", mechs["Molten Boulder"]["Delivery"])
+        self.assertIn("lingering cloud", mechs["Miasma Bolt"]["Delivery"])
+        self.assertEqual("1 \u2192 3 \u2192 5 (L1 / L20 / L20+10)", mechs["Bone Spear"]["Projectiles"])
+        self.assertEqual("2 \u2192 21 \u2192 24 (L1 / L20 / L20+10)", mechs["Multiple Shot"]["Projectiles"])
+        self.assertEqual("10 \u2192 15 hits (0 \u2192 20 hard Mirrored Blades); hits 2+ deal 10% damage", mechs["Echoing Strike"]["Multi-Hit"])
+        self.assertNotIn("Split", mechs["Poison Strike"])
+        self.assertNotIn("Pierce", mechs["Poison Strike"])
+        self.assertIn("4f \u2192 20f travel at L1\u2013L20", mechs["Fire Arrow"]["Delivery"])
+        self.assertIn("4f \u2192 20f travel at L1\u2013L20", mechs["Cold Arrow"]["Delivery"])
+        self.assertIn("triggers On Striking", mechs["Fire Arrow"]["Delivery"])
+        self.assertIn("triggers On Striking", mechs["Poison Strike"]["Delivery"])
+        self.assertIn("Triggers Nova ring (15f travel, 3f NextDelay)", mechs["Thunder Storm"]["Delivery"])
+        self.assertNotIn("triggers On Striking", mechs["Thunder Storm"]["Delivery"])
 
-        self.assertEqual("Every 2 frames (0.08s, 12.5/s)", mechs["Hurricane"]["Tick Rate"])
-        self.assertEqual("Every 5 frames (0.20s, 5/s)", mechs["Blade Shield"]["Tick Rate"])
-        self.assertEqual("Every 25 frames (1.00s, 1/s)", mechs["Holy Fire"]["Pulse Rate"])
-        self.assertEqual("1 (L1) \u2192 3 (L20 hard) \u2192 5 (L20 +10 soft)", mechs["Bone Spear"]["Projectiles"])
-        self.assertEqual("75% 1H / 37.5% 2H (SrcDam 96/128, Half2HSrc)", mechs["Blade Fury"]["Weapon Damage"])
-        self.assertEqual("Every 5 frames (0.20s, 5/s)", mechs["Blade Fury"]["Fire Rate"])
+        # Damage & Summon mechanics
+        self.assertIn("75% melee splash", mechs["Valkyrie"]["Summon Splash"])
+        self.assertEqual("3 max", mechs["Valkyrie"]["Summon Cap"])
+        self.assertIn("75% melee splash", mechs["Clay Golem"]["Summon Splash"])
+        self.assertEqual("3 max", mechs["Clay Golem"]["Summon Cap"])
+        self.assertEqual("6 max", mechs["Lightning Sentry"]["Summon Cap"])
+        self.assertEqual("6 Hydras (18 heads max)", mechs["Hydra"]["Summon Cap"])
+        self.assertEqual("1 \u2192 2 \u2192 3 max (at 0 / 5 / 10 hard Demonic Mastery)", mechs["Summon Goatman"]["Summon Cap"])
+        self.assertEqual("75% 1H / 37.5% 2H (SrcDam 96/128, Half2HSrc)", mechs["Blade Fury"]["Weapon Dmg"])
+
+        # Timing: consolidated Rate + Permanent Duration + NextDelay + Delays
+        self.assertEqual("Ticks every 2f (0.08s, 12.5/s)", mechs["Hurricane"]["Rate"])
+        self.assertEqual("Ticks every 5f (0.20s, 5/s)", mechs["Blade Shield"]["Rate"])
+        self.assertEqual("Pulses every 25f (1.00s, 1/s)", mechs["Holy Fire"]["Rate"])
+        self.assertEqual("Fires every 5f (0.20s, 5/s)", mechs["Blade Fury"]["Rate"])
+        self.assertEqual("Ticks every 30f (1.20s, 0.83/s)", mechs["Eldritch Blast"]["Rate"])
+        self.assertEqual("Strikes every 175f (7.00s) \u2192 37f (1.48s) \u2192 23f (0.92s) (L1 / L20 / L20+10)", mechs["Thunder Storm"]["Rate"])
+        for sk_name in ("Enchant", "Revive", "Werewolf", "Fade", "Holy Shield", "Battle Orders", "Energy Shield", "Hex: Purge"):
+            self.assertEqual("Permanent (999,999f / ~11.1h)", mechs[sk_name]["Duration"], sk_name)
+            self.assertEqual("timing", cats[sk_name]["Duration"], sk_name)
+        self.assertNotIn("Summon Cap", mechs["Energy Shield"])
+        self.assertNotIn("NextDelay", mechs["Battle Orders"])
+        self.assertNotIn("NextDelay", mechs["Battle Command"])
+        self.assertEqual("20f (0.80s)", mechs["Meteor"]["Impact Delay"])
+
+        # Effect: Hit Rule, Knockback, Pull, Target Filter, Leech
+        self.assertEqual("Always hits & unblockable (shield damage, ignores Defense)", mechs["Smite"]["Hit Rule"])
+        self.assertEqual("Built-in knockback (ResultFlags & 8)", mechs["Smite"]["Knockback"])
+        self.assertEqual("Knocks back Undead & bypasses Undead physical immunity (ResultFlags=11)", mechs["Sanctuary"]["Knockback"])
+        self.assertNotIn("Knockback", mechs["Bash"])
+        self.assertEqual("Pulls enemies toward center (ResultFlags=64)", mechs["Abyss"]["Pull"])
         self.assertEqual("Damages all monster types (not Undead/Demon only)", mechs["Holy Bolt"]["Target Filter"])
-        self.assertIn("HitFlags=64", mechs["Eldritch Blast"]["Elemental Leech"])
-        self.assertEqual("Every 30 frames (1.20s, 0.83/s)", mechs["Eldritch Blast"]["Tick Rate"])
-        self.assertEqual("Pulls enemies toward center (ResultFlags=64)", mechs["Abyss"]["Pull Effect"])
-        self.assertEqual("20 frames (0.80s)", mechs["Meteor"]["Impact Delay"])
+        self.assertEqual("Damages all monster types (not Undead/Demon only)", mechs["Fist of the Heavens"]["Target Filter"])
+        self.assertIn("HitFlags=64", mechs["Eldritch Blast"]["Leech"])
 
 
 if __name__ == "__main__":

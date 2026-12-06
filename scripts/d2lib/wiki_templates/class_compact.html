@@ -125,15 +125,14 @@
           {% if skill.mechanic_rows %}
           <div>
             <p class="section-kicker">Mechanics &amp; notes</p>
-            <div class="synergy-row">
+            <dl class="mech-list">
               {% for mech in skill.mechanic_rows %}
-              <div class="synergy-chip is-mech">
-                <span class="syn-name">{{ mech.label }}</span>
-                <span class="syn-divider">&middot;</span>
-                <span class="syn-effect">{{ mech.value }}</span>
+              <div class="mech-row is-cat-{{ mech.category|default('delivery') }}">
+                <dt class="mech-label">{{ mech.label }}</dt>
+                <dd class="mech-value">{{ mech.value }}</dd>
               </div>
               {% endfor %}
-            </div>
+            </dl>
           </div>
           {% endif %}
           {% if skill.synergies %}
