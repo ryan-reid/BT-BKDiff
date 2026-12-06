@@ -93,6 +93,7 @@ def _seed_frozen_dataset(root: str, *, variant: str) -> None:
         {"Key": "Test Unique", "enUS": "Test Unique", "koKR": "테스트 고유"},
         {"Key": "Runeword4", "enUS": "Enigma", "koKR": "수수께끼"},
         {"Key": "MagicArrowName", "enUS": "Magic Arrow", "koKR": "마법 화살"},
+        {"Key": "MultipleShotName", "enUS": "Multiple Shot", "koKR": "다발 사격"},
         {"Key": "strSkillDesc", "enUS": "Fires a magic arrow", "koKR": "마법 화살 발사"},
     ]
     _write_strings(strings_dir, strings)
@@ -173,13 +174,20 @@ def _seed_frozen_dataset(root: str, *, variant: str) -> None:
         excel_dir,
         "skilldesc.txt",
         ["skilldesc", "str name", "str short"],
-        [{"skilldesc": "magic_arrow", "str name": "MagicArrowName", "str short": "strSkillDesc"}],
+        [
+            {"skilldesc": "magic_arrow", "str name": "MagicArrowName", "str short": "strSkillDesc"},
+            {"skilldesc": "multiple_shot", "str name": "MultipleShotName"},
+        ],
     )
     _write_tsv(
         excel_dir,
         "skills.txt",
         ["skill", "*Id", "charclass", "skilldesc"],
-        [{"skill": "Magic Arrow", "*Id": "6", "charclass": "ama", "skilldesc": "magic_arrow"}],
+        [
+            # Same required level, opposite localized name order, different card markup.
+            {"skill": "Magic Arrow", "*Id": "6", "charclass": "ama", "skilldesc": "magic_arrow"},
+            {"skill": "Multiple Shot", "*Id": "12", "charclass": "ama", "skilldesc": "multiple_shot"},
+        ],
     )
     _write_tsv(excel_dir, "sets.txt", ["index", "name", "version"], [{"index": "McAuley's Folly", "name": "McAuley's Folly", "version": "0"}])
 
@@ -353,6 +361,7 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             ko_values = set(ko_pack["s"].values())
             for expected_ko in ("테스트 고유", "산더의 부츠", "수수께끼", "산더의 어리석음"):
                 self.assertIn(expected_ko, ko_values)
+            self.assertIn("다발 사격", ko_values)
             self.assertIn("areas.sparkly_chest", ko_pack["ui"])
 
     def test_history_comparison_locale_isolation(self):

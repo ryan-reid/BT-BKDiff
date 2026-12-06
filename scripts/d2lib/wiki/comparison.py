@@ -214,7 +214,8 @@ def skill_classic_context(
         items = buckets[pg]
         if not items:
             continue
-        items.sort(key=lambda s: (int(s.get("req_level") or 0), str(s.get("name", "")).casefold()))
+        # Locale packs align cards by DOM position, so tied levels need a stable key.
+        items.sort(key=lambda skill: (skill["req_level"], skill["slug"]))
         title = (tree_tabs or {}).get(pg) or (f"Tree {pg}" if pg else other_title)
         groups.append({"key": pg or "other", "title": title, "skills": items})
 
