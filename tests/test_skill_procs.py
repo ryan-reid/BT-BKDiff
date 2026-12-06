@@ -11,6 +11,7 @@ from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.services.skill_procs import classify_skill_procs
 from d2lib.services.skills import SkillAnalyzerService
 from d2lib.wiki.comparison import skill_card_context, skill_classic_context
+from d2lib.wiki.generator import WikiContentBuilder
 from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.renderers import WikiRenderer
 
@@ -298,6 +299,62 @@ class TestSkillProcLiveDataComparisonAndRendering(unittest.TestCase):
         self.assertIn('class="synergy-chip', rendered)
         self.assertIn('No Procs', rendered)
         self.assertIn('class="slvl-pill is-proc">Splash</span>', rendered)
+        self.assertIn('<details class="jump-panel" open>', rendered)
+        self.assertIn('class="jump-panel-summary"', rendered)
+
+    def test_class_switcher_preserves_view_and_marks_active_class(self):
+        class_pages = self.service.class_pages()
+        barb_page = next(p for p in class_pages if p["class_id"] == "bar")
+        translator = WikiTranslator("enUS")
+
+        builder = WikiContentBuilder(old_label="Retail", new_label="BKDiablo", locale="enUS")
+        builder._translator = translator
+        builder._write_class_pages(class_pages[:2])
+
+        compact_page = next(p for p in builder.site["pages"] if p["template_name"] == "class_compact.html")
+        cards_page = next(p for p in builder.site["pages"] if p["template_name"] == "class.html")
+        self.assertEqual(2, len(compact_page["payload"]["class_nav"]))
+        self.assertEqual(compact_page["payload"]["class_nav"], cards_page["payload"]["class_nav"])
+
+        class_nav = [
+            {
+                "slug": p["class_slug"],
+                "name": p["class_name"],
+                "compact_href": f"classes/{p['class_slug']}/",
+                "cards_href": f"classes/{p['class_slug']}/cards/",
+            }
+            for p in class_pages
+        ]
+        renderer = WikiRenderer()
+        compact_html = renderer.render(
+            "class_compact.html",
+            page=barb_page,
+            class_nav=class_nav,
+            classic_skills=[],
+            classic_groups=[],
+            skill_view="compact",
+            old_label="Retail",
+            new_label="BKDiablo",
+            site_root="../../",
+        )
+        self.assertIn('class="comparison-toggle class-switcher"', compact_html)
+        self.assertIn('<a href="../../classes/amazon/">Amazon</a>', compact_html)
+        self.assertIn('<a href="../../classes/barbarian/" class="is-active" aria-current="page">Barbarian</a>', compact_html)
+
+        cards_html = renderer.render(
+            "class.html",
+            page=barb_page,
+            class_nav=class_nav,
+            item_entries={"skill": []},
+            item_section_titles={"skill": "Skills"},
+            skill_view="cards",
+            old_label="Retail",
+            new_label="BKDiablo",
+            site_root="../../",
+        )
+        self.assertIn('class="comparison-toggle class-switcher"', cards_html)
+        self.assertIn('<a href="../../classes/amazon/cards/">Amazon</a>', cards_html)
+        self.assertIn('<a href="../../classes/barbarian/cards/" class="is-active" aria-current="page">Barbarian</a>', cards_html)
 
 
 if __name__ == "__main__":

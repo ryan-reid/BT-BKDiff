@@ -86,7 +86,8 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
   padding: 0 0 56px;
 }
 
-.site-main { display: grid; gap: 28px; padding: 24px 0 0; }
+.site-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 24px 0 0; }
+.site-main > * { min-width: 0; }
 
 /* ── Masthead ─────────────────────────────────────────────────────────── */
 
@@ -563,6 +564,9 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 /* ── Skill cards ────────────────────────────────────────────────────────── */
 
 .callout { padding: 11px 14px; border-left: 3px solid var(--gold-deep); background: rgba(227,179,65,0.05); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--muted); font-size: 0.88rem; margin: 0; }
+.jump-panel { margin-bottom: 20px; }
+.jump-panel > .jump-grid { margin-bottom: 0; }
+.jump-panel-summary { display: none; }
 .jump-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .jump-link { padding: 7px 12px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.86rem; color: var(--muted); transition: color 0.14s, border-color 0.14s; }
 .jump-link:hover { color: var(--text); border-color: var(--line-strong); }
@@ -865,7 +869,7 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
   .hero         { padding: 24px 0 18px; }
   .masthead     { position: static; }
   .masthead-inner {
-    display: grid; grid-template-columns: 1fr; gap: 10px;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
     padding: 10px 0;
   }
   .mast-nav {
@@ -980,6 +984,10 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 .comparison-toggle a.is-active { background: var(--raised); color: var(--gold-bright); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .locale-toggle a { padding: 6px 12px; }
 .affix-view-toggle { width: fit-content; flex-wrap: wrap; margin-top: 16px; }
+.hero-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; }
+.hero-controls .affix-view-toggle { margin-top: 0; }
+.class-switcher { width: fit-content; }
+.class-switcher a { padding: 6px 12px; }
 
 /* Source history remains usable without JavaScript. */
 .item-history { padding: 10px 14px; font-size: 0.76rem; color: var(--muted); text-align: left; line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
@@ -1032,7 +1040,7 @@ summary.skill-tree-summary::after {
 }
 .skill-tree-section[open] > summary.skill-tree-summary::after { transform: rotate(90deg); }
 .skill-tree-section > .skill-list { margin-top: 12px; }
-.skill-list { display: grid; gap: 12px; }
+.skill-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .skill-card-outer { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; scroll-margin-top: var(--skill-scroll-offset, 180px); }
 .skill-card-outer:target { border-color: var(--gold); }
 summary.skill-head {
@@ -1053,7 +1061,7 @@ summary.skill-head:hover { background: var(--surface-2); }
 .slvl-pill.is-proc { color: var(--gold-bright); border-color: rgba(227, 179, 65, 0.4); background: rgba(227, 179, 65, 0.08); }
 .slvl-pill.is-proc-no { color: #e69a90; border-color: rgba(192, 86, 63, 0.45); background: rgba(192, 86, 63, 0.08); }
 .slvl-pill.is-proc-warn { color: var(--muted); border-style: dashed; }
-.skill-body { border-top: 1px solid var(--line); padding: 16px 18px; display: grid; gap: 16px; }
+.skill-body { border-top: 1px solid var(--line); padding: 16px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .wip-note { color: var(--faint); font-style: italic; font-size: 0.86rem; margin: 0; }
 .section-kicker { margin: 0 0 8px; font-size: 0.72rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .scale-table { width: 100%; border-collapse: collapse; }
@@ -1066,7 +1074,7 @@ summary.skill-head:hover { background: var(--surface-2); }
 .scale-table thead th.formula-col { text-align: left; }
 .scale-table tbody td.scale-formula { text-align: left; font-size: 0.76rem; color: var(--faint); font-family: var(--font-mono); white-space: normal; min-width: 190px; max-width: 440px; word-break: break-word; line-height: 1.4; }
 .synergy-row { display: flex; flex-wrap: wrap; gap: 9px; }
-.synergy-chip { display: flex; align-items: center; gap: 7px; padding: 7px 11px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.86rem; }
+.synergy-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; max-width: 100%; padding: 7px 11px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line); font-size: 0.86rem; }
 .synergy-chip .syn-name { color: var(--gold-deep); font-family: var(--font-display); }
 .synergy-chip .syn-divider { color: var(--faint); }
 .synergy-chip .syn-effect { color: var(--muted); }
@@ -1075,14 +1083,14 @@ summary.skill-head:hover { background: var(--surface-2); }
 .synergy-chip.is-proc-warn { border-style: dashed; }
 .synergy-chip.is-mech { border-color: rgba(130, 175, 225, 0.35); }
 .synergy-chip.is-mech .syn-name { color: #9ec5ee; }
-.mech-list { display: grid; gap: 6px; margin: 0; }
+.mech-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; }
 .mech-row {
   display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 10px; align-items: baseline;
   padding: 6px 10px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--line);
   border-left-width: 3px; font-size: 0.85rem; line-height: 1.45;
 }
 .mech-label { margin: 0; font-family: var(--font-display); font-size: 0.8rem; letter-spacing: 0.03em; color: var(--text); }
-.mech-value { margin: 0; color: var(--muted); }
+.mech-value { margin: 0; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .mech-row.is-cat-delivery { border-left-color: #6ea8e5; }
 .mech-row.is-cat-delivery .mech-label { color: #9ec5ee; }
 .mech-row.is-cat-damage { border-left-color: var(--gold); }
@@ -1115,3 +1123,56 @@ summary.skill-head:hover { background: var(--surface-2); }
 }
 .proc-filter-pill input { margin: 0; accent-color: var(--gold); cursor: pointer; }
 .skill-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+[data-skill-explorer],
+.skill-tree-section,
+.skill-list,
+.skill-card-outer,
+.skill-body > * { min-width: 0; }
+
+@media (max-width: 640px) {
+  .hero-controls { gap: 8px 12px; margin-top: 12px; }
+  .class-switcher {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    width: 100%;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+  }
+  .class-switcher a { flex: 0 0 auto; white-space: nowrap; }
+  .skill-inline-bar { position: static; padding: 10px 12px; gap: 8px; }
+  .skill-inline-search { flex: 1 1 100%; min-width: 0; }
+  .skill-inline-actions { margin-left: 0; width: 100%; justify-content: space-between; }
+  .jump-panel {
+    margin: 12px 0 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+  .jump-panel-summary {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px; cursor: pointer; list-style: none; user-select: none;
+    font-size: 0.84rem; font-weight: 600; color: var(--muted);
+  }
+  .jump-panel-summary::-webkit-details-marker { display: none; }
+  .jump-panel-summary::after {
+    content: "\25B8"; color: var(--gold-deep); font-size: 0.9rem;
+    transition: transform 0.15s; display: inline-block;
+  }
+  .jump-panel[open] > .jump-panel-summary::after { transform: rotate(90deg); }
+  .jump-panel[open] > .jump-panel-summary { border-bottom: 1px solid var(--line); }
+  .jump-panel > .jump-grid { padding: 10px 12px; gap: 6px; }
+  .jump-panel .jump-link { padding: 5px 9px; font-size: 0.8rem; }
+  summary.skill-head { padding: 12px; gap: 10px; }
+  .skill-body { padding: 12px; gap: 12px; }
+  .skill-body .table-wrap {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+  .scale-table thead th { padding: 7px 8px; }
+  .scale-table tbody td { padding: 7px 8px; font-size: 0.8rem; }
+  .scale-table tbody td:first-child { font-size: 0.82rem; }
+}
