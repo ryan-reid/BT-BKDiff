@@ -235,3 +235,9 @@ output/wiki-raw-txt-coverage.json
 .claude/
 .gemini/
 tests/test_query_bk_data.py
+
+# Agent instruction files (kept local, not committed to the repo)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+CODEX.md

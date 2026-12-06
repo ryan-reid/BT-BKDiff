@@ -1679,7 +1679,6 @@ class WikiContentBuilder:
             source_files=[
                 os.path.join(self.game_data_dir, "data", "global", "excel", "levels.txt"),
                 os.path.join(self.game_data_dir, "data", "global", "excel", "monstats.txt"),
-                os.path.join(REPO_ROOT, "docs", "Diablo_II_Data_File_Guide", "levels.md"),
             ],
             area_count=len(area_entries),
             area_act_options=area_act_options,
