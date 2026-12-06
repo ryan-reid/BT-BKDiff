@@ -145,6 +145,9 @@ class ItemDomainService:
             "param": signature.param,
             "min_val": signature.min_val,
             "max_val": signature.max_val,
+            # canonical (enUS) text: captures the value of "text"-kind fallback
+            # properties without depending on the localized repo.
+            "resolved_text": signature.resolved_text,
             "numeric_values": tuple(signature.numeric_values),
         }
 

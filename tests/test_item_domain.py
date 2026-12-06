@@ -36,13 +36,14 @@ def _dsig(dsig):
         dsig["param"],
         dsig["min_val"],
         dsig["max_val"],
+        dsig["resolved_text"],
         tuple(dsig["numeric_values"]),
     )
 
 
 def _prop_sig(prop):
     sig = ItemPropertySignature.build(prop)
-    return (sig.kind, sig.code, sig.param, sig.min_val, sig.max_val, tuple(sig.numeric_values))
+    return (sig.kind, sig.code, sig.param, sig.min_val, sig.max_val, sig.resolved_text, tuple(sig.numeric_values))
 
 
 class TestItemDomain(unittest.TestCase):
@@ -216,6 +217,45 @@ class TestItemDomain(unittest.TestCase):
         }
         self.assertEqual(expected, got)
         self.assertTrue(got, "retail set data should have set→members relationships")
+
+    def test_domain_entries_match_parity(self):
+        from test_multilocale_wiki_build import _seed_frozen_dataset
+        from d2lib.domain.comparison import domain_entries_match
+        from d2lib.wiki.comparison import entries_match
+
+        def _localize(repo):
+            from d2lib.services.items import ItemAnalyzerService
+            from d2lib.services.resolver import PropertyResolverService, load_property_groups
+
+            resolver = PropertyResolverService(repo, load_property_groups(repo))
+            analyzer = ItemAnalyzerService(repo, resolver)
+            domain = get_item_domain_service(repo).analyze()
+            methods = {"unique": analyzer.analyze_unique, "set": analyzer.analyze_set_item, "runeword": analyzer.analyze_runeword}
+            items = {f: [] for f in ("unique", "set", "runeword")}
+            for family in ("unique", "set", "runeword"):
+                for rec in domain[family]:
+                    row = repo.get_excel_table(rec["source_table"])[rec["source_order"]]
+                    items[family].append(dict(methods[family](row)))
+            return domain, items
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk = os.path.join(tmp, "bk_data")
+            rt = os.path.join(tmp, "rt_data")
+            _seed_frozen_dataset(bk, variant="bk")
+            _seed_frozen_dataset(rt, variant="rt")
+
+            bk_domain, bk_items = _localize(D2Repository(bk))
+            rt_domain, rt_items = _localize(D2Repository(rt))
+
+            checked = 0
+            for family in ("unique", "set", "runeword"):
+                self.assertEqual(len(bk_domain[family]), len(rt_domain[family]), family)
+                for i in range(len(bk_domain[family])):
+                    expected = entries_match(bk_items[family][i], rt_items[family][i])
+                    got = domain_entries_match(bk_domain[family][i], rt_domain[family][i], family)
+                    self.assertEqual(expected, got, f"{family} {bk_domain[family][i]['identity']}")
+                    checked += 1
+            self.assertGreater(checked, 0)
 
 
 if __name__ == "__main__":
