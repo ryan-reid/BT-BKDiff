@@ -8,12 +8,13 @@ from d2lib.game_math import FRAMES_PER_SECOND
 from d2lib.services.skill_procs import _effective_missile_src_damage
 from d2lib.skill_engine import (
     FIXED_POINT_SCALE,
-    FROZEN_ORB_DEFAULT_BOLT_FREQ,
-    FROZEN_ORB_TRAVEL_FRAMES,
+    FROZEN_ORB_DEFAULT_ANGLE_STEP,
+    FROZEN_ORB_DIRECTIONS,
     HITFLAGS_LEECH,
     HYDRA_HEADS_PER_CAST,
     JAB_STRIKES,
     MELEE_SRVDOFUNCS,
+    PASSTHROUGH_SRVDOFUNCS,
     PERMANENT_DURATION_FRAMES,
     PERMANENT_DURATION_HOURS_DIVISOR,
     PIERCE_MAX_IMPACTS,
@@ -22,6 +23,7 @@ from d2lib.skill_engine import (
     PSRVDOFUNC_ORB,
     PSRVDOFUNC_POISON_CONTAGION,
     PSRVDOFUNC_POISON_TRAIL,
+    PSRVHITFUNC_ALLY_WARCRY,
     PSRVHITFUNC_AREA_BOLTS,
     PSRVHITFUNC_BOULDER,
     PSRVHITFUNC_BOULDER_EMERGE,
@@ -34,7 +36,6 @@ from d2lib.skill_engine import (
     PSRVHITFUNC_NOVA,
     PSRVHITFUNC_ORB,
     PSRVHITFUNC_POISON_CLOUD,
-    PSRVHITFUNC_SKIP_NEXTDELAY,
     PSRVHITFUNC_SPLIT,
     RESULTFLAGS_KNOCKBACK,
     RESULTFLAGS_PULL,
@@ -434,8 +435,8 @@ def _frozen_orb_mechanics(
     """Summarize pSrvDoFunc=15 + pSrvHitFunc=29 orb delivery (Frozen Orb)."""
     if primary_missile is None or _cell(primary_missile, "pSrvDoFunc") != PSRVDOFUNC_ORB or _cell(primary_missile, "pSrvHitFunc") != PSRVHITFUNC_ORB:
         return []
-    step = max(1, _parse_int(_cell(primary_missile, "sHitPar1"), FROZEN_ORB_DEFAULT_BOLT_FREQ))
-    burst = FROZEN_ORB_TRAVEL_FRAMES // step
+    step = max(1, _parse_int(_cell(primary_missile, "sHitPar1"), FROZEN_ORB_DEFAULT_ANGLE_STEP))
+    burst = FROZEN_ORB_DIRECTIONS // step
     shard_names = [_cell(primary_missile, "SubMissile1"), _cell(primary_missile, "HitSubMissile1")]
     has_nd = _cell(primary_missile, "NextHit") == "1" and _parse_int(_cell(primary_missile, "NextDelay"), 0) > 0
     for sn in shard_names:
@@ -498,11 +499,11 @@ def _piercing_and_passthrough_mechanics(
         return [_row("delivery", "Pierce", val)]
 
     if (
-        do in {"", "0", "8", "19", "73", "154"}
+        do in PASSTHROUGH_SRVDOFUNCS
         and p_do == PSRVDOFUNC_NORMAL
         and p_ck != "1"
         and p_ct == "3"
-        and p_hit not in {PSRVHITFUNC_IMPACT_DELAY, PSRVHITFUNC_BOULDER}
+        and p_hit not in {PSRVHITFUNC_IMPACT_DELAY, PSRVHITFUNC_BOULDER_EMERGE}
     ):
         has_nd = _cell(primary_missile, "NextHit") == "1" and _parse_int(_cell(primary_missile, "NextDelay"), 0) > 0
         nd_tail = "" if has_nd else ", no NextDelay"
@@ -608,8 +609,8 @@ def extract_skill_mechanics(
     # 1f. Orb spray + burst delivery (pSrvDoFunc == 15 & pSrvHitFunc == 29, e.g. Frozen Orb)
     rows.extend(_frozen_orb_mechanics(primary_missile, missiles_table, missile_aliases))
 
-    # 2. Weapon damage scaling (SrcDam / Half2HSrc)
-    sd = _parse_int(_cell(skill_row, "SrcDam"), FIXED_POINT_SCALE) if _cell(skill_row, "SrcDam") else FIXED_POINT_SCALE
+    # 2. Weapon damage scaling (SrcDam / Half2HSrc; SrcDam=0 falls back to 128 in SUnitDmg)
+    sd = _parse_int(_cell(skill_row, "SrcDam"), FIXED_POINT_SCALE) or FIXED_POINT_SCALE
     half_2h = any(_cell(m, "Half2HSrc") == "1" for _, m in missiles)
     if (0 < sd < FIXED_POINT_SCALE) or half_2h:
         pct_1h = _fmt_pct(sd)
@@ -660,9 +661,9 @@ def extract_skill_mechanics(
     if do == SRVDOFUNC_RABIES and primary_missile is not None and _cell(primary_missile, "pSrvDoFunc") == PSRVDOFUNC_POISON_CONTAGION and _cell(primary_missile, "SubMissile1"):
         rows.append(_row("delivery", "Delivery", "Spreads poison contagion periodically to nearby enemies"))
 
-    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == PSRVHITFUNC_BOULDER and _cell(primary_missile, "HitSubMissile1"):
+    if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == PSRVHITFUNC_BOULDER_EMERGE and _cell(primary_missile, "HitSubMissile1"):
         _, boulder_row = _lookup_record(missiles_table, _cell(primary_missile, "HitSubMissile1"), aliases=missile_aliases)
-        if boulder_row is not None and _cell(boulder_row, "pSrvHitFunc") == PSRVHITFUNC_BOULDER_EMERGE:
+        if boulder_row is not None and _cell(boulder_row, "pSrvHitFunc") == PSRVHITFUNC_BOULDER:
             rows.append(_row("delivery", "Delivery", "Knocks back & rolls through small/medium enemies; explodes on large targets/walls"))
 
     if primary_missile is not None and _cell(primary_missile, "pSrvHitFunc") == PSRVHITFUNC_LINGERING_CLOUD and _cell(primary_missile, "HitSubMissile1"):
@@ -892,7 +893,7 @@ def extract_skill_mechanics(
             if sub_row is not None:
                 nd_candidates.append((s_key, sub_row))
     for mkey, m_row in nd_candidates:
-        if mkey in handled_nd_missiles or _cell(m_row, "pSrvHitFunc") == PSRVHITFUNC_SKIP_NEXTDELAY:
+        if mkey in handled_nd_missiles or _cell(m_row, "pSrvHitFunc") == PSRVHITFUNC_ALLY_WARCRY:
             continue
         nd = _parse_int(_cell(m_row, "NextDelay"), 0)
         if _cell(m_row, "NextHit") == "1" and nd > 0 and nd not in nd_seen:

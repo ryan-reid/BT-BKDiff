@@ -5,17 +5,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from d2lib.skill_engine import (
     FIXED_POINT_SCALE,
-    FROZEN_ORB_DEFAULT_BOLT_FREQ,
-    FROZEN_ORB_TRAVEL_FRAMES,
+    FROZEN_ORB_DEFAULT_ANGLE_STEP,
+    FROZEN_ORB_DIRECTIONS,
     HITFLAGS_LEECH,
     HITFLAGS_NO_TRIGGERED_EVENTS,
     LEVEL_BRACKETS,
+    PASSTHROUGH_SRVDOFUNCS,
     PERMANENT_DURATION_FRAMES,
     PERMANENT_DURATION_HOURS_DIVISOR,
     PIERCE_MAX_IMPACTS,
     PIERCE_MAX_PIERCES,
     PSRVDOFUNC_ORB,
     PSRVDOFUNC_POISON_CONTAGION,
+    PSRVHITFUNC_ALLY_WARCRY,
+    PSRVHITFUNC_BOULDER,
+    PSRVHITFUNC_BOULDER_EMERGE,
     PSRVHITFUNC_CHAIN,
     PSRVHITFUNC_ORB,
     PSRVHITFUNC_SPLIT,
@@ -106,8 +110,8 @@ class TestEngineConstants(unittest.TestCase):
     def test_pierce_and_orb(self):
         self.assertEqual(PIERCE_MAX_IMPACTS, 5)
         self.assertEqual(PIERCE_MAX_PIERCES, 4)
-        self.assertEqual(FROZEN_ORB_TRAVEL_FRAMES, 64)
-        self.assertEqual(FROZEN_ORB_DEFAULT_BOLT_FREQ, 4)
+        self.assertEqual(FROZEN_ORB_DIRECTIONS, 64)
+        self.assertEqual(FROZEN_ORB_DEFAULT_ANGLE_STEP, 4)
 
     def test_level_brackets(self):
         self.assertEqual(LEVEL_BRACKETS, (8, 16, 22, 28))
@@ -125,10 +129,14 @@ class TestEngineConstants(unittest.TestCase):
         self.assertEqual(SRVDOFUNC_UNINTERRUPTABLE, "76")
         self.assertEqual(PSRVHITFUNC_SPLIT, "20")
         self.assertEqual(PSRVHITFUNC_CHAIN, "12")
+        self.assertEqual(PSRVHITFUNC_ALLY_WARCRY, "18")
         self.assertEqual(PSRVHITFUNC_ORB, "29")
+        self.assertEqual(PSRVHITFUNC_BOULDER, "47")
+        self.assertEqual(PSRVHITFUNC_BOULDER_EMERGE, "48")
         self.assertEqual(PSRVDOFUNC_ORB, "15")
         self.assertEqual(PSRVDOFUNC_POISON_CONTAGION, "30")
         self.assertEqual(THROW_SRVDOFUNCS, {"3", "5", "74"})
+        self.assertEqual(PASSTHROUGH_SRVDOFUNCS, {"", "0", "8", "19", "73", "154"})
 
 
 if __name__ == "__main__":

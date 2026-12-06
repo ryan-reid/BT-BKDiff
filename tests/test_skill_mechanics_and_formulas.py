@@ -130,6 +130,15 @@ class TestTernaryAndRouteHelpers(unittest.TestCase):
         self.assertEqual("Pulses every 25f (1.00s, 1/s)", sanc_mechs["Rate"])
         self.assertEqual("Knocks back Undead & bypasses Undead physical immunity (ResultFlags=11)", sanc_mechs["Knockback"])
 
+        # Disabled/zero SrcDam falls back to 128 in SUnitDmg, so Half2HSrc reports 100% 1H / 50% 2H (never 0%).
+        disabled_sd_row = {"skill": "Half2H Test", "srvmissile": "h2h_m", "SrcDam": "*96"}
+        disabled_sd_missiles = {"h2h_m": {"Missile": "h2h_m", "Half2HSrc": "1"}}
+        disabled_sd_mechs = {
+            m["label"]: m["value"]
+            for m in extract_skill_mechanics(disabled_sd_row, {}, disabled_sd_missiles, analyzer=mini)
+        }
+        self.assertEqual("100% 1H / 50% 2H (SrcDam 128/128, Half2HSrc)", disabled_sd_mechs["Weapon Dmg"])
+
 
 class TestLiveFormulasAndMechanics(unittest.TestCase):
     @classmethod

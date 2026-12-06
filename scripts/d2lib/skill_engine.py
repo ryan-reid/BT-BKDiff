@@ -11,9 +11,10 @@ of magic string/number literals scattered across ``skill_procs.py`` and
 
 Sources (see also ``.agents/skills/d2-data-specialist``):
 - D2MOO (ThePhrozenKeep/D2MOO), decompiled 1.10f server logic:
-  ``D2Game/SKILLS`` dispatches ``srvdofunc``; ``D2Common/Units/Missile.cpp``
-  dispatches ``pSrvHitFunc`` / ``pSrvDoFunc`` / ``pSrvDmgFunc`` and evaluates
-  ``ResultFlags`` / ``HitFlags`` for damage/on-hit events.
+  ``D2Game/src/SKILLS`` dispatches ``srvdofunc``;
+  ``D2Game/src/MISSILES/MissMode.cpp`` dispatches ``pSrvHitFunc`` /
+  ``pSrvDoFunc`` / ``pSrvDmgFunc``; ``D2Game/src/UNIT/SUnitDmg.cpp`` evaluates
+  ``ResultFlags`` / ``HitFlags`` and weapon ``SrcDam`` scaling.
 - D2R-RotW-DataGuide (ThePhrozenKeep/D2R-RotW-DataGuide) for column meanings,
   e.g. ``SrcDam``/``SrcDamage`` are weapon-damage ratios in 128ths.
 """
@@ -46,9 +47,10 @@ def cell_value(row: Optional[Mapping[str, Any]], field: str) -> str:
 def parse_int(raw: Any, default: int = 0) -> int:
     """Parse an integer cell; a ``*``-prefixed (disabled) cell parses to ``0``.
 
-    Disabled is "off", not "absent-with-a-default": a commented-out
-    ``SrcDam=*96`` must read as 0 (no weapon damage), never as the 128
-    "full weapon damage" default.
+    Matches D2's ``atoi("*...") == 0`` behavior rather than falling back to a
+    contextual non-zero default (callers whose engine rule treats ``0`` itself
+    as a fallback — such as ``skills.txt`` ``SrcDam=0 -> 128`` in ``SUnitDmg``
+    — apply ``or FIXED_POINT_SCALE`` explicitly).
     """
     text = str(raw or "").strip()
     if is_disabled_cell(text):
@@ -93,6 +95,9 @@ INITIAL_MELEE_ONLY_SRVDOFUNCS = frozenset({"11", "14", "50", "121"})
 MISSILE_SRVDOFUNCS = frozenset({"", "0", "3", "5", "8", "10", "12", "22", "48", "74"})
 # Thrown-weapon functions (carry the thrown weapon's damage on striking).
 THROW_SRVDOFUNCS = frozenset({"3", "5", "74"})
+# Projectile / beam functions evaluated for straight pass-through delivery
+# when CollideKill != 1 and CollideType == 3.
+PASSTHROUGH_SRVDOFUNCS = frozenset({"", "0", "8", "19", "73", "154"})
 # RotW/BKDiablo custom functions whose proc behavior is not yet engine-verified
 # (D2MOO 1.10f predates them). Populate as each is confirmed.
 UNVERIFIED_ROTW_SRVDOFUNCS: frozenset[str] = frozenset()
@@ -118,14 +123,14 @@ SRVDOFUNC_LIGHTNING_STRIKE = "14" # melee hit + chain lightning
 SRVDOFUNC_COLD_ARMOR = "18"       # retaliation (cold EMin/EMax) or buff otherwise
 SRVDOFUNC_STATIC_FIELD = "20"     # percentage life reduction; cannot kill
 SRVDOFUNC_NOVA = "22"             # expanding nova ring
-SRVDOFUNC_WEAPON_BUFF = "23"      # enchant-style weapon buff (passiveityte)
+SRVDOFUNC_WEAPON_BUFF = "23"      # enchant/self-buff state setter (passiveitype checks weapon buffs)
 SRVDOFUNC_BLADE_FURY = "48"       # blade fragment missile
 SRVDOFUNC_BLADE_SHIELD = "54"     # damage event blocked by ResultFlags=32
 SRVDOFUNC_CORPSE_EXPLOSION = "55" # player-scored kill on explosion
 SRVDOFUNC_UNINTERRUPTABLE = "76"  # Whirlwind (STATE_UNINTERRUPTABLE)
 SRVDOFUNC_REDEMPTION = "82"       # corpse-consuming aura pulse
 SRVDOFUNC_RABIES = "121"          # melee hit + poison contagion
-SRVDOFUNC_ARMAGEDDON = "124"      # periodic meteor storm
+SRVDOFUNC_ARMAGEDDON = "124"      # periodic Hurricane / Armageddon storm
 SRVDOFUNC_HYDRA = "144"           # spawns 3 head pets per cast
 SRVDOFUNC_SMITE = "150"           # always hits, shield damage, unblockable
 SRVDOFUNC_CLEAVE = "164"          # melee cleave arc (calc5/calc6)
@@ -133,7 +138,7 @@ SRVDOFUNC_ELDRITCH = "166"        # RotW multi-hit / warp / echo strike
 
 # --------------------------------------------------------------------------
 # pSrvHitFunc / pSrvDoFunc: per-missile function ids from missiles.txt
-# (D2Common Units/Missile.cpp dispatch).
+# (D2Game/src/MISSILES/MissMode.cpp dispatch).
 # --------------------------------------------------------------------------
 
 # pSrvHitFunc — what a missile does when it hits a target.
@@ -144,13 +149,13 @@ PSRVHITFUNC_FULL_DAMAGE_TARGETS = "7" # Holy Bolt-style target filter (sHitPar2)
 PSRVHITFUNC_FIRE_PATCH = "9"          # lingering fire patch
 PSRVHITFUNC_CHAIN = "12"              # chain lightning bounce
 PSRVHITFUNC_IMPACT_DELAY = "14"       # meteor-style delayed impact
-PSRVHITFUNC_SKIP_NEXTDELAY = "18"     # no NextDelay tracking (warcries)
+PSRVHITFUNC_ALLY_WARCRY = "18"        # SrvHit18 ally-buff wave (NextDelay omitted in UI as non-damaging)
 PSRVHITFUNC_SPLIT = "20"              # split into bolts / pierce-chain (Lightning Fury)
 PSRVHITFUNC_AREA_BOLTS = "22"         # release area bolts (Fist of the Heavens)
-PSRVHITFUNC_ORB = "29"                # Frozen Orb delivery
+PSRVHITFUNC_ORB = "29"                # Frozen Orb expiry burst (SrvHit29_FrozenOrb)
 PSRVHITFUNC_LINGERING_CLOUD = "41"    # lingering damage cloud
-PSRVHITFUNC_BOULDER_EMERGE = "47"     # Molten Boulder emerging roll
-PSRVHITFUNC_BOULDER = "48"            # Molten Boulder rolling impact
+PSRVHITFUNC_BOULDER = "47"            # SrvHit47_MoltenBoulder (rolling boulder impact)
+PSRVHITFUNC_BOULDER_EMERGE = "48"     # SrvHit48_MoltenBoulderEmerge (initial emerging projectile)
 
 # pSrvDoFunc — per-frame "do" behavior of a missile.
 PSRVDOFUNC_NORMAL = "1"             # standard projectile damage / pass-through
@@ -159,8 +164,8 @@ PSRVDOFUNC_ORB = "15"               # orb that sprays shards in flight
 PSRVDOFUNC_POISON_CONTAGION = "30"  # periodic poison spread (Rabies)
 
 # --------------------------------------------------------------------------
-# ResultFlags / HitFlags bit masks (D2Common Units/Missile.cpp; the skill proc
-# classifier evaluates them against D2MOO's D2Game damage-event code).
+# ResultFlags / HitFlags bit masks (D2Game/src/UNIT/SUnitDmg.cpp; the skill
+# proc classifier evaluates them against D2MOO's damage-event code).
 # --------------------------------------------------------------------------
 
 RESULTFLAGS_KNOCKBACK = 8            # built-in knockback (Undead bypass on Sanctuary)
@@ -184,10 +189,11 @@ PERMANENT_DURATION_HOURS_DIVISOR = 90000
 # A piercing missile hits at most this many times (impact + pierces).
 PIERCE_MAX_IMPACTS = 5
 PIERCE_MAX_PIERCES = PIERCE_MAX_IMPACTS - 1
-# Frozen Orb: orb flies a fixed 64 frames, releasing one bolt every
-# ``sHitPar1`` frames; total bolts = 64 // step.
-FROZEN_ORB_TRAVEL_FRAMES = 64
-FROZEN_ORB_DEFAULT_BOLT_FREQ = 4
+# Frozen Orb: SrvHit29_FrozenOrb iterates a 64-entry radial direction table
+# (xOffsets[64] / yOffsets[64]) with angular step ``max(sHitPar1, 1)``
+# (default 4); total expiry bolts = 64 // step.
+FROZEN_ORB_DIRECTIONS = 64
+FROZEN_ORB_DEFAULT_ANGLE_STEP = 4
 # Jab always performs 3 strikes per attack (engine-hardcoded).
 JAB_STRIKES = 3
 # Hydra spawns 3 head pets per cast against petmax.
