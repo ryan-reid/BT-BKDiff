@@ -9,6 +9,7 @@ from d2lib.repository import (
     D2RepositoryProtocol,
     get_charstats_class_rows,
     get_class_name_maps,
+    resolve_canonical_string,
     resolve_localized_string,
 )
 
@@ -139,8 +140,15 @@ def load_property_groups(
 
 
 class PropertyResolverService:
-    def __init__(self, repo: D2RepositoryProtocol, property_groups: Optional[List[Dict[str, str]]] = None):
+    def __init__(
+        self,
+        repo: D2RepositoryProtocol,
+        property_groups: Optional[List[Dict[str, str]]] = None,
+        *,
+        localize: bool = True,
+    ):
         self.repo = repo
+        self._localize = localize
         effective_groups = property_groups if property_groups is not None else load_property_groups(repo)
         self.property_groups: Dict[str, Dict[str, str]] = {
             row["code"].strip().lower(): row
@@ -274,6 +282,10 @@ class PropertyResolverService:
         self.manual_overrides: Dict[str, str] = {}
 
     def _loc(self, key: str) -> str:
+        if not self._localize:
+            # Canonical (enUS) text keeps structural branches (e.g. "%" detection
+            # in descfunc-15) identical to a localized resolve, without a locale.
+            return resolve_canonical_string(self.repo, key) or key
         return resolve_localized_string(self.repo, key)
 
     @staticmethod

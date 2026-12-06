@@ -80,7 +80,7 @@ class ItemDomainService:
 
     def __init__(self, repo: D2RepositoryProtocol) -> None:
         self.repo = repo
-        self.resolver = PropertyResolverService(repo, load_property_groups(repo))
+        self.resolver = PropertyResolverService(repo, load_property_groups(repo), localize=False)
         self.taxonomy = ItemTypeTaxonomy(repo)
         self.armor = {row["code"]: row for row in repo.get_excel_table("armor") if row.get("code")}
         self.weapons = {row["code"]: row for row in repo.get_excel_table("weapons") if row.get("code")}
