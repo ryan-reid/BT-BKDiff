@@ -172,6 +172,8 @@ class D2Repository:
         self.canonical_strings: Dict[str, str] = {}
         self.exact_canonical_strings: Dict[str, str] = {}
         self.fallback_to_en_keys: set[str] = set()
+        # Retained for backward compatibility; table memoization now lives in the
+        # shared SourceSnapshot (see get_excel_table / get_table_snapshot).
         self.excel_cache: Dict[str, List[Dict[str, str]]] = {}
         self.excel_sources: Dict[str, str] = {}
         self._snapshot_cache = None
@@ -344,13 +346,14 @@ class D2Repository:
         return self._snapshot().table(table_name)
 
     def get_excel_table(self, table_name: str) -> List[Dict[str, str]]:
-        """Retrieves data from a D2 Excel table with strict file-level precedence."""
-        if table_name in self.excel_cache:
-            return self.excel_cache[table_name]
-        
+        """Retrieves data from a D2 Excel table with strict file-level precedence.
+
+        Delegates to the shared, locale-neutral snapshot (which caches by source
+        + content fingerprint), so an ``invalidate()`` or an on-disk change is
+        honored on the next call rather than a stale per-repo memo.
+        """
         snapshot = self.get_table_snapshot(table_name)
         data: List[Dict[str, str]] = list(snapshot.rows)
-        self.excel_cache[table_name] = data
         self.excel_sources[table_name] = snapshot.source_path
         return data
 

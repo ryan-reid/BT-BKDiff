@@ -82,11 +82,43 @@ class TestParseTsv(unittest.TestCase):
         self.assertIsNone(row.int_value("junk"))
         self.assertEqual(-1, row.int_value("blank", default=-1))
 
-    def test_malformed_row_is_counted_but_row_content_is_kept(self):
+    def test_malformed_row_is_counted_and_overflow_is_dropped(self):
         text = "code\tmin\ncap\t1\nhat\t2\t3\n"
         headers, rows, malformed = parse_tsv_bytes(text.encode("utf-8"))
         self.assertEqual(2, len(rows))
         self.assertEqual(1, malformed)
+        # The overflow cell is dropped rather than kept under a synthetic key.
+        self.assertNotIn("None", rows[1])
+        self.assertEqual({"code": "hat", "min": "2"}, dict(rows[1]))
+
+    def test_table_row_is_read_only(self):
+        row = TableRow({"code": "cap"})
+        self.assertEqual("cap", row["code"])
+        self.assertIsInstance(row, dict)
+        with self.assertRaises(TypeError):
+            row["code"] = "x"
+        with self.assertRaises(TypeError):
+            del row["code"]
+        with self.assertRaises(TypeError):
+            row.update({"code": "x"})
+        with self.assertRaises(TypeError):
+            row.setdefault("code", "x")
+        with self.assertRaises(TypeError):
+            row.pop("code")
+        # A plain dict copy is mutable and does not affect the shared row.
+        copy = row.copy()
+        self.assertIs(type(copy), dict)
+        copy["code"] = "x"
+        self.assertEqual("cap", row["code"])
+
+    def test_table_row_pickles_as_read_only(self):
+        import pickle
+        row = TableRow({"code": "cap", "min": "1"})
+        restored = pickle.loads(pickle.dumps(row))
+        self.assertEqual(dict(row), dict(restored))
+        self.assertIsInstance(restored, TableRow)
+        with self.assertRaises(TypeError):
+            restored["code"] = "x"
 
 
 class TestSourceSnapshot(unittest.TestCase):
@@ -104,7 +136,7 @@ class TestSourceSnapshot(unittest.TestCase):
             snap = SourceSnapshot(str(root))
             missing = snap.table("doesnotexist")
             self.assertFalse(missing.found)
-            self.assertEqual([], missing.rows)
+            self.assertEqual(0, len(missing.rows))
             self.assertEqual("", missing.fingerprint)
             self.assertEqual("", missing.source_path)
 
@@ -204,6 +236,55 @@ class TestSourceSnapshot(unittest.TestCase):
             self.assertEqual(os.path.abspath(str(supp_path)), table.source_path)
             self.assertEqual("cap", table.rows[0]["code"])
 
+    def test_fingerprint_honors_invalidation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "mod"
+            path = _write_tsv(root, "data/global/excel/armor.txt", ["code"], [{"code": "cap"}])
+            snap = SourceSnapshot(str(root))
+
+            first_fp = snap.fingerprint("armor")
+            path.write_text("code\nhat\n", encoding="utf-8")
+            second_fp = snap.fingerprint("armor")
+
+            self.assertNotEqual(first_fp, second_fp)
+            self.assertEqual(2, snap.parse_counts["armor"])
+
+    def test_parse_counts_reflect_actual_parses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mod = Path(tmp) / "mod"
+            supp = Path(tmp) / "supp"
+            _write_tsv(mod, "data/global/excel/armor.txt", ["code"], [])
+            _write_tsv(supp, "global/excel/armor.txt", ["code"], [{"code": "cap"}])
+
+            snap = SourceSnapshot(str(mod), str(supp))
+            snap.table("armor")
+            # Empty mod file (1 parse) + non-empty supplemental (1 parse).
+            self.assertEqual(2, snap.read_counts["armor"])
+            self.assertEqual(2, snap.parse_counts["armor"])
+
+            # A missing table is never parsed.
+            snap.table("doesnotexist")
+            self.assertEqual(0, snap.read_counts.get("doesnotexist", 0))
+            self.assertEqual(0, snap.parse_counts.get("doesnotexist", 0))
+
+    def test_snapshot_is_immutable_and_as_dicts_is_fresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "mod"
+            _write_tsv(root, "data/global/excel/armor.txt", ["code"], [{"code": "cap"}])
+            snap = SourceSnapshot(str(root))
+            table = snap.table("armor")
+
+            with self.assertRaises(AttributeError):
+                table.name = "other"
+            with self.assertRaises(TypeError):
+                table.rows[0]["code"] = "x"
+
+            # as_dicts() returns a fresh list; mutating it cannot poison the cache.
+            first = table.as_dicts()
+            first.append(TableRow({"code": "zzz"}))
+            self.assertEqual(1, len(table.rows))
+            self.assertNotIn("zzz", table.column("code"))
+
     def test_registry_returns_same_instance(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIs(get_source_snapshot(tmp), get_source_snapshot(tmp))
@@ -282,6 +363,59 @@ class TestPilotDtoParity(unittest.TestCase):
             self.assertEqual(en.fingerprint, ko.fingerprint)
             self.assertEqual(en.identity(), ko.identity())
             self.assertNotIn("locale", en.identity())
+
+
+class TestPinnedRetailParity(unittest.TestCase):
+    """Non-tautological check against the pinned retail data in the repo.
+
+    The snapshot output is compared to an independent hand-rolled parser
+    (``str.split("\\t")``) rather than to ``get_excel_table``, which now shares
+    the same code path under test.
+    """
+
+    def setUp(self):
+        reset_source_snapshots()
+
+    def tearDown(self):
+        reset_source_snapshots()
+
+    @staticmethod
+    def _reference_parse(path: Path):
+        text = path.read_bytes().decode("utf-8-sig", errors="ignore")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = [line for line in text.split("\n") if line]
+        if not lines:
+            return []
+        headers = [h.strip() for h in lines[0].split("\t")]
+        rows = []
+        for line in lines[1:]:
+            cells = line.split("\t")
+            rows.append({
+                headers[i]: cells[i].strip() if i < len(cells) else ""
+                for i in range(len(headers))
+            })
+        return rows
+
+    def test_pilot_dto_matches_pinned_retail_data(self):
+        retail = Path(__file__).resolve().parents[1] / "data" / "retail"
+        table_file = retail / "global" / "excel" / "armor.txt"
+        if not table_file.is_file():
+            self.skipTest("pinned retail data not available")
+
+        repo = _make_repo(str(retail))
+        snapshot = repo.get_table_snapshot("armor")
+        reference = self._reference_parse(table_file)
+
+        self.assertTrue(snapshot.found)
+        self.assertEqual(os.path.abspath(str(table_file)), snapshot.source_path)
+        self.assertEqual(len(reference), len(snapshot.rows))
+        for expected, actual in zip(reference, snapshot.rows):
+            self.assertEqual(expected, dict(actual))
+
+        # Concrete, well-known pinned values (armor.txt ships 200+ rows).
+        self.assertGreater(len(snapshot.rows), 200)
+        self.assertEqual("cap", snapshot.rows[0]["code"])
+        self.assertEqual("Cap", snapshot.rows[0]["name"])
 
 
 class TestLoadTsvCompatibility(unittest.TestCase):

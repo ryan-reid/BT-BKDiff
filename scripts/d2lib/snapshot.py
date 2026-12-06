@@ -10,7 +10,9 @@ reproduced independently of any locale.
 A build constructs one :class:`SourceSnapshot` per source root (game data
 directory) via :func:`get_source_snapshot`.  Every locale-specific
 ``D2Repository`` pointing at the same root shares that snapshot, so each
-requested table is read and parsed once regardless of the locale list.
+requested table is read and parsed once per process regardless of the locale
+list.  (Spawned worker processes each parse their own copy; cross-process
+sharing is the concern of later wiki-pipeline phases.)
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import os
+import sys
+import threading
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -48,11 +52,36 @@ PILOT_KEY_COLUMNS: Dict[str, str] = {
 
 
 class TableRow(dict):
-    """A raw D2 table row (a ``dict`` subclass) with blank/zero-aware accessors.
+    """A raw D2 table row: a read-only ``dict`` with blank/zero-aware accessors.
 
-    Existing callers keep using it as a plain ``dict``; the extra helpers make
-    the blank-value / explicit-zero / malformed-value distinctions explicit.
+    Rows are shared across every locale/repository in the process, so they are
+    immutable.  Existing callers keep using them as plain ``dict`` values for
+    reading (``row["code"]``, ``row.get(...)``, iteration, ``dict(row)``,
+    ``json.dumps(row)``); the mutating methods raise to protect the shared
+    cache.  ``dict(row)`` or ``row.copy()`` produce a plain mutable dict when a
+    caller needs to modify a copy.
     """
+
+    def _immutable(self, *args: Any, **kwargs: Any) -> Any:
+        raise TypeError(f"{type(self).__name__} is read-only")
+
+    __setitem__ = _immutable
+    __delitem__ = _immutable
+    clear = _immutable
+    pop = _immutable
+    popitem = _immutable
+    setdefault = _immutable
+    update = _immutable
+    __ior__ = _immutable
+
+    def copy(self) -> Dict[str, str]:
+        """Return a plain, mutable ``dict`` copy."""
+        return dict(self)
+
+    def __reduce__(self) -> Tuple[Any, Tuple[Dict[str, str]]]:
+        # Reconstruct via dict.__init__ (which bypasses __setitem__), keeping
+        # pickling and copy.deepcopy working for a read-only dict subclass.
+        return (self.__class__, (dict(self),))
 
     def is_blank(self, key: str) -> bool:
         """True when the cell is absent or an empty/whitespace string.
@@ -86,15 +115,15 @@ class TableRow(dict):
             return default
 
 
-@dataclass
+@dataclass(frozen=True)
 class TableSnapshot:
-    """One parsed table: typed container for headers, rows, and provenance."""
+    """One parsed table: an immutable container for headers, rows, provenance."""
 
     name: str
     source_path: str            # "" when the table was not found
     fingerprint: str            # sha256 of the raw bytes; "" when not found
     headers: Tuple[str, ...]
-    rows: List[TableRow]
+    rows: Tuple[TableRow, ...]
     found: bool
     source_kind: str            # "mod" | "supplemental"
     malformed_count: int = 0    # rows whose cell count exceeded the header
@@ -120,7 +149,7 @@ class TableSnapshot:
 
     def as_dicts(self) -> List[TableRow]:
         """The rows as dicts (adapter for legacy ``List[Dict[str, str]]`` APIs)."""
-        return self.rows
+        return list(self.rows)
 
     def identity(self) -> Dict[str, Any]:
         """Parse identity independent of translation resources."""
@@ -141,10 +170,12 @@ def parse_tsv_text(text: str) -> Tuple[Tuple[str, ...], List[TableRow], int]:
     Mirrors the historical ``D2Repository.load_tsv`` behavior: blank lines are
     skipped, a leading BOM is stripped, keys and values are whitespace-trimmed,
     empty cells become ``""`` (so ``"0"`` stays an explicit zero), and duplicate
-    rows are preserved in source order.
+    rows are preserved in source order.  Unlike the legacy parser, cells beyond
+    a row's header are dropped (and counted as malformed) rather than kept
+    under a synthetic ``"None"`` key.
     """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    lines = [line.strip("\n") for line in text.split("\n") if line.strip("\n")]
+    lines = [line for line in text.split("\n") if line]
     if not lines:
         return (), [], 0
     if lines[0].startswith("\ufeff"):
@@ -157,10 +188,8 @@ def parse_tsv_text(text: str) -> Tuple[Tuple[str, ...], List[TableRow], int]:
     rows: List[TableRow] = []
     malformed = 0
     for row in reader:
-        # Cells beyond the header are stored under a ``None`` key by DictReader;
-        # count them without changing the legacy row content.
-        overflow = row.get(None)
-        if overflow and any(str(cell).strip() for cell in overflow):
+        overflow = row.pop(None, [])
+        if any(str(cell).strip() for cell in overflow):
             malformed += 1
         clean = {
             (str(k).strip() if k else str(k)): (str(v).strip() if v else "")
@@ -202,6 +231,7 @@ class SourceSnapshot:
         self._signatures: Dict[str, Tuple[Tuple[str, Optional[Tuple[int, int]]], ...]] = {}
         self.read_counts: Dict[str, int] = {}
         self.parse_counts: Dict[str, int] = {}
+        self._lock = threading.Lock()
 
     # -- discovery -------------------------------------------------------
 
@@ -237,30 +267,32 @@ class SourceSnapshot:
 
     def table(self, table_name: str) -> TableSnapshot:
         """Return the parsed table, reusing the cache when candidates are unchanged."""
-        signature = self._candidate_signature(table_name)
-        cached = self._tables.get(table_name)
-        if cached is not None and self._signatures.get(table_name) == signature:
-            return cached
-        snapshot = self._load(table_name)
-        self._signatures[table_name] = signature
-        return snapshot
+        with self._lock:
+            signature = self._candidate_signature(table_name)
+            cached = self._tables.get(table_name)
+            if cached is not None and self._signatures.get(table_name) == signature:
+                return cached
+            snapshot = self._load(table_name)
+            self._signatures[table_name] = signature
+            return snapshot
 
     def _read(self, path: str) -> bytes:
         try:
             with open(path, "rb") as handle:
                 return handle.read()
-        except OSError:
+        except OSError as exc:
+            print(f"Error reading {path}: {exc}", file=sys.stderr)
             return b""
 
     def _load(self, table_name: str) -> TableSnapshot:
         """Parse using the legacy fall-through precedence, recording provenance."""
-        self.parse_counts[table_name] = self.parse_counts.get(table_name, 0) + 1
         for kind, path in self._candidate_paths(table_name):
             if not os.path.isfile(path):
                 continue
             content = self._read(path)
             self.read_counts[table_name] = self.read_counts.get(table_name, 0) + 1
             headers, rows, malformed = parse_tsv_bytes(content)
+            self.parse_counts[table_name] = self.parse_counts.get(table_name, 0) + 1
             if rows:
                 return self._make(
                     table_name, path, kind, content, headers, rows, malformed, True
@@ -284,7 +316,7 @@ class SourceSnapshot:
             source_path=path,
             fingerprint=fingerprint,
             headers=headers,
-            rows=rows,
+            rows=tuple(rows),
             found=found,
             source_kind=kind,
             malformed_count=malformed,
@@ -294,19 +326,17 @@ class SourceSnapshot:
 
     def fingerprint(self, table_name: str) -> str:
         """Content fingerprint for a table (empty when not yet parsed/missing)."""
-        snapshot = self._tables.get(table_name)
-        if snapshot is None:
-            return self.table(table_name).fingerprint
-        return snapshot.fingerprint
+        return self.table(table_name).fingerprint
 
     def invalidate(self, table_name: Optional[str] = None) -> None:
         """Drop cached parse(s) so the next request re-reads from disk."""
-        if table_name is None:
-            self._tables.clear()
-            self._signatures.clear()
-        else:
-            self._tables.pop(table_name, None)
-            self._signatures.pop(table_name, None)
+        with self._lock:
+            if table_name is None:
+                self._tables.clear()
+                self._signatures.clear()
+            else:
+                self._tables.pop(table_name, None)
+                self._signatures.pop(table_name, None)
 
 
 class _SourceSnapshotRegistry:
@@ -314,20 +344,23 @@ class _SourceSnapshotRegistry:
 
     def __init__(self) -> None:
         self._snapshots: Dict[Tuple[str, str], SourceSnapshot] = {}
+        self._lock = threading.Lock()
 
     def get(self, source_root: str, supplemental_root: str = "") -> SourceSnapshot:
         key = (
             os.path.abspath(source_root),
             os.path.abspath(supplemental_root) if supplemental_root else "",
         )
-        snapshot = self._snapshots.get(key)
-        if snapshot is None:
-            snapshot = SourceSnapshot(source_root, supplemental_root)
-            self._snapshots[key] = snapshot
-        return snapshot
+        with self._lock:
+            snapshot = self._snapshots.get(key)
+            if snapshot is None:
+                snapshot = SourceSnapshot(source_root, supplemental_root)
+                self._snapshots[key] = snapshot
+            return snapshot
 
     def clear(self) -> None:
-        self._snapshots.clear()
+        with self._lock:
+            self._snapshots.clear()
 
 
 _source_snapshots = _SourceSnapshotRegistry()
