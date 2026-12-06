@@ -11,6 +11,7 @@ from d2lib.repository import (
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
 from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, diminishing_return, parse_param_pair
+from d2lib.skill_engine import LEVEL_BRACKETS
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
@@ -60,7 +61,7 @@ _PRINTF_TOKEN_RE = re.compile(r"%\+?d")
 _PLACEHOLDER_STRIP_RE = re.compile(r"%\+?d\s*[-~]\s*%\+?d|-%\+?d|%\+?d(?:%%|%)?|%s")
 
 
-def _level_bracket(level: int, thresholds: Tuple[int, ...] = (8, 16, 22, 28)) -> int:
+def _level_bracket(level: int, thresholds: Tuple[int, ...] = LEVEL_BRACKETS) -> int:
     """Return the 1-based D2 skills.txt level bracket for a character level."""
     for idx, threshold in enumerate(thresholds, start=1):
         if level < threshold:

@@ -24,6 +24,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from d2lib.repository import normalize_d2_value
+from d2lib.skill_engine import LEVEL_BRACKETS
 
 
 ELEMENTS = {
@@ -125,7 +126,7 @@ def _synergy(formula: str, row: Dict[str, Any], skills: Dict[str, Dict[str, Any]
 
 def _scaled(level: int, base: int, increments: List[int]) -> int:
     previous = 1
-    for boundary, increment in zip((8, 16, 22, 28, level), increments):
+    for boundary, increment in zip((*LEVEL_BRACKETS, level), increments):
         base += max(0, min(level, boundary) - previous) * increment
         previous = boundary
     return base
