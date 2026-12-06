@@ -5,6 +5,7 @@ import sys
 import re
 from typing import List, Dict, Tuple, Optional, Any
 from typing import Protocol, runtime_checkable
+from d2lib.snapshot import TableSnapshot, get_source_snapshot, parse_tsv_bytes
 from d2lib.utils import slugify, strip_d2_formatting
 
 # Increase CSV field size limit for large D2 fields
@@ -173,6 +174,7 @@ class D2Repository:
         self.fallback_to_en_keys: set[str] = set()
         self.excel_cache: Dict[str, List[Dict[str, str]]] = {}
         self.excel_sources: Dict[str, str] = {}
+        self._snapshot_cache = None
         self._load_strings()
 
     def _candidate_string_dirs(self) -> List[str]:
@@ -180,14 +182,6 @@ class D2Repository:
             os.path.join(self.mpq_path, "data", "local", "lng", "strings"),
             os.path.join(self.mpq_path, "local", "lng", "strings"),
             os.path.join(self.mpq_path, "strings"),
-        ]
-
-    def _candidate_excel_paths(self, table_name: str) -> List[str]:
-        filename = f"{table_name}.txt"
-        return [
-            os.path.join(self.mpq_path, "data", "global", "excel", filename),
-            os.path.join(self.mpq_path, "global", "excel", filename),
-            os.path.join(self.mpq_path, "excel", filename),
         ]
 
     @staticmethod
@@ -325,52 +319,39 @@ class D2Repository:
             return []
         
         try:
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                lines = [line.strip('\n\r') for line in f if line.strip('\n\r')]
-                if not lines:
-                    return []
-                
-                if lines[0].startswith('\ufeff'):
-                    lines[0] = lines[0][1:]
-                    
-                reader = csv.DictReader(lines, delimiter='\t', quoting=csv.QUOTE_NONE)
-                data: List[Dict[str, str]] = []
-                for row in reader:
-                    clean_row = {
-                        (str(k).strip() if k else str(k)): (str(v).strip() if v else "") 
-                        for k, v in row.items()
-                    }
-                    data.append(clean_row)
-                return data
+            with open(file_path, 'rb') as f:
+                content = f.read()
+            _, rows, _ = parse_tsv_bytes(content)
+            return rows
         except Exception as e:
             print(f"Error reading {file_path}: {e}", file=sys.stderr)
             return []
+
+    def _snapshot(self) -> Any:
+        """Return the shared, locale-neutral SourceSnapshot for this repo's root."""
+        snap = getattr(self, "_snapshot_cache", None)
+        if snap is None:
+            snap = get_source_snapshot(self.mpq_path, self.supplemental_path)
+            self._snapshot_cache = snap
+        return snap
+
+    def get_table_snapshot(self, table_name: str) -> TableSnapshot:
+        """Return the shared :class:`~d2lib.snapshot.TableSnapshot` for a table.
+
+        This exposes provenance, the content fingerprint, headers, and schema
+        version to builders, without going through the legacy row-dict adapter.
+        """
+        return self._snapshot().table(table_name)
 
     def get_excel_table(self, table_name: str) -> List[Dict[str, str]]:
         """Retrieves data from a D2 Excel table with strict file-level precedence."""
         if table_name in self.excel_cache:
             return self.excel_cache[table_name]
         
-        data = []
-        source_path = ""
-        for filepath in self._candidate_excel_paths(table_name):
-            if not os.path.exists(filepath):
-                continue
-            data = self.load_tsv(filepath)
-            if data:
-                source_path = filepath
-                break
-        
-        # 2. Try Supplemental Fallback ONLY if file is missing from mod
-        if not data:
-            supp_file = os.path.join(self.supplemental_path, "global", "excel", f"{table_name}.txt")
-            if os.path.exists(supp_file):
-                data = self.load_tsv(supp_file)
-                if data:
-                    source_path = supp_file
-        
+        snapshot = self.get_table_snapshot(table_name)
+        data: List[Dict[str, str]] = list(snapshot.rows)
         self.excel_cache[table_name] = data
-        self.excel_sources[table_name] = source_path
+        self.excel_sources[table_name] = snapshot.source_path
         return data
 
     def get_string(self, key: str) -> str:
