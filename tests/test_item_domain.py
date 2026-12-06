@@ -142,6 +142,62 @@ class TestItemDomain(unittest.TestCase):
         # BK and Retail are each analyzed once, not once per locale.
         self.assertEqual(2, domain_analysis_calls())
 
+    def test_bt_variant_reuses_bk_domain_analysis(self):
+        from test_multilocale_wiki_build import _seed_frozen_dataset
+        from cli import generate_wiki
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk = os.path.join(tmp, "bk_data")
+            rt = os.path.join(tmp, "rt_data")
+            bt = os.path.join(tmp, "bt_data")
+            _seed_frozen_dataset(bk, variant="bk")
+            _seed_frozen_dataset(rt, variant="rt")
+            _seed_frozen_dataset(bt, variant="bt")
+
+            generate_wiki.run(
+                item_db_dir=None,
+                skill_tree_dir="",
+                output_dir=os.path.join(tmp, "wiki"),
+                game_data_dir=bk,
+                retail_data_dir=rt,
+                bt_data_dir=bt,
+                locales=["enUS", "koKR"],
+                locale_workers=1,
+            )
+
+        # BK is analyzed once and reused by both Retail and BTDiablo variants
+        # across locales; Retail and BT are each analyzed once.
+        self.assertEqual(3, domain_analysis_calls())
+
+    def test_analysis_is_order_independent(self):
+        from test_multilocale_wiki_build import _seed_frozen_dataset
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk = os.path.join(tmp, "bk_data")
+            rt = os.path.join(tmp, "rt_data")
+            bt = os.path.join(tmp, "bt_data")
+            _seed_frozen_dataset(bk, variant="bk")
+            _seed_frozen_dataset(rt, variant="rt")
+            _seed_frozen_dataset(bt, variant="bt")
+
+            reset_domain_cache()
+            a = get_item_domain_service(D2Repository(bk)).analyze()
+            b = get_item_domain_service(D2Repository(rt)).analyze()
+            c = get_item_domain_service(D2Repository(bt)).analyze()
+
+            reset_domain_cache()
+            c2 = get_item_domain_service(D2Repository(bt)).analyze()
+            a2 = get_item_domain_service(D2Repository(bk)).analyze()
+            b2 = get_item_domain_service(D2Repository(rt)).analyze()
+
+        self.assertEqual(a, a2)
+        self.assertEqual(b, b2)
+        self.assertEqual(c, c2)
+        # The frozen dataset varies gameplay values per source, so BK/Retail/BT
+        # must remain distinct (no cross-contamination between sources).
+        self.assertNotEqual(a["unique"], b["unique"])
+        self.assertNotEqual(a["unique"], c["unique"])
+
 
 if __name__ == "__main__":
     unittest.main()
