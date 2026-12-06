@@ -243,7 +243,10 @@ class TestSourceSnapshot(unittest.TestCase):
             snap = SourceSnapshot(str(root))
 
             first_fp = snap.fingerprint("armor")
-            path.write_text("code\nhat\n", encoding="utf-8")
+            # Rewrite with different content *and* a different byte size so the
+            # stat signature changes deterministically (mtime granularity alone
+            # can be too coarse for same-size writes on Windows/coarse timers).
+            path.write_text("code\nhat_v2\n", encoding="utf-8")
             second_fp = snap.fingerprint("armor")
 
             self.assertNotEqual(first_fp, second_fp)
