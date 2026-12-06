@@ -4,9 +4,7 @@ No D2Repository fallback is used here: every dependency belongs to the snapshot.
 """
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
 import re
 import subprocess
@@ -14,6 +12,7 @@ import warnings
 from pathlib import Path
 
 from d2lib.services.resolver import _MISSING_PROPERTY_GROUP_FALLBACKS
+from d2lib.snapshot import parse_tsv_text
 from d2lib.wiki.item_helpers import duplicate_item_discriminator
 
 VERSION = 12
@@ -79,16 +78,17 @@ def _has_damage(row):
 
 
 def parse_table(data):
-    text = data.decode('utf-8-sig')
-    reader = csv.DictReader(io.StringIO(text), delimiter='\t', quoting=csv.QUOTE_NONE)
-    if not reader.fieldnames or len(reader.fieldnames) < 2:
+    """Decode and parse a D2 TSV blob using the shared phase-1 parser.
+
+    Keeps the historical strictness (short header and overflow raise) so a
+    malformed snapshot still records a coverage gap, while reusing the same
+    typed parsing contract as :mod:`d2lib.snapshot`.
+    """
+    headers, rows, malformed = parse_tsv_text(data.decode('utf-8-sig'))
+    if not headers or len(headers) < 2:
         raise ValueError('Unsupported table header')
-    rows = []
-    for row in reader:
-        overflow = row.pop(None, [])
-        if any(cell.strip() for cell in overflow):
-            raise ValueError('Row has more nonempty cells than its header')
-        rows.append({key.strip(): (value or '').strip() for key, value in row.items()})
+    if malformed:
+        raise ValueError('Row has more nonempty cells than its header')
     return rows
 
 

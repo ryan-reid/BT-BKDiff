@@ -218,6 +218,25 @@ class TestItemDomain(unittest.TestCase):
         self.assertEqual(expected, got)
         self.assertTrue(got, "retail set data should have set→members relationships")
 
+    def test_domain_name_key_matches_history_revision_key(self):
+        from d2lib.wiki.history import KEYS
+
+        # The domain record's name_key must be the same source column history
+        # uses for revision identity (stable row identities through rendering).
+        family_to_table = {"unique": "uniqueitems", "set": "setitems", "runeword": "runes"}
+        self.assertEqual("index", KEYS["uniqueitems"])
+        self.assertEqual("index", KEYS["setitems"])
+        self.assertEqual("Name", KEYS["runes"])
+
+        if not _retail_available():
+            self.skipTest("pinned retail data not available")
+        repo = D2Repository(str(_retail()), locale="enUS")
+        domain = get_item_domain_service(repo).analyze()
+        for family, table in family_to_table.items():
+            record = domain[family][0]
+            row = repo.get_excel_table(record["source_table"])[record["source_order"]]
+            self.assertEqual(record["name_key"], str(row.get(KEYS[table], "")).strip(), family)
+
     def test_domain_entries_match_parity(self):
         from test_multilocale_wiki_build import _seed_frozen_dataset
         from d2lib.domain.comparison import domain_entries_match
