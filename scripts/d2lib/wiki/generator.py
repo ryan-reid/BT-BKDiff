@@ -751,27 +751,21 @@ class WikiContentBuilder:
             resolver = self._retail_item_data.resolver
         else:
             resolver = PropertyResolverService(repo)
+
+        # The locale-neutral item set (identity, relationships, include decisions)
+        # is computed once per source snapshot and shared across locales.
+        from d2lib.domain.items import get_item_domain_service
+        domain = get_item_domain_service(repo).analyze()
         analyzer = ItemAnalyzerService(repo, resolver)
-
-        for row in repo.get_excel_table("uniqueitems"):
-            if row.get("disabled") == "1":
-                continue
-            record = dict(analyzer.analyze_unique(row))
-            if should_include_item(record, "unique"):
-                items["unique"].append(record)
-
-        for row in repo.get_excel_table("runes"):
-            if row.get("complete") != "1":
-                continue
-            record = dict(analyzer.analyze_runeword(row))
-            if should_include_item(record, "runeword"):
-                items["runeword"].append(record)
-
-        for row in repo.get_excel_table("setitems"):
-            record = dict(analyzer.analyze_set_item(row))
-            if should_include_item(record, "set"):
-                items["set"].append(record)
-
+        methods = {
+            "unique": analyzer.analyze_unique,
+            "set": analyzer.analyze_set_item,
+            "runeword": analyzer.analyze_runeword,
+        }
+        for family in ITEM_FAMILIES:
+            for record in domain[family]:
+                row = repo.get_excel_table(record["source_table"])[record["source_order"]]
+                items[family].append(dict(methods[family](row)))
         return items
 
     def _load_items(self, item_db_dir: Optional[str] = None) -> Dict[str, List[Dict[str, Any]]]:

@@ -2,10 +2,12 @@
 
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from d2lib.domain.items import (
     domain_analysis_calls,
@@ -115,6 +117,30 @@ class TestItemDomain(unittest.TestCase):
                 checked += 1
 
         self.assertGreater(checked, 500)
+
+    def test_multi_locale_build_analyzes_each_source_once(self):
+        from test_multilocale_wiki_build import _seed_frozen_dataset
+        from d2lib.wiki.generator import WikiGenerator
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk = os.path.join(tmp, "bk_data")
+            rt = os.path.join(tmp, "rt_data")
+            _seed_frozen_dataset(bk, variant="bk")
+            _seed_frozen_dataset(rt, variant="rt")
+
+            for locale in ("enUS", "koKR", "deDE"):
+                WikiGenerator(
+                    item_db_dir=None,
+                    skill_tree_dir="",
+                    output_dir=os.path.join(tmp, "out", locale),
+                    old_item_db_dir=None,
+                    game_data_dir=bk,
+                    retail_data_dir=rt,
+                    locale=locale,
+                ).build_site()
+
+        # BK and Retail are each analyzed once, not once per locale.
+        self.assertEqual(2, domain_analysis_calls())
 
 
 if __name__ == "__main__":
