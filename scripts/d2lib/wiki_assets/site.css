@@ -980,6 +980,10 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 .comparison-toggle a.is-active { background: var(--raised); color: var(--gold-bright); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .locale-toggle a { padding: 6px 12px; }
 .affix-view-toggle { width: fit-content; flex-wrap: wrap; margin-top: 16px; }
+.hero-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; }
+.hero-controls .affix-view-toggle { margin-top: 0; }
+.class-switcher { width: fit-content; }
+.class-switcher a { padding: 6px 12px; }
 
 /* Source history remains usable without JavaScript. */
 .item-history { padding: 10px 14px; font-size: 0.76rem; color: var(--muted); text-align: left; line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
