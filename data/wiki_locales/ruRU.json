@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "Макс. стихийный урон/уровень (уровень 5)",
   "skills.fact.elevlen1": "Длительность стихии/уровень в кадрах (уровень 1)",
   "skills.fact.elevlen2": "Длительность стихии/уровень в кадрах (уровень 2)",
-  "skills.fact.elevlen3": "Длительность стихии/уровень в кадрах (уровень 3)"
+  "skills.fact.elevlen3": "Длительность стихии/уровень в кадрах (уровень 3)",
+  "skills.section.procs": "Срабатывание эффектов и ударов",
+  "skills.fact.proc_melee_splash": "Урон по области в ближнем бою",
+  "skills.fact.proc_on_striking": "Шанс применить при ударе",
+  "skills.fact.proc_on_attack": "Шанс применить при атаке",
+  "skills.proc_filter_heading": "Триггеры эффектов",
+  "skills.proc_filter_splash": "Вызывает урон по области в ближнем бою",
+  "skills.proc_filter_striking": "Срабатывает при ударе",
+  "skills.proc_filter_attack": "Срабатывает при атаке",
+  "skills.view_aria": "Вид страницы умений",
+  "skills.view_cards": "Карточки сравнения",
+  "skills.view_compact": "Компактный список",
+  "skills.expand_all": "Развернуть все",
+  "skills.collapse_all": "Свернуть все",
+  "skills.tech_formulas": "Технические формулы и параметры",
+  "skills.tree_other": "Прочие / Удалённые",
+  "skills.fact.proc_on_kill": "Шанс применить при убийстве",
+  "skills.proc_filter_kill": "Срабатывает при убийстве"
 }

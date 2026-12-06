@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "Maks. obrażenia żywiołowe/poziom (poziom 5)",
   "skills.fact.elevlen1": "Czas trwania żywiołu/poziom w klatkach (poziom 1)",
   "skills.fact.elevlen2": "Czas trwania żywiołu/poziom w klatkach (poziom 2)",
-  "skills.fact.elevlen3": "Czas trwania żywiołu/poziom w klatkach (poziom 3)"
+  "skills.fact.elevlen3": "Czas trwania żywiołu/poziom w klatkach (poziom 3)",
+  "skills.section.procs": "Wyzwalacze efektów i trafień",
+  "skills.fact.proc_melee_splash": "Rozprysk w walce wręcz",
+  "skills.fact.proc_on_striking": "Szansa na rzucenie przy trafieniu",
+  "skills.fact.proc_on_attack": "Szansa na rzucenie przy ataku",
+  "skills.proc_filter_heading": "Wyzwalacze efektów",
+  "skills.proc_filter_splash": "Wyzwala rozprysk wręcz",
+  "skills.proc_filter_striking": "Wyzwala przy trafieniu",
+  "skills.proc_filter_attack": "Wyzwala przy ataku",
+  "skills.view_aria": "Widok umiejętności",
+  "skills.view_cards": "Karty porównania",
+  "skills.view_compact": "Lista kompaktowa",
+  "skills.expand_all": "Rozwiń wszystko",
+  "skills.collapse_all": "Zwiń wszystko",
+  "skills.tech_formulas": "Wzory techniczne i parametry",
+  "skills.tree_other": "Inne / Wycofane",
+  "skills.fact.proc_on_kill": "Szansa na rzucenie po zabiciu",
+  "skills.proc_filter_kill": "Wyzwala po zabiciu"
 }

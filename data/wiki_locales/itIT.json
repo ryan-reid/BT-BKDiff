@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "Danno elementale max/livello (livello 5)",
   "skills.fact.elevlen1": "Durata elementale/livello in frame (livello 1)",
   "skills.fact.elevlen2": "Durata elementale/livello in frame (livello 2)",
-  "skills.fact.elevlen3": "Durata elementale/livello in frame (livello 3)"
+  "skills.fact.elevlen3": "Durata elementale/livello in frame (livello 3)",
+  "skills.section.procs": "Attivazione proc e colpi",
+  "skills.fact.proc_melee_splash": "Danno ad area in mischia",
+  "skills.fact.proc_on_striking": "Probabilità di lanciare colpendo",
+  "skills.fact.proc_on_attack": "Probabilità di lanciare attaccando",
+  "skills.proc_filter_heading": "Attivatori proc",
+  "skills.proc_filter_splash": "Attiva danno ad area in mischia",
+  "skills.proc_filter_striking": "Attiva colpendo",
+  "skills.proc_filter_attack": "Attiva attaccando",
+  "skills.view_aria": "Vista delle abilità",
+  "skills.view_cards": "Schede di confronto",
+  "skills.view_compact": "Lista compatta",
+  "skills.expand_all": "Espandi tutto",
+  "skills.collapse_all": "Comprimi tutto",
+  "skills.tech_formulas": "Formule tecniche e parametri",
+  "skills.tree_other": "Altre / Rimosse",
+  "skills.fact.proc_on_kill": "Probabilità di lanciare uccidendo",
+  "skills.proc_filter_kill": "Attiva uccidendo"
 }

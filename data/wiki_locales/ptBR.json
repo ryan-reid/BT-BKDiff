@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "Dano elemental máx/nível (nível 5)",
   "skills.fact.elevlen1": "Duração elemental/nível em quadros (nível 1)",
   "skills.fact.elevlen2": "Duração elemental/nível em quadros (nível 2)",
-  "skills.fact.elevlen3": "Duração elemental/nível em quadros (nível 3)"
+  "skills.fact.elevlen3": "Duração elemental/nível em quadros (nível 3)",
+  "skills.section.procs": "Gatilhos de proc e acerto",
+  "skills.fact.proc_melee_splash": "Dano em área corpo a corpo",
+  "skills.fact.proc_on_striking": "Chance de lançar ao acertar",
+  "skills.fact.proc_on_attack": "Chance de lançar ao atacar",
+  "skills.proc_filter_heading": "Gatilhos de proc",
+  "skills.proc_filter_splash": "Ativa dano em área corpo a corpo",
+  "skills.proc_filter_striking": "Ativa ao acertar",
+  "skills.proc_filter_attack": "Ativa ao atacar",
+  "skills.view_aria": "Visualização de habilidades",
+  "skills.view_cards": "Cartões comparativos",
+  "skills.view_compact": "Lista compacta",
+  "skills.expand_all": "Expandir tudo",
+  "skills.collapse_all": "Recolher tudo",
+  "skills.tech_formulas": "Fórmulas técnicas e parâmetros",
+  "skills.tree_other": "Outras / Removidas",
+  "skills.fact.proc_on_kill": "Chance de lançar ao matar",
+  "skills.proc_filter_kill": "Ativa ao matar"
 }

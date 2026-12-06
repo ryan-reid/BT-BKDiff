@@ -12,6 +12,7 @@ from collections import deque
 from typing import Dict, List, Optional
 
 from d2lib.repository import (
+    get_charstats_class_rows,
     get_class_name_maps,
     get_class_slug_map,
     resolve_element_name,
@@ -19,6 +20,7 @@ from d2lib.repository import (
 )
 from d2lib.game_math import parse_param_pair
 from d2lib.services.skill_damage import skill_damage_preview
+from d2lib.services.skill_procs import classify_skill_procs
 from d2lib.utils import slugify
 
 
@@ -330,6 +332,34 @@ def parameter_notes(row):
                 notes.setdefault(field, str(text or ""))
                 break
     return notes
+
+
+def _clean_skill_tab_label(raw: str) -> str:
+    text = str(raw or "").strip()
+    text = re.sub(r"^[+-]?%\+?d\s*(?:to\s+)?", "", text, flags=re.I).strip()
+    text = re.sub(r"\s*[+-]?%\+?d$", "", text, flags=re.I).strip()
+    return text
+
+
+def _class_skill_tabs(repo) -> Dict[str, Dict[str, str]]:
+    tabs: Dict[str, Dict[str, str]] = {}
+    for row in get_charstats_class_rows(repo):
+        raw_class = value(row, "class")
+        if not raw_class:
+            continue
+        cc = raw_class[:3].casefold()
+        entry: Dict[str, str] = {}
+        for idx in (1, 2, 3):
+            tab_key = value(row, f"StrSkillTab{idx}")
+            if not tab_key:
+                continue
+            resolved = resolve_localized_string(repo, tab_key) or repo.get_string(tab_key)
+            cleaned = _clean_skill_tab_label(resolved)
+            if cleaned and cleaned.casefold() != tab_key.casefold():
+                entry[str(idx)] = cleaned
+        if entry:
+            tabs[cc] = entry
+    return tabs
 
 
 class SkillSource:
@@ -650,7 +680,54 @@ class SkillComparisonService:
 
         linked_rows = []
 
-        visible_rows = [tooltip_row, *facts, *formula_rows, *synergy_rows, *linked_rows]
+        old_procs = classify_skill_procs(
+            root_old["row"] if root_old else None,
+            self.baseline.tables.get("skills", {}),
+            self.baseline.tables.get("missiles", {}),
+            skill_aliases=self.baseline.aliases.get("skills"),
+            missile_aliases=self.baseline.aliases.get("missiles"),
+        )
+        new_procs = classify_skill_procs(
+            root_new["row"] if root_new else None,
+            self.current.tables.get("skills", {}),
+            self.current.tables.get("missiles", {}),
+            skill_aliases=self.current.aliases.get("skills"),
+            missile_aliases=self.current.aliases.get("missiles"),
+        )
+        proc_specs = (
+            ("melee_splash", "skills.fact.proc_melee_splash", "Melee Splash"),
+            ("on_striking", "skills.fact.proc_on_striking", "Chance to Cast on Striking"),
+            ("on_attack", "skills.fact.proc_on_attack", "Chance to Cast on Attack"),
+            ("on_kill", "skills.fact.proc_on_kill", "Chance to Cast on Kill"),
+        )
+        proc_rows = []
+        if old_procs or new_procs:
+            for proc_key, i18n_key, fallback_label in proc_specs:
+                old_val = old_procs[proc_key]["text"] if old_procs else ""
+                new_val = new_procs[proc_key]["text"] if new_procs else ""
+                row = comparison_row(self._tr(i18n_key, fallback_label), old_val, new_val)
+                row["key"] = proc_key
+                proc_rows.append(row)
+
+        active_procs = new_procs or old_procs or {}
+
+        def _proc_flag(entry):
+            if not entry:
+                return "0"
+            if entry["triggers"] is True:
+                return "1"
+            if entry["triggers"] is None:
+                return "unknown"
+            return "0"
+
+        proc_flags = {
+            "melee_splash": _proc_flag(active_procs.get("melee_splash")),
+            "on_striking": _proc_flag(active_procs.get("on_striking")),
+            "on_attack": _proc_flag(active_procs.get("on_attack")),
+            "on_kill": _proc_flag(active_procs.get("on_kill")),
+        }
+
+        visible_rows = [tooltip_row, *facts, *proc_rows, *formula_rows, *synergy_rows, *linked_rows]
         display_status = status if status in {"added", "removed"} else (
             "modified" if any(row["status"] == "changed" for row in visible_rows) else "unchanged"
         )
@@ -670,9 +747,19 @@ class SkillComparisonService:
                 localized = resolve_element_name(source.repo, component.get("code") or "")
                 if localized:
                     component["label"] = localized
+        _, desc_new = skill_description(new, key)
+        _, desc_old = skill_description(old, key)
+        skill_page = value(desc_new, "SkillPage") or value(desc_old, "SkillPage")
+        raw_req = value((root_new or {}).get("row"), "reqlevel") or value((root_old or {}).get("row"), "reqlevel")
+        try:
+            req_level = int(raw_req) if raw_req else 0
+        except ValueError:
+            req_level = 0
         return {"id": skill_id, "name": name, "slug": slugify(skill_id or name), "status": status, "facts": facts,
                 "damage": damage if any(damage.values()) else None,
-                "display_status": display_status, "formula_rows": formula_rows, "tooltip": tooltip_row,
+                "skill_page": skill_page, "req_level": req_level,
+                "display_status": display_status, "proc_rows": proc_rows, "proc_flags": proc_flags,
+                "formula_rows": formula_rows, "tooltip": tooltip_row,
                 "synergy_rows": synergy_rows, "linked_rows": linked_rows,
                 "records": records, "references": refs, "warnings": warnings,
                 "old_edges": old["edges"], "new_edges": new["edges"],
@@ -680,6 +767,11 @@ class SkillComparisonService:
                 "changed_fields": sum(r["changed"] for r in records), "search_text": text}
 
     def class_pages(self):
+        tree_tabs = _class_skill_tabs(self.baseline.repo)
+        for cc, current_tabs in _class_skill_tabs(self.current.repo).items():
+            merged = dict(tree_tabs.get(cc, {}))
+            merged.update(current_tabs)
+            tree_tabs[cc] = merged
         classes = {cc: [] for cc in self.classes}
         keys = dict.fromkeys(list(self.current.tables["skills"]) + list(self.baseline.tables["skills"]))
         for key in keys:
@@ -690,6 +782,7 @@ class SkillComparisonService:
         return [{"class_id": cc,
                  "class_slug": self.class_slugs.get(cc) or slugify(cc),
                  "class_name": self.classes.get(cc) or self.current.repo.get_string(cc) or cc,
+                 "tree_tabs": tree_tabs.get(cc, {}),
                  "skills": skills,
                  "source_files": list(dict.fromkeys(p for source in (self.current, self.baseline)
                                                      for p in source.sources.values() if p))}

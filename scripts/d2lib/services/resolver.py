@@ -166,10 +166,23 @@ class PropertyResolverService:
             if row.get("skill", "").strip()
         }
         self.skills_by_id: Dict[str, Dict[str, str]] = {}
-        for row in skills_data:
-            s_id = row.get("*Id") or row.get("Id") or row.get("*ID") or row.get("ID")
-            if s_id:
-                self.skills_by_id[str(s_id).strip()] = row
+        use_row_index = bool(skills_data) and (
+            (skills_data[0].get("skill") or "").strip().lower() == "attack"
+            or str(skills_data[0].get("*Id") or "").strip() == "0"
+        )
+        if use_row_index:
+            row_id = 0
+            for row in skills_data:
+                s_name = (row.get("skill") or "").strip()
+                if not s_name or s_name.lower() == "expansion":
+                    continue
+                self.skills_by_id[str(row_id)] = row
+                row_id += 1
+        else:
+            for row in skills_data:
+                s_id = row.get("*Id") or row.get("Id") or row.get("*ID") or row.get("ID")
+                if s_id:
+                    self.skills_by_id[str(s_id).strip()] = row
 
         self.skill_desc: Dict[str, Dict[str, str]] = {
             row.get("skilldesc", "").strip().lower(): row
@@ -181,10 +194,17 @@ class PropertyResolverService:
         self.class_only_qualifiers: Dict[str, str] = {}
 
         self.skill_to_class: Dict[str, str] = {}
+        row_id = 0
         for row in skills_data:
             s_name = row.get("skill", "").strip().lower()
-            s_id = row.get("*Id") or row.get("Id") or row.get("*ID") or row.get("ID")
             charclass = row.get("charclass", "").strip().lower()
+            if use_row_index:
+                if not s_name or s_name == "expansion":
+                    continue
+                s_id = str(row_id)
+                row_id += 1
+            else:
+                s_id = row.get("*Id") or row.get("Id") or row.get("*ID") or row.get("ID")
             if charclass:
                 if s_name:
                     self.skill_to_class[s_name] = charclass

@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "속성 최대 피해/레벨 (단계 5)",
   "skills.fact.elevlen1": "레벨당 속성 지속 시간(프레임) (단계 1)",
   "skills.fact.elevlen2": "레벨당 속성 지속 시간(프레임) (단계 2)",
-  "skills.fact.elevlen3": "레벨당 속성 지속 시간(프레임) (단계 3)"
+  "skills.fact.elevlen3": "레벨당 속성 지속 시간(프레임) (단계 3)",
+  "skills.section.procs": "발동 및 적중 트리거",
+  "skills.fact.proc_melee_splash": "근접 광역 피해",
+  "skills.fact.proc_on_striking": "타격 시 시전 확률",
+  "skills.fact.proc_on_attack": "공격 시 시전 확률",
+  "skills.proc_filter_heading": "발동 트리거",
+  "skills.proc_filter_splash": "근접 광역 피해 발동",
+  "skills.proc_filter_striking": "타격 시 발동",
+  "skills.proc_filter_attack": "공격 시 발동",
+  "skills.view_aria": "기술 레이아웃 보기",
+  "skills.view_cards": "비교 카드",
+  "skills.view_compact": "간략 목록",
+  "skills.expand_all": "모두 펼치기",
+  "skills.collapse_all": "모두 접기",
+  "skills.tech_formulas": "세부 수식 및 매개변수",
+  "skills.tree_other": "기타 / 삭제됨",
+  "skills.fact.proc_on_kill": "처치 시 시전 확률",
+  "skills.proc_filter_kill": "처치 시 발동"
 }

@@ -8,6 +8,12 @@
   <h1>{{ page.class_name }}</h1>
   <p class="hero-copy">{{ t("skills.subtitle") }}</p>
   <p class="skill-help">{{ t("skills.help") }}</p>
+  {% if page.class_slug %}
+  <nav class="comparison-toggle affix-view-toggle" aria-label="{{ t('skills.view_aria') }}">
+    <a href="{{ site_root }}classes/{{ page.class_slug }}/">{{ t("skills.view_compact") }}</a>
+    <a href="{{ site_root }}classes/{{ page.class_slug }}/cards/" class="is-active" aria-current="page">{{ t("skills.view_cards") }}</a>
+  </nav>
+  {% endif %}
 </section>
 <div data-skill-explorer>
   <section class="item-index-toolbar" aria-label="{{ t('skills.search_aria') }}">
@@ -34,6 +40,13 @@
               <option value="unchanged">{{ t("status.unchanged") }}</option>
             </select>
           </div>
+          <div class="filter-block">
+            <h4>{{ t("skills.proc_filter_heading") }}</h4>
+            <label class="facet"><input id="skill-proc-splash" type="checkbox"> {{ t("skills.proc_filter_splash") }}</label>
+            <label class="facet"><input id="skill-proc-striking" type="checkbox"> {{ t("skills.proc_filter_striking") }}</label>
+            <label class="facet"><input id="skill-proc-attack" type="checkbox"> {{ t("skills.proc_filter_attack") }}</label>
+            <label class="facet"><input id="skill-proc-kill" type="checkbox"> {{ t("skills.proc_filter_kill") }}</label>
+          </div>
           {% if page.skills|selectattr("damage")|list %}
           <div class="filter-block" data-damage-controls hidden>
             <h4>{{ t("skills.damage_preview") }}</h4>
@@ -53,5 +66,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261201-damage"></script>
+<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261205-sticky"></script>
 {% endblock %}

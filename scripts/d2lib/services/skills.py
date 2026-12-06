@@ -99,9 +99,98 @@ def _resolve_shared_symbol(s: Dict[str, str], lvl: int, var: str) -> Tuple[Any, 
     return None, False
 
 
+_PASSIVE_STAT_VARS = {
+    "manc": ("passive_mastery_noconsume",),
+    "mapi": ("skill_pierce", "passive_mastery_pierce"),
+    "mair": ("passive_mastery_item_req_percent",),
+}
+
+
+def _convert_ternaries(expr: str) -> str:
+    """Convert C-style ``cond ? a : b`` ternaries (including nested/parenthesized) to Python syntax."""
+    if "?" not in expr or ":" not in expr:
+        return expr
+
+    def _split_top_level(s: str, sep: str) -> List[str]:
+        parts: List[str] = []
+        depth = 0
+        start = 0
+        for idx, ch in enumerate(s):
+            if ch == "(":
+                depth += 1
+            elif ch == ")" and depth > 0:
+                depth -= 1
+            elif ch == sep and depth == 0:
+                parts.append(s[start:idx])
+                start = idx + 1
+        parts.append(s[start:])
+        return parts
+
+    comma_parts = _split_top_level(expr, ",")
+    if len(comma_parts) > 1:
+        return ", ".join(_convert_ternaries(part.strip()) for part in comma_parts)
+
+    depth = 0
+    q_idx = -1
+    for idx, ch in enumerate(expr):
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        elif ch == "?" and depth == 0:
+            q_idx = idx
+            break
+
+    if q_idx != -1:
+        t_depth = 1
+        c_idx = -1
+        depth = 0
+        for idx in range(q_idx + 1, len(expr)):
+            ch = expr[idx]
+            if ch == "(":
+                depth += 1
+            elif ch == ")" and depth > 0:
+                depth -= 1
+            elif depth == 0:
+                if ch == "?":
+                    t_depth += 1
+                elif ch == ":":
+                    t_depth -= 1
+                    if t_depth == 0:
+                        c_idx = idx
+                        break
+        if c_idx != -1:
+            cond = _convert_ternaries(expr[:q_idx].strip())
+            true_br = _convert_ternaries(expr[q_idx + 1 : c_idx].strip())
+            false_br = _convert_ternaries(expr[c_idx + 1 :].strip())
+            return f"({true_br} if ({cond}) else {false_br})"
+
+    out: List[str] = []
+    i = 0
+    n = len(expr)
+    while i < n:
+        if expr[i] == "(":
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                if expr[j] == "(":
+                    depth += 1
+                elif expr[j] == ")":
+                    depth -= 1
+                j += 1
+            if depth == 0:
+                out.append("(" + _convert_ternaries(expr[i + 1 : j - 1]) + ")")
+                i = j
+                continue
+        out.append(expr[i])
+        i += 1
+    return "".join(out)
+
+
 class SkillAnalyzerService:
-    def __init__(self, repo: D2RepositoryProtocol):
+    def __init__(self, repo: D2RepositoryProtocol, *, self_only: bool = False):
         self.repo = repo
+        self.self_only = bool(self_only)
         self.skills = {row.get('skill', '').strip().lower(): row for row in repo.get_excel_table('skills')}
         self.missiles = {row.get('Missile', '').strip().lower(): row for row in repo.get_excel_table('missiles')}
         self.skilldesc = {row.get('skilldesc', '').strip().lower(): row for row in repo.get_excel_table('skilldesc')}
@@ -112,17 +201,19 @@ class SkillAnalyzerService:
     def get_dam_generic(self, s, lvl, prefix):
         try:
             base = int(s.get(prefix, "0") or "0")
-            # Handles both skill columns ("MinDam") and missile columns ("MinDamage").
-            p_root = prefix + "Lev" if prefix.startswith("E") else re.sub(r"Damage?$", "LevDam", prefix)
+            # Handles both skill columns ("MinDam"/"MaxDam") and missile columns ("MinDamage"/"MaxDamage").
+            p_root = prefix + "Lev" if prefix.startswith("E") else re.sub(r"Dam(?:age)?$", "LevDam", prefix)
             add = sum(int(s.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl))
             return base + add
         except: return 0
 
-    def get_synergy_mult(self, s, blvl):
+    def get_synergy_mult(self, s, blvl, *, with_synergies: bool = False):
+        if self.self_only and not with_synergies:
+            return 1.0
         calc = s.get('DmgSymPerCalc') or s.get('EDmgSymPerCalc')
         if not calc: return 1.0
         try:
-            bonus = float(self.resolve_calc(calc, s, blvl, blvl))
+            bonus = float(self.resolve_calc(calc, s, blvl, blvl, with_synergies=with_synergies))
             return (100.0 + bonus) / 100.0
         except: return 1.0
 
@@ -154,6 +245,8 @@ class SkillAnalyzerService:
             return 0
 
     def get_mastery_mult(self, s, lvl):
+        if self.self_only:
+            return 1.0
         etype = s.get('EType', '')
         if not etype: return 1.0
         mastery = self._mastery_skill_for_etype(etype)
@@ -163,19 +256,89 @@ class SkillAnalyzerService:
             return (100.0 + bonus) / 100.0
         except: return 1.0
 
-    def get_skill_val(self, s, lvl, blvl, var, desc_row=None, depth=0):
+    def get_skill_val(self, s, lvl, blvl, var, desc_row=None, depth=0, *, with_synergies: bool = False, missile_synergy: Optional[bool] = None):
         if depth > 15: return 0
         try:
             def p(n): return int(s.get(f"Param{n}", "0") or "0")
             shared, handled = _resolve_shared_symbol(s, lvl, var)
             if handled:
                 return shared
+            if var in _PASSIVE_STAT_VARS:
+                target_stats = _PASSIVE_STAT_VARS[var]
+                for idx in range(1, 7):
+                    if str(s.get(f"passivestat{idx}", "") or "").strip().lower() in target_stats:
+                        return self.resolve_calc(
+                            s.get(f"passivecalc{idx}", "0"),
+                            s,
+                            lvl,
+                            blvl,
+                            desc_row,
+                            depth + 1,
+                            with_synergies=with_synergies,
+                        )
+            if var == "len":
+                aura_len = str(s.get("auralencalc", "") or "").strip()
+                if aura_len:
+                    return self.resolve_calc(aura_len, s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+                if str(s.get("ELen", "") or "").strip():
+                    return self.get_elen_generic(s, lvl)
+                aura_range = str(s.get("aurarangecalc", "") or "").strip()
+                if aura_range:
+                    return self.resolve_calc(aura_range, s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+                return 0
+            if var == "rng":
+                aura_range = str(s.get("aurarangecalc", "") or "").strip()
+                if aura_range:
+                    return self.resolve_calc(aura_range, s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+                return 0
             if var in ["macr","madm","math"]:
                 off = 1 if var=="macr" else (3 if var=="madm" else 5)
                 return p(off) + (lvl - 1) * p(off+1)
             if var == "edln":
                 return self.get_elen_generic(s, lvl)
             if var == "toht": return int(s.get("ToHit", "0") or "0") + int(s.get("LevToHit", "0") or "0") * (lvl - 1)
+            if self.self_only:
+                if var in ["pnma", "pxma", "edmn", "edmx", "enma", "exma"]:
+                    col = "MinDam" if var == "pnma" else ("MaxDam" if var == "pxma" else ("EMin" if var in ["edmn", "enma"] else "EMax"))
+                    base = apply_hitshift(self.get_dam_generic(s, lvl, col), int(s.get("HitShift", "8") or "8") - 8)
+                    if with_synergies:
+                        if var in {"pnma", "pxma"} and s.get("DmgSymPerCalc"):
+                            base *= self.get_synergy_mult(s, blvl, with_synergies=True)
+                        elif var in {"enma", "exma"}:
+                            base *= self.get_synergy_mult(s, blvl, with_synergies=True)
+                    return base
+                if var in ["enms", "exms", "edns", "edxs"]:
+                    col = "EMin" if var in ["enms", "edns"] else "EMax"
+                    base = apply_hitshift(self.get_dam_generic(s, lvl, col), int(s.get("HitShift", "8") or "8"))
+                    if with_synergies and var in {"enms", "exms"}:
+                        base *= self.get_synergy_mult(s, blvl, with_synergies=True)
+                    return base
+                if var == "mael":
+                    if with_synergies:
+                        return (self.get_synergy_mult(s, blvl, with_synergies=True) - 1.0) * 100.0
+                    return 0.0
+                if desc_row and var.startswith("m") and len(var) == 4:
+                    m_name = desc_row.get(f"descmissile{var[1]}")
+                    if m_name:
+                        m = self.missiles.get(m_name.lower())
+                        if m:
+                            m_type = var[2:]
+                            col_map = {"nm": "MinDamage", "xm": "MaxDamage", "eo": "EMin", "ey": "EMax"}
+                            if m_type in col_map:
+                                base = apply_hitshift(self.get_dam_generic(m, lvl, col_map[m_type]), int(m.get("HitShift", "8") or "8"))
+                                apply_msyn = with_synergies if missile_synergy is None else missile_synergy
+                                if apply_msyn:
+                                    base *= self.get_synergy_mult(s, blvl, with_synergies=True)
+                                return base
+                            if m_type in ("en", "ex"):
+                                col = "EMin" if m_type == "en" else "EMax"
+                                base = apply_hitshift(self.get_dam_generic(m, lvl, col), int(m.get("HitShift", "8") or "8") - 8)
+                                apply_msyn = with_synergies if missile_synergy is None else missile_synergy
+                                if apply_msyn:
+                                    base *= self.get_synergy_mult(s, blvl, with_synergies=True)
+                                return base
+                            if m_type == "rn":
+                                return self.resolve_calc(m.get("Range", "0") or "0", s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
             if var == "pnma": return self.get_dam_generic(s, lvl, "MinDam")
             if var == "pxma": return self.get_dam_generic(s, lvl, "MaxDam")
             if var == "edmn": return self.get_dam_generic(s, lvl, "EMin")
@@ -199,46 +362,83 @@ class SkillAnalyzerService:
                         if m_type == "xm": return self.get_dam_generic(m, lvl, "MaxDamage")
                         if m_type == "eo": return self.get_dam_generic(m, lvl, "EMin")
                         if m_type == "ey": return self.get_dam_generic(m, lvl, "EMax")
-                        if m_type == "rn": return int(m.get("Range", "0") or "0")
-            if var.startswith("clc"): return self.resolve_calc(s.get(f"calc{var[3:]}", s.get(f"cltcalc{var[3:]}", "0")), s, lvl, blvl, desc_row, depth + 1)
-            if var.startswith("pst") or var.startswith("ps"): return self.resolve_calc(s.get(f"passivecalc{var[3:] if var.startswith('pst') else var[2:]}", "0"), s, lvl, blvl, desc_row, depth + 1)
-            if var.startswith("ast"): return self.resolve_calc(s.get(f"aurastatcalc{var[3:]}", "0"), s, lvl, blvl, desc_row, depth + 1)
+                        if m_type == "en": return apply_hitshift(self.get_dam_generic(m, lvl, "EMin"), int(m.get("HitShift", "8") or "8") - 8)
+                        if m_type == "ex": return apply_hitshift(self.get_dam_generic(m, lvl, "EMax"), int(m.get("HitShift", "8") or "8") - 8)
+                        if m_type == "rn": return self.resolve_calc(m.get("Range", "0") or "0", s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+            if var.startswith("clc"):
+                clc_idx = "10" if var[3:] == "0" else var[3:]
+                return self.resolve_calc(s.get(f"calc{clc_idx}", s.get(f"cltcalc{clc_idx}", "0")), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+            if var.startswith("pst") or var.startswith("ps"): return self.resolve_calc(s.get(f"passivecalc{var[3:] if var.startswith('pst') else var[2:]}", "0"), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+            if var.startswith("ast"): return self.resolve_calc(s.get(f"aurastatcalc{var[3:]}", "0"), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
             if var.startswith("par"): return p(var[3:])
             if var.startswith("pa"): return s.get(f"Param{var[2:]}", "0")
             if var == "accr": return p(1) + (lvl - 1) * p(2)
             return var
         except: return var
 
-    def expand_calc(self, calc, s, lvl, blvl, desc_row=None, depth=0):
+    def expand_calc(self, calc, s, lvl, blvl, desc_row=None, depth=0, *, with_synergies: bool = False):
         if not calc or depth > 15: return "0"
-        calc = str(calc)
+        calc = str(calc).replace('"', '').strip()
+        calc = re.sub(r"\bIn(\d+)\b", r"ln\1", calc)
         if calc.count('(') > calc.count(')'):
             calc += ')' * (calc.count('(') - calc.count(')'))
 
-        calc = re.sub(
-            r"sklvl\('(.*?)'\.(.*?)\.(.*?)\)",
-            lambda m: str(self.get_skill_val(
-                self.skills.get(m.group(1).lower(), s),
-                (lvl if m.group(3) in ["lvl", "0"] else (blvl if m.group(3) == "blvl" else int(float(self.resolve_calc(m.group(3), s, lvl, blvl, desc_row, depth + 1))))),
-                (blvl if m.group(3) == "blvl" else lvl),
-                m.group(2),
+        def _sklvl_sub(m):
+            target_s = self.skills.get(m.group(1).lower(), s)
+            lvl_expr = m.group(2).strip()
+            prop = m.group(3).strip()
+            if lvl_expr in ("lvl", "0"):
+                target_lvl = lvl
+            elif lvl_expr == "blvl":
+                target_lvl = blvl
+            else:
+                target_lvl = int(float(self.resolve_calc(lvl_expr, s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)))
+            target_blvl = blvl if lvl_expr == "blvl" else target_lvl
+            if prop == "lvl":
+                return str(target_lvl)
+            return str(self.get_skill_val(
+                target_s,
+                target_lvl,
+                target_blvl,
+                prop,
                 None,
-                depth + 1
-            )),
-            calc
-        )
-        calc = re.sub(
-            r"skill\('(.*?)'\.(.*?)\)",
-            lambda m: str(self.get_skill_val(self.skills.get(m.group(1).lower(), s), lvl, blvl, m.group(2), None, depth + 1)),
-            calc
-        )
+                depth + 1,
+                with_synergies=with_synergies,
+            ))
+
+        calc = re.sub(r"sklvl\('(.*?)'\.(.*?)\.(.*?)\)", _sklvl_sub, calc)
+        def _skill_ref(m):
+            target_name = m.group(1)
+            prop = m.group(2)
+            if self.self_only:
+                self_name = str(s.get("skill", "") or "").strip().lower()
+                if target_name.strip().lower() != self_name and prop.strip().lower() in {"blvl", "lvl"}:
+                    if not with_synergies:
+                        return "0"
+                    target_row = self.skills.get(target_name.strip().lower())
+                    cap_raw = str((target_row or {}).get("maxlvl", "") or "").strip()
+                    return cap_raw if cap_raw else "20"
+            return str(self.get_skill_val(self.skills.get(target_name.lower(), s), lvl, blvl, prop, None, depth + 1, with_synergies=with_synergies))
+
+        calc = re.sub(r"skill\('(.*?)'\.(.*?)\)", _skill_ref, calc)
 
         def missile_sub(m):
             m_row = self.missiles.get(m.group(1).lower(), {})
-            prop = "Range" if m.group(2) == "rang" else m.group(2)
-            res = self.resolve_calc(m_row.get(prop, "0"), s, lvl, blvl, desc_row, depth + 1)
+            prop_raw = m.group(2).strip()
+            if prop_raw in ("edns", "edxs"):
+                col = "EMin" if prop_raw == "edns" else "EMax"
+                base = apply_hitshift(
+                    self.get_dam_generic(m_row, lvl, col),
+                    int(m_row.get("HitShift", "8") or "8"),
+                )
+                return str(base)
+            par_m = re.fullmatch(r"par(\d+)", prop_raw)
+            if par_m:
+                return str(m_row.get(f"Param{par_m.group(1)}", "0") or "0")
+            prop = "Range" if prop_raw == "rang" else prop_raw
+            res = self.resolve_calc(m_row.get(prop, "0"), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
             try:
-                return str(float(res) / 25.0) if m.group(2) == "rang" else str(res)
+                return str(float(res) / 25.0) if prop_raw == "rang" else str(res)
             except:
                 return "0"
 
@@ -246,33 +446,34 @@ class SkillAnalyzerService:
         calc = re.sub(r"stat\('(.*?)'\.(.*?)\)", "0", calc)
 
         B = r"\b"
-        vars_to_res = [r"ln\d+", r"dm\d+", "edln", "mps", "usmc", "toht", "macr", "madm", "math", "pnma", "pxma", "edmn", "edmx", "enma", "exma", "enms", "exms", "edns", "edxs", "mael", "accr"]
+        vars_to_res = [r"ln\d+", r"dm\d+", "edln", "mps", "usmc", "toht", "macr", "madm", "math", "pnma", "pxma", "edmn", "edmx", "enma", "exma", "enms", "exms", "edns", "edxs", "mael", "accr", "clc0", "manc", "mapi", "mair", "len", "rng"]
         for i in range(1, 21):
             vars_to_res.extend([f"clc{i}", f"pst{i}", f"ps{i}", f"ast{i}", f"pa{i}"])
         for i in range(1, 4):
-            vars_to_res.extend([f"m{i}nm", f"m{i}xm", f"m{i}eo", f"m{i}ey", f"m{i}rn"])
+            vars_to_res.extend([f"m{i}nm", f"m{i}xm", f"m{i}eo", f"m{i}ey", f"m{i}en", f"m{i}ex", f"m{i}rn"])
         vars_to_res.sort(key=lambda x: len(x.replace(r"\d+", "0")), reverse=True)
 
+        missile_synergy = with_synergies and ("mael" not in calc)
         for v in vars_to_res:
             if r"\d" in v:
                 for m in set(re.findall(v, calc)):
-                    calc = re.sub(B + m + B, str(self.get_skill_val(s, lvl, blvl, m, desc_row, depth + 1)), calc)
+                    calc = re.sub(B + m + B, str(self.get_skill_val(s, lvl, blvl, m, desc_row, depth + 1, with_synergies=with_synergies, missile_synergy=missile_synergy)), calc)
             elif v in calc:
-                calc = re.sub(B + v + B, str(self.get_skill_val(s, lvl, blvl, v, desc_row, depth + 1)), calc)
+                calc = re.sub(B + v + B, str(self.get_skill_val(s, lvl, blvl, v, desc_row, depth + 1, with_synergies=with_synergies, missile_synergy=missile_synergy)), calc)
 
         for i in range(20, 0, -1):
             if f"par{i}" in calc:
                 calc = re.sub(B + "par" + str(i) + B, s.get(f"Param{i}", "0") or "0", calc)
 
         if "?" in calc and ":" in calc:
-            calc = re.sub(r"(.*?)\?(.*?):(.*)", lambda m: f"({m.group(2)} if ({m.group(1)}) else {m.group(3)})", calc)
+            calc = _convert_ternaries(calc)
 
         calc = calc.replace("blvl", str(blvl)).replace("lvl", str(lvl))
         return calc
 
-    def resolve_calc(self, calc, s, lvl, blvl, desc_row=None, depth=0):
+    def resolve_calc(self, calc, s, lvl, blvl, desc_row=None, depth=0, *, with_synergies: bool = False):
         if not calc or depth > 15: return "0"
-        calc = self.expand_calc(calc, s, lvl, blvl, desc_row, depth)
+        calc = self.expand_calc(calc, s, lvl, blvl, desc_row, depth, with_synergies=with_synergies)
         try:
             ctx = {"min": min, "max": max, "lvl": lvl, "blvl": blvl}
             if re.sub(r"[\d\+\-\*\/,\(\)\.\s\?::\<\>\=\!ifels]+", "", calc.replace("min","").replace("max","").replace("lvl","").replace("blvl","")):
@@ -280,6 +481,525 @@ class SkillAnalyzerService:
             res = eval(calc, {"__builtins__": None}, ctx)
             return f"{res:.2f}" if isinstance(res, float) else str(res)
         except: return calc
+
+    @staticmethod
+    def _fmt_num(val: float) -> str:
+        if abs(val - round(val)) < 1e-6:
+            return str(int(round(val)))
+        return f"{val:.2f}".rstrip("0").rstrip(".")
+
+    @staticmethod
+    def _fmt_linear(base: int, step: int, lvl_var: str = "lvl") -> str:
+        if step == 0:
+            return str(base)
+        if base == 0 and step == 1:
+            return f"{lvl_var} - 1"
+        if base == 0 and step == -1:
+            return f"-({lvl_var} - 1)"
+        if base == 0:
+            return f"{step}*({lvl_var} - 1)"
+        if step == 1:
+            return f"{base} + ({lvl_var} - 1)"
+        if step == -1:
+            return f"{base} - ({lvl_var} - 1)"
+        if step > 0:
+            return f"{base} + {step}*({lvl_var} - 1)"
+        return f"{base} - {abs(step)}*({lvl_var} - 1)"
+
+    @staticmethod
+    def _fmt_dim(p1: int, p2: int, lvl_var: str = "lvl") -> str:
+        if p1 == 0:
+            return f"floor({p2} * floor(110*{lvl_var}/({lvl_var}+6)) / 100)"
+        return f"{p1} + floor({p2 - p1} * floor(110*{lvl_var}/({lvl_var}+6)) / 100)"
+
+    def _fmt_elen(self, s: Dict[str, str], lvl_var: str = "lvl") -> str:
+        base = int(s.get("ELen", "0") or "0")
+        l1 = int(s.get("ELevLen1", "0") or "0")
+        l2_raw = str(s.get("ELevLen2", "") or "").strip()
+        l2 = int(l2_raw) if l2_raw else l1
+        l3_raw = str(s.get("ELevLen3", "") or "").strip()
+        l3 = int(l3_raw) if l3_raw else l2
+        if l1 == l2 == l3:
+            return self._fmt_linear(base, l1, lvl_var)
+        raw_brackets = [(2, 8, l1), (9, 16, l2), (17, None, l3)]
+        grouped: List[List[Any]] = []
+        for start, end, val in raw_brackets:
+            if grouped and grouped[-1][2] == val:
+                grouped[-1][1] = end
+            else:
+                grouped.append([start, end, val])
+        parts = []
+        for idx, (start, end, val) in enumerate(grouped):
+            rng = f"{start}+" if end is None else f"{start}–{end}"
+            sign_val = f"+{val}" if val >= 0 else f"-{abs(val)}"
+            unit_lbl = "/lvl " if idx == 0 else " "
+            parts.append(f"{sign_val}{unit_lbl}({rng})")
+        return f"{base} + [{', '.join(parts)}]"
+
+    def _fmt_damage_brackets(
+        self,
+        row: Dict[str, str],
+        min_col: str,
+        max_col: Optional[str],
+        *,
+        hitshift_delta: int = -8,
+        syn_expr: str = "",
+    ) -> str:
+        shift = int(row.get("HitShift", "8") or "8") + hitshift_delta
+
+        def _vals(col: str) -> Tuple[float, List[float]]:
+            b = apply_hitshift(float(row.get(col, "0") or "0"), shift)
+            p_root = col + "Lev" if col.startswith("E") else re.sub(r"Dam(?:age)?$", "LevDam", col)
+            steps = [apply_hitshift(float(row.get(f"{p_root}{k}", "0") or "0"), shift) for k in range(1, 6)]
+            return b, steps
+
+        b_min, s_min = _vals(min_col)
+        if max_col:
+            b_max, s_max = _vals(max_col)
+            base_str = f"{self._fmt_num(b_min)}–{self._fmt_num(b_max)}" if abs(b_min - b_max) > 1e-6 else self._fmt_num(b_min)
+            step_pairs = list(zip(s_min, s_max))
+
+            def _fmt_step(pair: Tuple[float, float]) -> str:
+                return f"{self._fmt_num(pair[0])}–{self._fmt_num(pair[1])}" if abs(pair[0] - pair[1]) > 1e-6 else self._fmt_num(pair[0])
+        else:
+            base_str = self._fmt_num(b_min)
+            step_pairs = [(v, v) for v in s_min]
+
+            def _fmt_step(pair: Tuple[float, float]) -> str:
+                return self._fmt_num(pair[0])
+
+        brackets = [(2, 8), (9, 16), (17, 22), (23, 28), (29, None)]
+        if all(abs(a) < 1e-6 and abs(b) < 1e-6 for a, b in step_pairs):
+            core = f"base {base_str}"
+        else:
+            grouped: List[List[Any]] = []
+            for (start, end), pair in zip(brackets, step_pairs):
+                step_txt = _fmt_step(pair)
+                if grouped and grouped[-1][2] == step_txt:
+                    grouped[-1][1] = end
+                else:
+                    grouped.append([start, end, step_txt])
+            if len(grouped) == 1:
+                core = f"base {base_str}; +{grouped[0][2]}/lvl"
+            else:
+                parts = []
+                for idx, (start, end, step_txt) in enumerate(grouped):
+                    rng = f"{start}+" if end is None else f"{start}–{end}"
+                    suffix = "/lvl" if idx == 0 else ""
+                    parts.append(f"+{step_txt}{suffix} ({rng})")
+                core = f"base {base_str}; {', '.join(parts)}"
+
+        if syn_expr:
+            return f"({core}) × (1 + ({syn_expr})/100)"
+        return core
+
+    @staticmethod
+    def _strip_outer_parens(expr: str) -> str:
+        text = expr.strip()
+        while len(text) >= 2 and text[0] == "(" and text[-1] == ")":
+            depth = 0
+            wraps_all = True
+            for idx, ch in enumerate(text):
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0 and idx < len(text) - 1:
+                        wraps_all = False
+                        break
+            if wraps_all and depth == 0:
+                text = text[1:-1].strip()
+            else:
+                break
+        return text
+
+    @staticmethod
+    def _wrap_subexpr(expr: str, start: int, end: int, rep: str) -> str:
+        if not rep:
+            return rep
+        if expr.strip() == expr[start:end].strip():
+            return rep
+        if (rep[0] == "(" and rep[-1] == ")") or (rep[0] == "[" and rep[-1] == "]"):
+            return rep
+        # Only wrap multi-term replacements when adjacent to tight operators or unary minus.
+        depth = 0
+        has_top_op = False
+        for idx, ch in enumerate(rep):
+            if ch in "([":
+                depth += 1
+            elif ch in ")]" and depth > 0:
+                depth -= 1
+            elif depth == 0 and ch in "+?;:":
+                has_top_op = True
+                break
+            elif depth == 0 and ch == "-" and idx > 0 and rep[idx - 1] != " ":
+                has_top_op = True
+                break
+            elif depth == 0 and " - " in rep:
+                has_top_op = True
+                break
+        if not has_top_op:
+            return rep
+        i = start - 1
+        while i >= 0 and expr[i].isspace():
+            i -= 1
+        j = end
+        while j < len(expr) and expr[j].isspace():
+            j += 1
+        left_ch = expr[i] if i >= 0 else ""
+        right_ch = expr[j] if j < len(expr) else ""
+        if left_ch in "*/-" or right_ch in "*/":
+            return f"({rep})"
+        return rep
+
+    def _expand_formula_expr(
+        self,
+        calc: str,
+        s: Dict[str, str],
+        desc_row: Optional[Dict[str, str]] = None,
+        *,
+        depth: int = 0,
+        lvl_var: str = "lvl",
+        raw_rang: bool = False,
+        syn_context: Optional[bool] = None,
+    ) -> str:
+        if not calc or depth > 12:
+            return ""
+        expr = str(calc).replace('"', "").strip()
+        expr = re.sub(r"\bIn(\d+)\b", r"ln\1", expr)
+        if expr.count("(") > expr.count(")"):
+            expr += ")" * (expr.count("(") - expr.count(")"))
+        if not expr:
+            return ""
+
+        def _p(n: int) -> int:
+            return int(s.get(f"Param{n}", "0") or "0")
+
+        def _syn_text(row: Dict[str, str], is_elem: bool) -> str:
+            raw = (row.get("EDmgSymPerCalc") or row.get("DmgSymPerCalc")) if is_elem else row.get("DmgSymPerCalc")
+            raw_s = str(raw or "").strip()
+            if not raw_s or raw_s == "0":
+                return ""
+            return self._expand_formula_expr(raw_s, row, None, depth=depth + 1, lvl_var="lvl", syn_context=False)
+
+        include_syn = ("mael" not in expr) if syn_context is None else syn_context
+
+        def _sklvl_sub(m: re.Match[str]) -> str:
+            target_s = self.skills.get(m.group(1).strip().lower(), s)
+            lvl_raw = m.group(2).strip()
+            prop = m.group(3).strip()
+            if lvl_raw in ("lvl", "0"):
+                lvl_txt = lvl_var
+            elif lvl_raw == "blvl":
+                lvl_txt = "blvl"
+            else:
+                lvl_txt = self._expand_formula_expr(lvl_raw, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or lvl_raw
+            rep = self._expand_formula_expr(prop, target_s, None, depth=depth + 1, lvl_var=lvl_txt, syn_context=False)
+            return self._wrap_subexpr(expr, m.start(), m.end(), rep or prop)
+
+        expr = re.sub(r"sklvl\('([^']+)'\.([^.()]+)\.([^()]+)\)", _sklvl_sub, expr)
+
+        self_name = str(s.get("skill", "") or "").strip().lower()
+
+        def _skill_sub(m: re.Match[str]) -> str:
+            target_name = m.group(1).strip()
+            prop = m.group(2).strip()
+            target_s = self.skills.get(target_name.lower(), s)
+            if prop.lower() == "blvl":
+                return "blvl" if target_name.lower() == self_name else f"blvl('{target_name}')"
+            if prop.lower() == "lvl":
+                return lvl_var if target_name.lower() == self_name else f"lvl('{target_name}')"
+            ref_lvl = lvl_var if target_name.lower() == self_name else f"lvl('{target_name}')"
+            rep = self._expand_formula_expr(prop, target_s, None, depth=depth + 1, lvl_var=ref_lvl, syn_context=False)
+            return self._wrap_subexpr(expr, m.start(), m.end(), rep or prop)
+
+        expr = re.sub(r"skill\('([^']+)'\.([^()]+)\)", _skill_sub, expr)
+
+        def _miss_sub(m: re.Match[str]) -> str:
+            m_row = self.missiles.get(m.group(1).strip().lower(), {})
+            prop_raw = m.group(2).strip()
+            if prop_raw in ("edns", "edxs"):
+                col = "EMin" if prop_raw == "edns" else "EMax"
+                rep = self._fmt_damage_brackets(m_row, col, None, hitshift_delta=0)
+                return f"({rep})"
+            par_m = re.fullmatch(r"par(\d+)", prop_raw)
+            if par_m:
+                return str(m_row.get(f"Param{par_m.group(1)}", "0") or "0")
+            if prop_raw == "rang":
+                rng_expr = str(m_row.get("Range", "0") or "0")
+                expanded_rng = self._expand_formula_expr(rng_expr, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or rng_expr
+                if raw_rang:
+                    return self._wrap_subexpr(expr, m.start(), m.end(), expanded_rng)
+                return f"({expanded_rng}) / 25"
+            val_expr = str(m_row.get(prop_raw, "0") or "0")
+            rep = self._expand_formula_expr(val_expr, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or val_expr
+            return self._wrap_subexpr(expr, m.start(), m.end(), rep)
+
+        expr = re.sub(r"miss\('([^']+)'\.([^()]+)\)", _miss_sub, expr)
+        expr = re.sub(r"stat\('([^']+)'\.([^()]+)\)", lambda m: f"stat('{m.group(1).strip()}')", expr)
+
+        def _symbol_value(sym: str) -> Optional[str]:
+            ln_m = re.fullmatch(r"ln(\d+)", sym)
+            if ln_m:
+                p1, p2 = parse_param_pair(ln_m.group(1))
+                return self._fmt_linear(_p(p1), _p(p2), lvl_var)
+            dm_m = re.fullmatch(r"dm(\d+)", sym)
+            if dm_m:
+                p1, p2 = parse_param_pair(dm_m.group(1))
+                return self._fmt_dim(_p(p1), _p(p2), lvl_var)
+            if sym == "usmc":
+                mana = int(s.get("mana", "0") or "0")
+                lvlmana = int(s.get("lvlmana", "0") or "0")
+                minmana = int(s.get("minmana", "0") or "0")
+                shift = int(s.get("manashift", "8") or "8")
+                core = self._fmt_linear(mana, lvlmana, lvl_var)
+                if minmana > mana or (lvlmana < 0 and minmana > 0):
+                    core = f"max({minmana}, {core})"
+                if shift > 8:
+                    factor = 2 ** (shift - 8)
+                    core = f"({core}) * {factor}" if ("+" in core or "-" in core) else f"{core} * {factor}"
+                elif shift < 8:
+                    factor = 2 ** (8 - shift)
+                    core = f"({core}) / {factor}" if ("+" in core or "-" in core) else f"{core} / {factor}"
+                return core
+            if sym == "mps":
+                mana = int(s.get("mana", "0") or "0")
+                lvlmana = int(s.get("lvlmana", "0") or "0")
+                shift = int(s.get("manashift", "8") or "8")
+                if lvlmana == 0:
+                    core = f"(25*{mana}) / 2"
+                elif lvlmana > 0:
+                    core = f"(25*{mana} + {lvlmana}*({lvl_var} - 1)) / 2"
+                else:
+                    core = f"(25*{mana} - {abs(lvlmana)}*({lvl_var} - 1)) / 2"
+                if shift > 8:
+                    core = f"({core}) * {2 ** (shift - 8)}"
+                elif shift < 8:
+                    core = f"({core}) / {2 ** (8 - shift)}"
+                return core
+            if sym == "toht":
+                return self._fmt_linear(int(s.get("ToHit", "0") or "0"), int(s.get("LevToHit", "0") or "0"), lvl_var)
+            if sym in ("macr", "madm", "math"):
+                off = 1 if sym == "macr" else (3 if sym == "madm" else 5)
+                return self._fmt_linear(_p(off), _p(off + 1), lvl_var)
+            if sym == "accr":
+                return self._fmt_linear(_p(1), _p(2), lvl_var)
+            if sym == "edln":
+                return self._fmt_elen(s, lvl_var)
+            if sym == "mael":
+                return _syn_text(s, True) or "0"
+            if sym in _PASSIVE_STAT_VARS:
+                target_stats = _PASSIVE_STAT_VARS[sym]
+                for idx in range(1, 7):
+                    if str(s.get(f"passivestat{idx}", "") or "").strip().lower() in target_stats:
+                        pcalc = str(s.get(f"passivecalc{idx}", "0") or "0")
+                        return self._expand_formula_expr(pcalc, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+                return "0"
+            if sym == "len":
+                aura_len = str(s.get("auralencalc", "") or "").strip()
+                if aura_len:
+                    return self._expand_formula_expr(aura_len, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+                if str(s.get("ELen", "") or "").strip():
+                    return self._fmt_elen(s, lvl_var)
+                aura_range = str(s.get("aurarangecalc", "") or "").strip()
+                if aura_range:
+                    return self._expand_formula_expr(aura_range, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+                return "0"
+            if sym == "rng":
+                aura_range = str(s.get("aurarangecalc", "") or "").strip()
+                if aura_range:
+                    return self._expand_formula_expr(aura_range, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+                return "0"
+            if sym in ("pnma", "pxma", "edmn", "edmx", "enma", "exma"):
+                col = "MinDam" if sym == "pnma" else ("MaxDam" if sym == "pxma" else ("EMin" if sym in ("edmn", "enma") else "EMax"))
+                syn_txt = ""
+                if include_syn:
+                    if sym in ("pnma", "pxma") and s.get("DmgSymPerCalc"):
+                        syn_txt = _syn_text(s, False)
+                    elif sym in ("enma", "exma"):
+                        syn_txt = _syn_text(s, True)
+                return self._fmt_damage_brackets(s, col, None, hitshift_delta=-8, syn_expr=syn_txt)
+            if sym in ("enms", "exms", "edns", "edxs"):
+                col = "EMin" if sym in ("enms", "edns") else "EMax"
+                syn_txt = _syn_text(s, True) if (include_syn and sym in ("enms", "exms")) else ""
+                return self._fmt_damage_brackets(s, col, None, hitshift_delta=0, syn_expr=syn_txt)
+            if desc_row and len(sym) == 4 and sym.startswith("m") and sym[1].isdigit():
+                m_name = desc_row.get(f"descmissile{sym[1]}")
+                if m_name:
+                    m_row = self.missiles.get(m_name.lower())
+                    if m_row:
+                        m_type = sym[2:]
+                        if m_type == "rn":
+                            rng_raw = str(m_row.get("Range", "0") or "0")
+                            return self._expand_formula_expr(rng_raw, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+                        col_map = {"nm": ("MinDamage", 0), "xm": ("MaxDamage", 0), "eo": ("EMin", 0), "ey": ("EMax", 0), "en": ("EMin", -8), "ex": ("EMax", -8)}
+                        if m_type in col_map:
+                            col, delta = col_map[m_type]
+                            syn_txt = _syn_text(s, True) if include_syn else ""
+                            return self._fmt_damage_brackets(m_row, col, None, hitshift_delta=delta, syn_expr=syn_txt)
+            clc_m = re.fullmatch(r"clc(\d+)", sym)
+            if clc_m:
+                cidx = "10" if clc_m.group(1) == "0" else clc_m.group(1)
+                raw = s.get(f"calc{cidx}", s.get(f"cltcalc{cidx}", "0"))
+                return self._expand_formula_expr(raw, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+            pst_m = re.fullmatch(r"pst?(\d+)", sym)
+            if pst_m:
+                raw = s.get(f"passivecalc{pst_m.group(1)}", "0")
+                return self._expand_formula_expr(raw, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+            ast_m = re.fullmatch(r"ast(\d+)", sym)
+            if ast_m:
+                raw = s.get(f"aurastatcalc{ast_m.group(1)}", "0")
+                return self._expand_formula_expr(raw, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+            par_m = re.fullmatch(r"(?:par|pa)(\d+)", sym)
+            if par_m:
+                return str(s.get(f"Param{par_m.group(1)}", "0") or "0")
+            return None
+
+        token_re = re.compile(
+            r"(?<!['.])\b(?:"
+            r"ln\d+|dm\d+|usmc|mps|toht|macr|madm|math|accr|edln|mael|"
+            r"manc|mapi|mair|len|rng|pnma|pxma|edmn|edmx|enma|exma|enms|exms|edns|edxs|"
+            r"m[1-3](?:nm|xm|eo|ey|en|ex|rn)|clc\d+|pst\d+|ps\d+|ast\d+|par\d+|pa\d+"
+            r")\b(?!')"
+        )
+
+        # Protect single-quoted string literals like blvl('...') while replacing math symbols outside them.
+        parts = re.split(r"('[^']*')", expr)
+        for p_idx in range(0, len(parts), 2):
+            seg = parts[p_idx]
+            while True:
+                replaced_any = False
+
+                def _tok_sub(m: re.Match[str], _seg: str = seg) -> str:
+                    nonlocal replaced_any
+                    sym = m.group(0)
+                    val = _symbol_value(sym)
+                    if val is None:
+                        return sym
+                    replaced_any = True
+                    return self._wrap_subexpr(_seg, m.start(), m.end(), val)
+
+                new_seg = token_re.sub(_tok_sub, seg)
+                seg = new_seg
+                if not replaced_any:
+                    break
+            parts[p_idx] = seg
+
+        expr = "".join(parts)
+        if lvl_var != "lvl":
+            expr = re.sub(r"(?<!['.])\blvl\b(?!['(])", lvl_var, expr)
+        expr = re.sub(r"\s{2,}", " ", expr).strip()
+        return self._strip_outer_parens(expr)
+
+    def format_effect_formula(
+        self,
+        c1: str,
+        c2: str,
+        s: Dict[str, str],
+        desc_row: Optional[Dict[str, str]],
+        *,
+        is_range: bool = False,
+        divisor: str = "",
+    ) -> str:
+        c1_s = str(c1 or "").strip()
+        c2_s = str(c2 or "").strip()
+        if not c1_s:
+            return "—"
+
+        def _syn_text(is_elem: bool) -> str:
+            raw = (s.get("EDmgSymPerCalc") or s.get("DmgSymPerCalc")) if is_elem else s.get("DmgSymPerCalc")
+            raw_s = str(raw or "").strip()
+            if not raw_s or raw_s == "0":
+                return ""
+            return self._expand_formula_expr(raw_s, s, desc_row, lvl_var="lvl", syn_context=False)
+
+        if is_range and c2_s:
+            dmg_pairs = (
+                ("enma", "exma", "EMin", "EMax", -8, lambda: _syn_text(True)),
+                ("edmn", "edmx", "EMin", "EMax", -8, lambda: ""),
+                ("pnma", "pxma", "MinDam", "MaxDam", -8, lambda: _syn_text(False) if s.get("DmgSymPerCalc") else ""),
+                ("enms", "exms", "EMin", "EMax", 0, lambda: _syn_text(True)),
+                ("edns", "edxs", "EMin", "EMax", 0, lambda: ""),
+            )
+            for tmin, tmax, col_min, col_max, delta, syn_fn in dmg_pairs:
+                if c1_s == tmin and c2_s == tmax:
+                    return self._fmt_damage_brackets(s, col_min, col_max, hitshift_delta=delta, syn_expr=syn_fn())
+
+            if desc_row:
+                m_pairs = (
+                    ("nm", "xm", "MinDamage", "MaxDamage", 0),
+                    ("eo", "ey", "EMin", "EMax", 0),
+                    ("en", "ex", "EMin", "EMax", -8),
+                )
+                for idx in ("1", "2", "3"):
+                    m_name = desc_row.get(f"descmissile{idx}")
+                    m_row = self.missiles.get(m_name.lower()) if m_name else None
+                    if not m_row:
+                        continue
+                    for smin, smax, col_min, col_max, delta in m_pairs:
+                        tmin, tmax = f"m{idx}{smin}", f"m{idx}{smax}"
+                        if c1_s == tmin and c2_s == tmax:
+                            return self._fmt_damage_brackets(m_row, col_min, col_max, hitshift_delta=delta, syn_expr=_syn_text(True))
+
+            # Handle shared outer expressions differing only by a min/max token pair.
+            include_inner_syn = "mael" not in c1_s
+            miss_m1 = re.search(r"miss\('([^']+)'\.edns\)", c1_s)
+            if miss_m1 and re.sub(r"miss\('([^']+)'\.edns\)", r"miss('\1'.edxs)", c1_s) == c2_s:
+                m_row = self.missiles.get(miss_m1.group(1).strip().lower(), {})
+                combined = f"[{self._fmt_damage_brackets(m_row, 'EMin', 'EMax', hitshift_delta=0)}]"
+                tmpl = re.sub(r"miss\('([^']+)'\.edns\)", "__BK_DMG_PAIR__", c1_s)
+                expanded = self._expand_formula_expr(tmpl, s, desc_row, syn_context=include_inner_syn)
+                return expanded.replace("__BK_DMG_PAIR__", combined)
+
+            sklvl_m1 = re.search(r"sklvl\('([^']+)'\.([^.()]+)\.edmn\)", c1_s)
+            if sklvl_m1 and re.sub(r"sklvl\('([^']+)'\.([^.()]+)\.edmn\)", r"sklvl('\1'.\2.edmx)", c1_s) == c2_s:
+                t_row = self.skills.get(sklvl_m1.group(1).strip().lower(), s)
+                combined = f"[{self._fmt_damage_brackets(t_row, 'EMin', 'EMax', hitshift_delta=-8)}]"
+                tmpl = re.sub(r"sklvl\('([^']+)'\.([^.()]+)\.edmn\)", "__BK_DMG_PAIR__", c1_s)
+                expanded = self._expand_formula_expr(tmpl, s, desc_row, syn_context=include_inner_syn)
+                return expanded.replace("__BK_DMG_PAIR__", combined)
+
+            token_pairs: List[Tuple[str, str, Dict[str, str], str, str, int, str]] = [
+                (t_min, t_max, s, c_min, c_max, dlt, syn_fn() if include_inner_syn else "")
+                for t_min, t_max, c_min, c_max, dlt, syn_fn in dmg_pairs
+            ]
+            if desc_row:
+                for idx in ("1", "2", "3"):
+                    m_name = desc_row.get(f"descmissile{idx}")
+                    m_row = self.missiles.get(m_name.lower()) if m_name else None
+                    if m_row:
+                        for smin, smax, c_min, c_max, dlt in (("nm", "xm", "MinDamage", "MaxDamage", 0), ("eo", "ey", "EMin", "EMax", 0), ("en", "ex", "EMin", "EMax", -8)):
+                            token_pairs.append((f"m{idx}{smin}", f"m{idx}{smax}", m_row, c_min, c_max, dlt, _syn_text(True) if include_inner_syn else ""))
+
+            for tmin, tmax, row_obj, col_min, col_max, delta, syn_expr in token_pairs:
+                pat_min = rf"(?<!\.)\b{re.escape(tmin)}\b"
+                if re.search(pat_min, c1_s) and re.sub(pat_min, tmax, c1_s) == c2_s:
+                    combined = f"[{self._fmt_damage_brackets(row_obj, col_min, col_max, hitshift_delta=delta, syn_expr=syn_expr)}]"
+                    tmpl = re.sub(pat_min, "__BK_DMG_PAIR__", c1_s)
+                    expanded = self._expand_formula_expr(tmpl, s, desc_row, syn_context=include_inner_syn)
+                    return expanded.replace("__BK_DMG_PAIR__", combined)
+
+            f1 = self._expand_formula_expr(c1_s, s, desc_row) or c1_s
+            f2 = self._expand_formula_expr(c2_s, s, desc_row) or c2_s
+            return f1 if f1 == f2 else f"Min: {f1} | Max: {f2}"
+
+        raw_rang = bool(divisor == "25" and ".rang)" in c1_s.lower())
+        expanded = self._expand_formula_expr(c1_s, s, desc_row, raw_rang=raw_rang) or c1_s
+        if divisor:
+            depth = 0
+            needs_wrap = False
+            for idx, ch in enumerate(expanded):
+                if ch in "([":
+                    depth += 1
+                elif ch in ")]" and depth > 0:
+                    depth -= 1
+                elif depth == 0 and (ch in "+?" or (ch == "-" and idx > 0)):
+                    needs_wrap = True
+                    break
+            if needs_wrap:
+                return f"({expanded}) / {divisor}"
+            return f"{expanded} / {divisor}"
+        return expanded
 
     def format_generic_label(self, s: str) -> str:
         if not s:
@@ -630,7 +1350,7 @@ class SkillAnalyzerService:
         if (
             line_id in _DURATION_DESCLINES
             or (line_id == "36" and (cb_num in (25.0, 17.5) or text_key_lower in _DURATION_TEXT_KEYS))
-            or (line_id in {"74", "75"} and ("/25" in ca_norm or text_key_lower in _DURATION_TEXT_KEYS))
+            or (line_id in {"74", "75"} and (bool(re.search(r"/25(?!\d)", ca_norm)) or text_key_lower in _DURATION_TEXT_KEYS))
         ):
             return "s"
         if (
@@ -712,36 +1432,112 @@ class SkillAnalyzerService:
                 effects.append({"label": label, "value": formatted_value, "block": eff_block})
         return effects
 
-    def analyze_scaling(self, calc, s, unit, desc_row):
+    _SCALING_TOL = 0.015
+
+    @staticmethod
+    def _fmt_delta(v: float, *, signed: bool = True) -> str:
+        if abs(v) < 0.005:
+            return "+0" if signed else "0"
+        if abs(v) >= 100:
+            return f"{v:+.0f}" if signed else f"{v:.0f}"
+        if abs(v) >= 10:
+            raw = f"{v:+.1f}" if signed else f"{v:.1f}"
+        else:
+            raw = f"{v:+.2f}" if signed else f"{v:.2f}"
+        return raw.rstrip("0").rstrip(".")
+
+    @classmethod
+    def _fmt_band(cls, a: float, b: float) -> str:
+        if abs(a - b) <= cls._SCALING_TOL:
+            return cls._fmt_delta(a)
+        if a >= -0.005 and b >= -0.005:
+            return f"{cls._fmt_delta(a)}–{cls._fmt_delta(b, signed=False)}"
+        return f"{cls._fmt_delta(a)} to {cls._fmt_delta(b)}"
+
+    def _sample_scaling(self, calc, s, unit, desc_row) -> Optional[Dict[str, Any]]:
         try:
-            vals = [float(self.resolve_calc(calc, s, l, bl, desc_row)) for l, bl in [(1,1),(2,2),(10,10),(11,11),(20,20),(21,20),(99,99)]]
-            v1,v2,v10,v11,v20,v21,v99 = vals
-            d1, d10, ds = v2-v1, v11-v10, v21-v20
-            def fs(v): return f"{v:+.2f}".rstrip("0").rstrip(".")
-            if abs(d1 - d10) < 0.001: sc = f"Linear ({fs(d1)}{unit})"
-            elif d1 > d10: sc = f"Diminishing ({fs(d1)} -> {fs(d10)}{unit})"
-            else: sc = f"Accelerating ({fs(d1)} -> {fs(d10)}{unit})"
-            if abs(ds - d10) > 0.001: sc += f" [Soft: {fs(ds)}{unit}]"
-            cap = f"Max: {v99}{unit}" if v99 < (v1 + (99-1)*d1) - 0.1 or abs(v99 - v20) < 0.001 and abs(v20 - v10) > 0.001 else "--"
-            if v99 == v1 and v1 == v20 and v1 != 0: cap = f"Static: {v1}{unit}"
-            return sc, cap
-        except: return "Complex", "--"
+            vals = [float(self.resolve_calc(calc, s, l, bl, desc_row)) for l, bl in [(1, 1), (2, 2), (10, 10), (11, 11), (20, 20), (21, 20), (99, 99)]]
+        except Exception:
+            return None
+        v1, v2, v10, v11, v20, v21, v99 = vals
+        d1, d10, ds = v2 - v1, v11 - v10, v21 - v20
+        tol = self._SCALING_TOL
+        if abs(d1) <= tol and abs(d10) <= tol and abs(ds) <= tol:
+            kind = "static"
+        elif abs(d1 - d10) <= tol:
+            kind = "linear"
+        elif d1 > d10 + tol:
+            kind = "diminishing"
+        else:
+            kind = "accelerating"
+        cap = f"Max: {v99}{unit}" if v99 < (v1 + (99 - 1) * d1) - 0.1 or (abs(v99 - v20) < 0.001 and abs(v20 - v10) > 0.001) else "--"
+        if v99 == v1 and v1 == v20 and v1 != 0:
+            cap = f"Static: {v1}{unit}"
+        return {"v1": v1, "d1": d1, "d10": d10, "ds": ds, "kind": kind, "cap": cap}
+
+    @classmethod
+    def _format_single_scaling(cls, m: Dict[str, Any], unit: str, *, include_soft: bool = True) -> str:
+        kind = m["kind"]
+        d1, d10, ds = m["d1"], m["d10"], m["ds"]
+        def fs(v: float) -> str:
+            if abs(v) < 0.005:
+                return "+0"
+            return f"{v:+.2f}".rstrip("0").rstrip(".")
+        if kind in {"static", "linear"}:
+            sc = f"Linear ({fs(d1)}{unit})"
+        elif kind == "diminishing":
+            sc = f"Diminishing ({fs(d1)} -> {fs(d10)}{unit})"
+        else:
+            sc = f"Accelerating ({fs(d1)} -> {fs(d10)}{unit})"
+        if include_soft and abs(ds - d10) > cls._SCALING_TOL:
+            sc += f" [Soft: {fs(ds)}{unit}]"
+        return sc
+
+    def analyze_scaling(self, calc, s, unit, desc_row):
+        m = self._sample_scaling(calc, s, unit, desc_row)
+        if m is None:
+            return "Complex", "--"
+        return self._format_single_scaling(m, unit, include_soft=not self.self_only), m["cap"]
 
     def analyze_range_scaling(self, c1, c2, s, unit, desc_row):
-        try:
-            s1, cp1 = self.analyze_scaling(c1, s, "", desc_row)
-            s2, cp2 = self.analyze_scaling(c2, s, "", desc_row)
-            if s1 == s2 and s1 != "Complex": return s1 + unit, (cp1 if cp1 == cp2 else f"{cp1}/{cp2}")
-            if s1 != "Complex" and s2 != "Complex": return "Variable" + unit, (cp1 if cp1 == cp2 else f"{cp1}/{cp2}")
+        m1 = self._sample_scaling(c1, s, "", desc_row)
+        m2 = self._sample_scaling(c2, s, "", desc_row)
+        if m1 is None or m2 is None:
             return "Complex", "--"
-        except: return "--", "--"
+        cp1, cp2 = m1["cap"], m2["cap"]
+        cap = cp1 if cp1 == cp2 else f"{cp1}/{cp2}"
+        k1, k2 = m1["kind"], m2["kind"]
+        include_soft = not self.self_only
 
-    def format_effect_value(self, calc, s, lvl, blvl, desc_row, unit, prefix="", show_formula=False):
-        value = self.resolve_calc(calc, s, lvl, blvl, desc_row)
+        if k1 == "static" and k2 == "static":
+            return "Static", cap
+        if k1 == "static":
+            return f"Max: {self._format_single_scaling(m2, unit, include_soft=include_soft)}", cap
+        if k2 == "static":
+            return f"Min: {self._format_single_scaling(m1, unit, include_soft=include_soft)}", cap
+
+        tol = self._SCALING_TOL
+        has_soft = include_soft and (abs(m1["ds"] - m1["d10"]) > tol or abs(m2["ds"] - m2["d10"]) > tol)
+        soft_suffix = f" [Soft: {self._fmt_band(m1['ds'], m2['ds'])}{unit}]" if has_soft else ""
+
+        if k1 == k2:
+            if k1 == "linear":
+                return f"Linear ({self._fmt_band(m1['d1'], m2['d1'])}{unit}){soft_suffix}", cap
+            label = k1.title()
+            return f"{label} ({self._fmt_band(m1['d1'], m2['d1'])} -> {self._fmt_band(m1['d10'], m2['d10'])}{unit}){soft_suffix}", cap
+
+        return (
+            f"Min: {self._format_single_scaling(m1, unit, include_soft=include_soft)} / "
+            f"Max: {self._format_single_scaling(m2, unit, include_soft=include_soft)}",
+            cap,
+        )
+
+    def format_effect_value(self, calc, s, lvl, blvl, desc_row, unit, prefix="", show_formula=False, *, with_synergies: bool = False):
+        value = self.resolve_calc(calc, s, lvl, blvl, desc_row, with_synergies=with_synergies)
         if not show_formula:
             return f"{prefix}{value}{unit}"
 
-        expanded = self.expand_calc(calc, s, lvl, blvl, desc_row)
+        expanded = self.expand_calc(calc, s, lvl, blvl, desc_row, with_synergies=with_synergies)
         expanded = re.sub(r"\s+", " ", expanded).strip()
         if expanded == value:
             return f"{prefix}{value}{unit}"
@@ -828,23 +1624,46 @@ class SkillAnalyzerService:
                 if not is_range and line_id in _RANGE_DESCLINES and bool(c1) and bool(c2):
                     is_range = True
 
+                pts = [(1, 1, False), (10, 10, False), (20, 20, False), (30, 20, bool(self.self_only))]
                 if is_range:
                     sc, cap = self.analyze_range_scaling(c1, c2, s, unit, dr)
                     show_formula = sc == "Complex"
-                    v = [self.format_effect_value(c, s, l, bl, dr, "", show_formula=show_formula) for c in [c1, c2] for l, bl in [(1,1),(10,10),(20,20),(30,20)]]
+                    v = [self.format_effect_value(c, s, l, bl, dr, "", show_formula=show_formula, with_synergies=ws) for c in [c1, c2] for l, bl, ws in pts]
+                    formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=True)
                     effects.append({
                         "label": label, "scaling": sc, "l1": f"{v[0]}-{v[4]}{unit}", "l10": f"{v[1]}-{v[5]}{unit}",
-                        "l20": f"{v[2]}-{v[6]}{unit}", "l30": f"{v[3]}-{v[7]}{unit}", "limit": cap
+                        "l20": f"{v[2]}-{v[6]}{unit}", "l30": f"{v[3]}-{v[7]}{unit}", "limit": cap,
+                        "formula": formula_str,
                     })
                 else:
-                    sc, cap = self.analyze_scaling(c1, s, unit, dr)
-                    raw_values = [self.resolve_calc(c1, s, l, bl, dr) for l, bl in [(1,1),(10,10),(20,20),(30,20)]]
+                    c1_eval = c1
+                    applied_divisor = ""
+                    if self.self_only and line_id in {"12", "31", "36"}:
+                        cb_raw = str(c2 or "").strip()
+                        if cb_raw:
+                            try:
+                                cb_num = float(cb_raw)
+                            except ValueError:
+                                cb_num = 0.0
+                            c1_low = str(c1 or "").lower()
+                            skip_mana = cb_num == 256.0 and any(tok in c1_low for tok in ("usmc", "mps", "manc", "manv"))
+                            skip_rang = cb_num == 25.0 and bool(re.fullmatch(r"\s*miss\('[^']+'\.rang\)\s*", c1_low))
+                            if cb_num > 0 and not skip_mana and not skip_rang:
+                                c1_base = c1
+                                if cb_num == 25.0 and ".rang)" in c1_low:
+                                    c1_base = re.sub(r"(miss\('[^']+'\.rang\))", r"(\1*25)", c1)
+                                c1_eval = f"({c1_base})/({cb_raw})"
+                                applied_divisor = cb_raw
+                    sc, cap = self.analyze_scaling(c1_eval, s, unit, dr)
+                    raw_values = [self.resolve_calc(c1_eval, s, l, bl, dr, with_synergies=ws) for l, bl, ws in pts]
                     pref = "+" if "%+" in tl and not str(raw_values[0]).startswith("-") else ""
                     show_formula = sc == "Complex"
-                    v = [self.format_effect_value(c1, s, l, bl, dr, unit, pref, show_formula) for l, bl in [(1,1),(10,10),(20,20),(30,20)]]
+                    v = [self.format_effect_value(c1_eval, s, l, bl, dr, unit, pref, show_formula, with_synergies=ws) for l, bl, ws in pts]
+                    formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=False, divisor=applied_divisor)
                     effects.append({
                         "label": label, "scaling": sc, "l1": v[0], "l10": v[1],
-                        "l20": v[2], "l30": v[3], "limit": cap
+                        "l20": v[2], "l30": v[3], "limit": cap,
+                        "formula": formula_str,
                     })
 
             synergies = []

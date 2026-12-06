@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "Daño elemental máximo/nivel (nivel 5)",
   "skills.fact.elevlen1": "Duración elemental/nivel en fotogramas (nivel 1)",
   "skills.fact.elevlen2": "Duración elemental/nivel en fotogramas (nivel 2)",
-  "skills.fact.elevlen3": "Duración elemental/nivel en fotogramas (nivel 3)"
+  "skills.fact.elevlen3": "Duración elemental/nivel en fotogramas (nivel 3)",
+  "skills.section.procs": "Activación de procs e impactos",
+  "skills.fact.proc_melee_splash": "Salpicadura cuerpo a cuerpo",
+  "skills.fact.proc_on_striking": "Prob. de lanzar al golpear",
+  "skills.fact.proc_on_attack": "Prob. de lanzar al atacar",
+  "skills.proc_filter_heading": "Activadores de proc",
+  "skills.proc_filter_splash": "Activa salpicadura cuerpo a cuerpo",
+  "skills.proc_filter_striking": "Activa al golpear",
+  "skills.proc_filter_attack": "Activa al atacar",
+  "skills.view_aria": "Vista de habilidades",
+  "skills.view_cards": "Tarjetas comparativas",
+  "skills.view_compact": "Lista compacta",
+  "skills.expand_all": "Expandir todo",
+  "skills.collapse_all": "Contraer todo",
+  "skills.tech_formulas": "Fórmulas técnicas y parámetros",
+  "skills.tree_other": "Otras / Retiradas",
+  "skills.fact.proc_on_kill": "Prob. de lanzar al matar",
+  "skills.proc_filter_kill": "Activa al matar"
 }

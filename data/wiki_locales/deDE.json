@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "Elementarer Maximalschaden/Stufe (Stufe 5)",
   "skills.fact.elevlen1": "Elementardauer/Stufe in Frames (Stufe 1)",
   "skills.fact.elevlen2": "Elementardauer/Stufe in Frames (Stufe 2)",
-  "skills.fact.elevlen3": "Elementardauer/Stufe in Frames (Stufe 3)"
+  "skills.fact.elevlen3": "Elementardauer/Stufe in Frames (Stufe 3)",
+  "skills.section.procs": "Proc- & Trefferauslöser",
+  "skills.fact.proc_melee_splash": "Nahkampf-Flächenschaden",
+  "skills.fact.proc_on_striking": "Chance auf Zauber bei Treffer",
+  "skills.fact.proc_on_attack": "Chance auf Zauber auf Angriff",
+  "skills.proc_filter_heading": "Proc-Auslöser",
+  "skills.proc_filter_splash": "Löst Nahkampf-Flächenschaden aus",
+  "skills.proc_filter_striking": "Löst bei Treffer aus",
+  "skills.proc_filter_attack": "Löst auf Angriff aus",
+  "skills.view_aria": "Ansicht der Fertigkeiten",
+  "skills.view_cards": "Vergleichskarten",
+  "skills.view_compact": "Kompaktliste",
+  "skills.expand_all": "Alle ausklappen",
+  "skills.collapse_all": "Alle einklappen",
+  "skills.tech_formulas": "Technische Formeln & Parameter",
+  "skills.tree_other": "Sonstige / Entfernt",
+  "skills.fact.proc_on_kill": "Chance auf Zauber bei Tötung",
+  "skills.proc_filter_kill": "Löst bei Tötung aus"
 }

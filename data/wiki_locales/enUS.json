@@ -855,5 +855,22 @@
   "skills.fact.skill_tree_page": "Skill tree page",
   "skills.fact.full_damage_targets": "{record} · Full-damage targets",
   "skills.fact.ally_healing": "{record} · Ally healing",
-  "skills.fact.tooltip_description": "In-game description"
+  "skills.fact.tooltip_description": "In-game description",
+  "skills.section.procs": "Proc & hit triggers",
+  "skills.fact.proc_melee_splash": "Melee Splash",
+  "skills.fact.proc_on_striking": "Chance to Cast on Striking",
+  "skills.fact.proc_on_attack": "Chance to Cast on Attack",
+  "skills.proc_filter_heading": "Proc triggers",
+  "skills.proc_filter_splash": "Triggers Melee Splash",
+  "skills.proc_filter_striking": "Triggers On Striking",
+  "skills.proc_filter_attack": "Triggers On Attack",
+  "skills.view_aria": "Skill layout view",
+  "skills.view_cards": "Comparison cards",
+  "skills.view_compact": "Compact list",
+  "skills.expand_all": "Expand all",
+  "skills.collapse_all": "Collapse all",
+  "skills.tech_formulas": "Technical formulas & parameters",
+  "skills.tree_other": "Other / Retired",
+  "skills.fact.proc_on_kill": "Chance to Cast on Kill",
+  "skills.proc_filter_kill": "Triggers On Kill"
 }

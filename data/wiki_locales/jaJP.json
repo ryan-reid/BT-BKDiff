@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "属性最大ダメージ/レベル （段階 5）",
   "skills.fact.elevlen1": "レベルごとの属性持続時間（フレーム）（段階 1）",
   "skills.fact.elevlen2": "レベルごとの属性持続時間（フレーム）（段階 2）",
-  "skills.fact.elevlen3": "レベルごとの属性持続時間（フレーム）（段階 3）"
+  "skills.fact.elevlen3": "レベルごとの属性持続時間（フレーム）（段階 3）",
+  "skills.section.procs": "発動効果・命中トリガー",
+  "skills.fact.proc_melee_splash": "近接スプラッシュ",
+  "skills.fact.proc_on_striking": "攻撃命中時発動",
+  "skills.fact.proc_on_attack": "攻撃時発動",
+  "skills.proc_filter_heading": "発動トリガー",
+  "skills.proc_filter_splash": "近接スプラッシュ発動",
+  "skills.proc_filter_striking": "攻撃命中時トリガー",
+  "skills.proc_filter_attack": "攻撃時トリガー",
+  "skills.view_aria": "スキル表示形式",
+  "skills.view_cards": "比較カード",
+  "skills.view_compact": "コンパクト一覧",
+  "skills.expand_all": "すべて展開",
+  "skills.collapse_all": "すべて折りたたむ",
+  "skills.tech_formulas": "技術計算式・パラメータ",
+  "skills.tree_other": "その他・削除済み",
+  "skills.fact.proc_on_kill": "敵を倒した時発動",
+  "skills.proc_filter_kill": "敵を倒した時トリガー"
 }

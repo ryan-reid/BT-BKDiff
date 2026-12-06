@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "元素最大伤害/等级 （等级 5）",
   "skills.fact.elevlen1": "每级元素持续时间（帧）（等级 1）",
   "skills.fact.elevlen2": "每级元素持续时间（帧）（等级 2）",
-  "skills.fact.elevlen3": "每级元素持续时间（帧）（等级 3）"
+  "skills.fact.elevlen3": "每级元素持续时间（帧）（等级 3）",
+  "skills.section.procs": "触发与命中机制",
+  "skills.fact.proc_melee_splash": "近战溅射",
+  "skills.fact.proc_on_striking": "击中时施放几率",
+  "skills.fact.proc_on_attack": "攻击时施放几率",
+  "skills.proc_filter_heading": "触发机制",
+  "skills.proc_filter_splash": "触发近战溅射",
+  "skills.proc_filter_striking": "击中时触发",
+  "skills.proc_filter_attack": "攻击时触发",
+  "skills.view_aria": "技能视图",
+  "skills.view_cards": "对比卡片",
+  "skills.view_compact": "紧凑列表",
+  "skills.expand_all": "全部展开",
+  "skills.collapse_all": "全部折叠",
+  "skills.tech_formulas": "技术公式与参数",
+  "skills.tree_other": "其他 / 已移除",
+  "skills.fact.proc_on_kill": "击杀时施放几率",
+  "skills.proc_filter_kill": "击杀时触发"
 }

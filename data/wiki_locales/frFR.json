@@ -855,5 +855,22 @@
   "skills.fact.emaxlev5": "Dégâts élémentaires max/niveau (palier 5)",
   "skills.fact.elevlen1": "Durée élémentaire/niveau en images (palier 1)",
   "skills.fact.elevlen2": "Durée élémentaire/niveau en images (palier 2)",
-  "skills.fact.elevlen3": "Durée élémentaire/niveau en images (palier 3)"
+  "skills.fact.elevlen3": "Durée élémentaire/niveau en images (palier 3)",
+  "skills.section.procs": "Déclencheurs de proc et d'impact",
+  "skills.fact.proc_melee_splash": "Dégâts de zone en mêlée",
+  "skills.fact.proc_on_striking": "Chances de lancer en frappant",
+  "skills.fact.proc_on_attack": "Chances de lancer en attaquant",
+  "skills.proc_filter_heading": "Déclencheurs de proc",
+  "skills.proc_filter_splash": "Déclenche les dégâts de zone en mêlée",
+  "skills.proc_filter_striking": "Déclenche en frappant",
+  "skills.proc_filter_attack": "Déclenche en attaquant",
+  "skills.view_aria": "Vue des compétences",
+  "skills.view_cards": "Cartes comparatives",
+  "skills.view_compact": "Liste compacte",
+  "skills.expand_all": "Tout déplier",
+  "skills.collapse_all": "Tout replier",
+  "skills.tech_formulas": "Formules techniques et paramètres",
+  "skills.tree_other": "Autres / Retirées",
+  "skills.fact.proc_on_kill": "Chances de lancer en tuant",
+  "skills.proc_filter_kill": "Déclenche en tuant"
 }
