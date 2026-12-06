@@ -47,7 +47,7 @@
         <div class="base-item-card" data-search="{{ item.name }} {{ item.code }} {{ item.description }} {{ item.status }} {% for row in comp.property_rows %}{{ row.label }} {{ row.old }} {{ row.new }} {% endfor %}">
           <div class="sp-head">
             {% if item.icon_src %}
-            <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.name }}" />
+            <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.name }}" width="30" height="40" loading="lazy" decoding="async" />
             {% endif %}
             <div style="min-width:0;flex:1">
               <span class="set-th-name">{{ item.name }}</span>

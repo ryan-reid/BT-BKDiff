@@ -32,7 +32,7 @@
       <div class="item-filter-controls">
         {% if sections|length > 1 %}
         <div class="filter-block">
-          <h4>{{ t("affixes.affix_type") }}</h4>
+          <h2 class="filter-heading">{{ t("affixes.affix_type") }}</h2>
           {% for section in sections %}
           <label class="facet">
             <input type="checkbox" checked data-filter-family="{{ section.table }}">
@@ -43,7 +43,7 @@
         </div>
         {% endif %}
         <div class="filter-block">
-          <h4 id="affix-item-type-label">{{ t("items.item_type") }}</h4>
+          <h2 class="filter-heading" id="affix-item-type-label">{{ t("items.item_type") }}</h2>
           <select id="affix-item-type-filter" class="filter-select" aria-labelledby="affix-item-type-label" aria-describedby="affix-item-type-help">
             <option value="all">{{ t("affixes.all_item_types") }}</option>
             {% for code, label in affix_item_types %}
@@ -53,11 +53,11 @@
           <p id="affix-item-type-help" class="muted">{{ t("affixes.item_type_help") }}</p>
         </div>
         <div class="filter-block">
-          <h4>{{ t("affixes.item_quality") }}</h4>
+          <h2 class="filter-heading">{{ t("affixes.item_quality") }}</h2>
           <label class="facet"><input type="checkbox" id="affix-rare-filter"> {{ t("affixes.can_roll_rares_in", new_label=new_label) }}</label>
         </div>
         <div class="filter-block">
-          <h4>{{ t("affixes.comparison") }}</h4>
+          <h2 class="filter-heading">{{ t("affixes.comparison") }}</h2>
           <label class="facet"><input type="checkbox" id="affix-changes-filter"> {{ t("affixes.changes_only") }}</label>
           <label class="facet"><input type="checkbox" id="affix-disabled-filter"> {{ t("affixes.show_disabled") }}</label>
         </div>

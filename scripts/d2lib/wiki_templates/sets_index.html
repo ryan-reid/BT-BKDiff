@@ -33,7 +33,7 @@
 
         <div class="sp-head">
           {% if item.icon_src %}
-          <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.display_name }}" />
+          <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.display_name }}" width="30" height="40" loading="lazy" decoding="async" />
           {% endif %}
           <div style="min-width:0;flex:1">
             <span class="set-th-name">{{ item.display_name }}</span>

@@ -2138,6 +2138,59 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('data-speed="-25"', ko_bases)
         self.assertIn("언데드에게 주는 피해 +50%", ko_bases)
 
+    def test_items_index_perf_seo_and_a11y_attributes(self):
+        from d2lib.wiki.renderers import WikiRenderer
+
+        renderer = WikiRenderer()
+        items_html = renderer.render(
+            "items_index.html",
+            title="Items",
+            site_root="../",
+            old_label="Retail",
+            new_label="BKDiablo",
+            family_counts={"unique": 1, "set": 0, "runeword": 0},
+            item_groups=[],
+            drop_level_breakpoints=[1, 45],
+            item_entries={
+                "unique": [
+                    {
+                        "title": "Test Unique",
+                        "anchor": "test-unique",
+                        "summary": "Ring",
+                        "status": "modified",
+                        "item_group": "accessories",
+                        "item_type": "ring",
+                        "drop_level": 1,
+                        "search_text": "test unique",
+                        "icon_src": "assets/item-icons/test.png",
+                        "stat_rows": [],
+                        "base_stats": [],
+                        "property_rows": [],
+                        "comparison_sections": [],
+                        "history": {
+                            "coverage": "complete",
+                            "revisions_path": "data/revisions/u/test.json",
+                            "events": [{"timestamp": "2026-01-01T00:00:00Z", "date": "2026-01-01", "url": "https://example.invalid/c", "short_commit": "abc1234", "kind": "added", "changes": [{"source": "uniqueitems.txt", "field": "lvl", "before": "1", "after": "2"}]}],
+                        },
+                    }
+                ]
+            },
+        )
+        # SEO meta description + non-blocking font preload + deferred scripts
+        self.assertIn('<meta name="description"', items_html)
+        self.assertIn('<link rel="preload" as="style" href="https://fonts.googleapis.com/', items_html)
+        self.assertIn('site.js?v=20261128-i18n3" defer></script>', items_html)
+        # Lazy, async-decoded, explicitly sized icons
+        self.assertIn('class="set-th-icon" src="../assets/item-icons/test.png" alt="Test Unique" width="30" height="40" loading="lazy" decoding="async"', items_html)
+        # Trimmed noscript history fallback (revisions_path avoids embedding full <details><ol> diff trees)
+        self.assertNotIn("<noscript><details>", items_html)
+        self.assertIn("History (1)", items_html)
+        # Accessibility: sequential heading hierarchy & labeled filter selects
+        self.assertNotIn("<h4>", items_html)
+        self.assertIn('<label class="filter-heading" for="item-group-filter">', items_html)
+        self.assertIn('<label class="filter-heading" for="item-type-filter">', items_html)
+        self.assertIn('<label class="filter-heading" for="item-drop-level-filter">', items_html)
+
 
 if __name__ == "__main__":
     unittest.main()

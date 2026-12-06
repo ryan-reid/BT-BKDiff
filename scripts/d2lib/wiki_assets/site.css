@@ -18,7 +18,7 @@
 
   --text:        #ece4d3;
   --muted:       #9d917b;
-  --faint:       #6f6552;
+  --faint:       #8f836c;
 
   --q-unique:    #c7a96b;
   --q-set:       #4fc12e;
@@ -267,7 +267,7 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 .affix-reference, .affix-results { min-width: 0; }
 .affix-reference .table-wrap { overflow-x: auto; }
 .filter-block { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
-.filter-block h4 { margin: 0 0 12px; font-family: var(--font-body); font-size: 0.7rem; letter-spacing: 0.15em; text-transform: uppercase; color: var(--gold-deep); }
+.filter-block h4, .filter-block .filter-heading { display: block; margin: 0 0 12px; font-family: var(--font-body); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; color: var(--gold-deep); }
 .facet { display: flex; align-items: center; gap: 9px; padding: 6px 0; cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 .facet:hover { color: var(--text); }
 .facet input { accent-color: var(--gold); width: 15px; height: 15px; flex: none; cursor: pointer; }
@@ -677,7 +677,7 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 .misc-name-cell { font-weight: 600; color: var(--text); }
 .misc-desc-cell { color: var(--muted); font-size: 0.88rem; }
 .socket-effect-list { display: grid; gap: 5px; font-size: 0.84rem; color: var(--q-magic); margin-top: 8px; }
-.wiki-item-icon.misc-item-icon, .wiki-item-icon.base-item-icon { max-width: 38px; max-height: 50px; object-fit: contain; }
+.wiki-item-icon.misc-item-icon, .wiki-item-icon.base-item-icon { width: 38px; height: 50px; object-fit: contain; }
 
 /* ── Set items ──────────────────────────────────────────────────────────── */
 
@@ -737,7 +737,7 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 }
 .sp-sep-spacer { color: transparent; background: transparent; border-bottom: 0; }
 
-.set-th-icon { width: auto; max-width: 30px; max-height: 40px; object-fit: contain; flex: none; }
+.set-th-icon { width: 30px; height: 40px; object-fit: contain; flex: none; }
 .set-th-name {
   font-family: var(--font-display); font-size: 0.88rem;
   color: var(--q-set); display: block; line-height: 1.2;
@@ -808,7 +808,7 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 }
 
 .base-item-card { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; }
-.item-index-card { min-width: 0; }
+.item-index-card { min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .item-index-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
 .badge { display: inline-block; padding: 3px 7px; border-radius: 4px; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; }
 .badge-normal      { background: rgba(33,29,25,0.3); color: var(--muted); }
