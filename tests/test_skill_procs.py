@@ -299,6 +299,8 @@ class TestSkillProcLiveDataComparisonAndRendering(unittest.TestCase):
         self.assertIn('class="synergy-chip', rendered)
         self.assertIn('No Procs', rendered)
         self.assertIn('class="slvl-pill is-proc">Splash</span>', rendered)
+        self.assertIn('<details class="jump-panel" open>', rendered)
+        self.assertIn('class="jump-panel-summary"', rendered)
 
     def test_class_switcher_preserves_view_and_marks_active_class(self):
         class_pages = self.service.class_pages()

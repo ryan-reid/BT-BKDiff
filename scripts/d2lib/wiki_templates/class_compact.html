@@ -46,11 +46,14 @@
   </section>
 
   {% if classic_skills %}
-  <div class="jump-grid" aria-label="Jump to skill">
-    {% for skill in classic_skills %}
-    <a class="jump-link" href="#{{ skill.slug }}" data-jump-target="{{ skill.slug }}">{{ skill.name }}</a>
-    {% endfor %}
-  </div>
+  <details class="jump-panel" open>
+    <summary class="jump-panel-summary">Jump to skill <span class="skill-tree-count" id="skill-jump-count">{{ classic_skills|length }}</span></summary>
+    <div class="jump-grid" aria-label="Jump to skill">
+      {% for skill in classic_skills %}
+      <a class="jump-link" href="#{{ skill.slug }}" data-jump-target="{{ skill.slug }}">{{ skill.name }}</a>
+      {% endfor %}
+    </div>
+  </details>
   {% endif %}
 
   <p id="skill-empty" class="muted" hidden>{{ t("skills.empty") }}</p>
@@ -168,5 +171,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261205-sticky" defer></script>
+<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261206-mobile1" defer></script>
 {% endblock %}

@@ -54,16 +54,27 @@
   const jumpLinks = [...root.querySelectorAll('[data-jump-target]')];
   const skillGroups = [...root.querySelectorAll('.item-family-section, [data-skill-group]')];
   const toggleAllBtn = root.querySelector('#skill-toggle-all');
+  const jumpPanel = root.querySelector('.jump-panel');
+  const jumpCountEl = root.querySelector('#skill-jump-count');
   const inlineBar = root.querySelector('.skill-inline-bar');
   const header = document.querySelector('.masthead');
+  const isMobile = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches;
   function headerOffset() {
     const sticky = header && ['sticky', 'fixed'].includes(getComputedStyle(header).position);
     const mastHeight = sticky ? header.getBoundingClientRect().height : 0;
-    const barHeight = inlineBar ? inlineBar.getBoundingClientRect().height + 16 : 0;
+    const barSticky = inlineBar && ['sticky', 'fixed'].includes(getComputedStyle(inlineBar).position);
+    const barHeight = barSticky ? inlineBar.getBoundingClientRect().height + 16 : 0;
     root.style.setProperty('--skill-bar-top', `${mastHeight + 8}px`);
     root.style.setProperty('--skill-scroll-offset', `${mastHeight + barHeight + 16}px`);
   }
   headerOffset();
+  if (jumpPanel && isMobile()) jumpPanel.open = false;
+  if (isMobile()) {
+    const activeClassLink = document.querySelector('.class-switcher a.is-active');
+    if (typeof activeClassLink?.scrollIntoView === 'function') {
+      activeClassLink.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }
   if (typeof ResizeObserver === 'function') {
     const ro = new ResizeObserver(headerOffset);
     if (header) ro.observe(header);
@@ -146,6 +157,7 @@
       if (countBadge) countBadge.textContent = String(visibleInGroup);
     }
     updateToggleAllLabel();
+    if (jumpCountEl) jumpCountEl.textContent = String(visible);
     const resultsEl = root.querySelector('#skill-results');
     if (resultsEl) {
       resultsEl.textContent = tUi('skills.visible_count', '{visible} of {total} skills', {
@@ -203,6 +215,7 @@
         openAncestorDetails(targetCard);
         updateToggleAllLabel();
       }
+      if (jumpPanel && isMobile()) jumpPanel.open = false;
     });
   }
   search?.addEventListener('input', apply);
