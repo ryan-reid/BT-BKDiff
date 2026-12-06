@@ -12,12 +12,15 @@ from collections import deque
 from typing import Dict, List, Optional
 
 from d2lib.repository import (
+    get_charstats_class_rows,
     get_class_name_maps,
     get_class_slug_map,
     resolve_element_name,
     resolve_localized_string,
 )
 from d2lib.game_math import parse_param_pair
+from d2lib.services.skill_damage import skill_damage_preview
+from d2lib.services.skill_procs import classify_skill_procs
 from d2lib.utils import slugify
 
 
@@ -36,48 +39,11 @@ SKILL_OR_SKLVL_CALL_RE = re.compile(r"\b(?:skill|sklvl)\('[^']+'\.[^)]*\)|\b(?:s
 TOOLTIP_NUMBER = re.compile(r"%\+?d")
 POSITIONAL_NUMBER = re.compile(r"%(\+?)([1-9])")
 BASE_FIELDS = (
-    ("reqlevel", "Required character level"),
+    ("reqlevel", "Required level"),
     ("maxlvl", "Maximum hard points"),
-    ("reqskill1", "Prerequisite 1"),
-    ("reqskill2", "Prerequisite 2"),
-    ("reqskill3", "Prerequisite 3"),
-    ("mana", "Base mana (source value)"),
-    ("lvlmana", "Mana per level (source value)"),
-    ("minmana", "Minimum mana"),
-    ("manashift", "Mana shift"),
-    ("ToHit", "Base attack rating (source value)"),
-    ("LevToHit", "Attack rating per level (source value)"),
-    ("EType", "Skill damage element"),
-    ("MinDam", "Base physical damage minimum (source value)"),
-    ("MaxDam", "Base physical damage maximum (source value)"),
-    ("MinLevDam1", "Physical min damage/lvl (tier 1)"),
-    ("MinLevDam2", "Physical min damage/lvl (tier 2)"),
-    ("MinLevDam3", "Physical min damage/lvl (tier 3)"),
-    ("MinLevDam4", "Physical min damage/lvl (tier 4)"),
-    ("MinLevDam5", "Physical min damage/lvl (tier 5)"),
-    ("MaxLevDam1", "Physical max damage/lvl (tier 1)"),
-    ("MaxLevDam2", "Physical max damage/lvl (tier 2)"),
-    ("MaxLevDam3", "Physical max damage/lvl (tier 3)"),
-    ("MaxLevDam4", "Physical max damage/lvl (tier 4)"),
-    ("MaxLevDam5", "Physical max damage/lvl (tier 5)"),
-    ("EMin", "Base elemental damage minimum (source value)"),
-    ("EMax", "Base elemental damage maximum (source value)"),
-    ("EMinLev1", "Elemental min damage/lvl (tier 1)"),
-    ("EMinLev2", "Elemental min damage/lvl (tier 2)"),
-    ("EMinLev3", "Elemental min damage/lvl (tier 3)"),
-    ("EMinLev4", "Elemental min damage/lvl (tier 4)"),
-    ("EMinLev5", "Elemental min damage/lvl (tier 5)"),
-    ("EMaxLev1", "Elemental max damage/lvl (tier 1)"),
-    ("EMaxLev2", "Elemental max damage/lvl (tier 2)"),
-    ("EMaxLev3", "Elemental max damage/lvl (tier 3)"),
-    ("EMaxLev4", "Elemental max damage/lvl (tier 4)"),
-    ("EMaxLev5", "Elemental max damage/lvl (tier 5)"),
-    ("ELen", "Elemental duration in frames (source value)"),
-    ("ELevLen1", "Elemental duration/lvl in frames (tier 1)"),
-    ("ELevLen2", "Elemental duration/lvl in frames (tier 2)"),
-    ("ELevLen3", "Elemental duration/lvl in frames (tier 3)"),
-    ("HitShift", "Damage shift"),
-    ("summon", "Summoned creature"),
+    ("mana", "Mana cost"),
+    ("lvlmana", "Mana per level"),
+    ("EType", "Damage element"),
 )
 
 _SAFE_BINOPS = {
@@ -368,6 +334,34 @@ def parameter_notes(row):
     return notes
 
 
+def _clean_skill_tab_label(raw: str) -> str:
+    text = str(raw or "").strip()
+    text = re.sub(r"^[+-]?%\+?d\s*(?:to\s+)?", "", text, flags=re.I).strip()
+    text = re.sub(r"\s*[+-]?%\+?d$", "", text, flags=re.I).strip()
+    return text
+
+
+def _class_skill_tabs(repo) -> Dict[str, Dict[str, str]]:
+    tabs: Dict[str, Dict[str, str]] = {}
+    for row in get_charstats_class_rows(repo):
+        raw_class = value(row, "class")
+        if not raw_class:
+            continue
+        cc = raw_class[:3].casefold()
+        entry: Dict[str, str] = {}
+        for idx in (1, 2, 3):
+            tab_key = value(row, f"StrSkillTab{idx}")
+            if not tab_key:
+                continue
+            resolved = resolve_localized_string(repo, tab_key) or repo.get_string(tab_key)
+            cleaned = _clean_skill_tab_label(resolved)
+            if cleaned and cleaned.casefold() != tab_key.casefold():
+                entry[str(idx)] = cleaned
+        if entry:
+            tabs[cc] = entry
+    return tabs
+
+
 class SkillSource:
     def __init__(self, repo, class_slugs=None):
         self.repo = repo
@@ -529,6 +523,17 @@ class SkillComparisonService:
                 if field == "EType":
                     fact["code"] = raw
                 facts[("skill", field)] = fact
+        srvmissile = value(root_row, "srvmissile").strip()
+        if srvmissile and source is not None:
+            missile_key, missile_row = source.lookup("missiles", srvmissile)
+            if missile_row:
+                range_val = value(missile_row, "Range")
+                if range_val:
+                    facts[("missiles", missile_key)] = {
+                        "label": self._tr("skills.fact.missile_range", "Missile range"),
+                        "value": range_val,
+                        "evidence": f"missiles:{missile_key} · Range",
+                    }
         desc_key = value(root_row, "skilldesc").lower()
         desc_row = snapshot["records"].get("skilldesc:" + desc_key, {}).get("row", {}) if desc_key else {}
         skill_page = value(desc_row, "SkillPage")
@@ -622,11 +627,8 @@ class SkillComparisonService:
                 if ref_key not in seen_refs:
                     seen_refs.add(ref_key)
                     refs.append(ref)
-        formula_labels = {"EDmgSymPerCalc": "Elemental damage bonus formula", "DmgSymPerCalc": "Physical damage bonus formula",
-                          "ELenSymPerCalc": "Duration bonus formula", "petmax": "Summon limit formula",
-                          "aurarangecalc": "Aura range formula", "auralencalc": "Aura duration formula",
-                          "ToHitCalc": "Attack rating formula", "localdelay": "Local casting delay",
-                          "globaldelay": "Global casting delay"}
+        formula_labels = {"EDmgSymPerCalc": "Elemental damage formula", "DmgSymPerCalc": "Physical damage formula",
+                          "ELenSymPerCalc": "Duration formula"}
         formula_rows = []
         seen_params = set()
         root_record = next((r for r in records if r["id"] == "skills:" + key), None)
@@ -677,50 +679,55 @@ class SkillComparisonService:
         ]
 
         linked_rows = []
-        covered_root_fields = {f for f, _ in BASE_FIELDS} | set(formula_labels)
-        if root_record:
-            for row in root_record["rows"]:
-                if row["status"] != "changed":
-                    continue
-                fld = row["label"]
-                if (
-                    fld in covered_root_fields
-                    or re.fullmatch(r"(?:(?:prg|passive|aurastat)?calc\d+|sumsk\d+calc)|Param\d+", fld)
-                ):
-                    continue
-                linked_rows.append(comparison_row(f"{root_record['id']} · {fld}", row["old"], row["new"]))
 
-        for rec in records:
-            if rec is root_record or rec["status"] == "unchanged" or rec["table"] == "strings":
-                continue
-            if rec["status"] in {"added", "removed"}:
-                linked_rows.append(
-                    comparison_row(
-                        rec["id"],
-                        "" if rec["status"] == "added" else "Present",
-                        "Present" if rec["status"] == "added" else "",
-                    )
-                )
-                continue
-            old_rec_row = (old["records"].get(rec["id"]) or {}).get("row", {})
-            new_rec_row = (new["records"].get(rec["id"]) or {}).get("row", {})
-            has_healing_missile = (
-                rec["table"] == "missiles"
-                and (
-                    (value(old_rec_row, "pSrvHitFunc") == "7" and value(old_rec_row, "pSrvDmgFunc") == "15")
-                    or (value(new_rec_row, "pSrvHitFunc") == "7" and value(new_rec_row, "pSrvDmgFunc") == "15")
-                )
-            )
-            for row in rec["rows"]:
-                if row["status"] != "changed":
-                    continue
-                if rec["table"] == "skilldesc" and row["label"] == "SkillPage":
-                    continue
-                if has_healing_missile and row["label"] in {"sHitPar1", "sHitPar2"}:
-                    continue
-                linked_rows.append(comparison_row(f"{rec['id']} · {row['label']}", row["old"], row["new"]))
+        old_procs = classify_skill_procs(
+            root_old["row"] if root_old else None,
+            self.baseline.tables.get("skills", {}),
+            self.baseline.tables.get("missiles", {}),
+            skill_aliases=self.baseline.aliases.get("skills"),
+            missile_aliases=self.baseline.aliases.get("missiles"),
+        )
+        new_procs = classify_skill_procs(
+            root_new["row"] if root_new else None,
+            self.current.tables.get("skills", {}),
+            self.current.tables.get("missiles", {}),
+            skill_aliases=self.current.aliases.get("skills"),
+            missile_aliases=self.current.aliases.get("missiles"),
+        )
+        proc_specs = (
+            ("melee_splash", "skills.fact.proc_melee_splash", "Melee Splash"),
+            ("on_striking", "skills.fact.proc_on_striking", "Chance to Cast on Striking"),
+            ("on_attack", "skills.fact.proc_on_attack", "Chance to Cast on Attack"),
+            ("on_kill", "skills.fact.proc_on_kill", "Chance to Cast on Kill"),
+        )
+        proc_rows = []
+        if old_procs or new_procs:
+            for proc_key, i18n_key, fallback_label in proc_specs:
+                old_val = old_procs[proc_key]["text"] if old_procs else ""
+                new_val = new_procs[proc_key]["text"] if new_procs else ""
+                row = comparison_row(self._tr(i18n_key, fallback_label), old_val, new_val)
+                row["key"] = proc_key
+                proc_rows.append(row)
 
-        visible_rows = [tooltip_row, *facts, *formula_rows, *synergy_rows, *linked_rows]
+        active_procs = new_procs or old_procs or {}
+
+        def _proc_flag(entry):
+            if not entry:
+                return "0"
+            if entry["triggers"] is True:
+                return "1"
+            if entry["triggers"] is None:
+                return "unknown"
+            return "0"
+
+        proc_flags = {
+            "melee_splash": _proc_flag(active_procs.get("melee_splash")),
+            "on_striking": _proc_flag(active_procs.get("on_striking")),
+            "on_attack": _proc_flag(active_procs.get("on_attack")),
+            "on_kill": _proc_flag(active_procs.get("on_kill")),
+        }
+
+        visible_rows = [tooltip_row, *facts, *proc_rows, *formula_rows, *synergy_rows, *linked_rows]
         display_status = status if status in {"added", "removed"} else (
             "modified" if any(row["status"] == "changed" for row in visible_rows) else "unchanged"
         )
@@ -728,8 +735,31 @@ class SkillComparisonService:
         if skill_id and skill_id.casefold() != name.casefold():
             search_terms.append(skill_id)
         text = " ".join([*search_terms, *(f"{r['label']} {r['old']} {r['new']}" for r in visible_rows)])
+        damage = {
+            side: skill_damage_preview(root["row"] if root else None, source.tables["skills"])
+            for side, root, source in (("old", root_old, self.baseline), ("new", root_new, self.current))
+        }
+        for side, source in (("old", self.baseline), ("new", self.current)):
+            side_damage = damage.get(side)
+            if not side_damage:
+                continue
+            for component in side_damage["components"]:
+                localized = resolve_element_name(source.repo, component.get("code") or "")
+                if localized:
+                    component["label"] = localized
+        _, desc_new = skill_description(new, key)
+        _, desc_old = skill_description(old, key)
+        skill_page = value(desc_new, "SkillPage") or value(desc_old, "SkillPage")
+        raw_req = value((root_new or {}).get("row"), "reqlevel") or value((root_old or {}).get("row"), "reqlevel")
+        try:
+            req_level = int(raw_req) if raw_req else 0
+        except ValueError:
+            req_level = 0
         return {"id": skill_id, "name": name, "slug": slugify(skill_id or name), "status": status, "facts": facts,
-                "display_status": display_status, "formula_rows": formula_rows, "tooltip": tooltip_row,
+                "damage": damage if any(damage.values()) else None,
+                "skill_page": skill_page, "req_level": req_level,
+                "display_status": display_status, "proc_rows": proc_rows, "proc_flags": proc_flags,
+                "formula_rows": formula_rows, "tooltip": tooltip_row,
                 "synergy_rows": synergy_rows, "linked_rows": linked_rows,
                 "records": records, "references": refs, "warnings": warnings,
                 "old_edges": old["edges"], "new_edges": new["edges"],
@@ -737,6 +767,11 @@ class SkillComparisonService:
                 "changed_fields": sum(r["changed"] for r in records), "search_text": text}
 
     def class_pages(self):
+        tree_tabs = _class_skill_tabs(self.baseline.repo)
+        for cc, current_tabs in _class_skill_tabs(self.current.repo).items():
+            merged = dict(tree_tabs.get(cc, {}))
+            merged.update(current_tabs)
+            tree_tabs[cc] = merged
         classes = {cc: [] for cc in self.classes}
         keys = dict.fromkeys(list(self.current.tables["skills"]) + list(self.baseline.tables["skills"]))
         for key in keys:
@@ -747,6 +782,7 @@ class SkillComparisonService:
         return [{"class_id": cc,
                  "class_slug": self.class_slugs.get(cc) or slugify(cc),
                  "class_name": self.classes.get(cc) or self.current.repo.get_string(cc) or cc,
+                 "tree_tabs": tree_tabs.get(cc, {}),
                  "skills": skills,
                  "source_files": list(dict.fromkeys(p for source in (self.current, self.baseline)
                                                      for p in source.sources.values() if p))}

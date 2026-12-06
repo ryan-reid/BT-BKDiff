@@ -154,6 +154,14 @@ class WikiRoutes:
         return f"classes/{slug}/index.html"
 
     @staticmethod
+    def class_cards_output_path(slug: str) -> str:
+        return f"classes/{slug}/cards/index.html"
+
+    @staticmethod
+    def class_compact_output_path(slug: str) -> str:
+        return f"classes/{slug}/compact/index.html"
+
+    @staticmethod
     def patch_notes_output_path() -> str:
         return "patch-notes/full-patch-notes-draft/index.html"
 

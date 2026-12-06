@@ -23,7 +23,7 @@
   <div class="family-items-grid">
     {% for item in entries %}
     {% set item_id = (family, item.identity|default(item.anchor), loop.index0) %}
-    <div class="base-item-card item-index-card" style="padding:0;overflow:hidden" data-family="{{ family }}" data-status="{{ item.status }}" data-item-group="{{ item.item_group }}" data-item-type="{{ item.item_type }}" data-drop-level="{{ item.drop_level }}" data-search="{{ item.search_text }}"{% if item.affix_spawnable is defined %} data-affix-spawnable="{{ '1' if item.affix_spawnable else '0' }}"{% endif %}{% if item.rare_item_types is defined and item.rare_item_types is not none %} data-affix-rare-types="{{ item.rare_item_types }}"{% endif %}{% if item.anchor %} id="{{ item.anchor }}"{% endif %}{% if family == "skill" %} data-skill-card{% endif %}>
+    <div class="base-item-card item-index-card" style="padding:0;overflow:hidden" data-family="{{ family }}" data-status="{{ item.status }}" data-item-group="{{ item.item_group }}" data-item-type="{{ item.item_type }}" data-drop-level="{{ item.drop_level }}" data-search="{{ item.search_text }}"{% if item.affix_spawnable is defined %} data-affix-spawnable="{{ '1' if item.affix_spawnable else '0' }}"{% endif %}{% if item.rare_item_types is defined and item.rare_item_types is not none %} data-affix-rare-types="{{ item.rare_item_types }}"{% endif %}{% if item.anchor %} id="{{ item.anchor }}"{% endif %}{% if family == "skill" %} data-skill-card{% if item.proc_splash is defined and item.proc_splash is not none %} data-proc-splash="{{ item.proc_splash }}"{% endif %}{% if item.proc_striking is defined and item.proc_striking is not none %} data-proc-striking="{{ item.proc_striking }}"{% endif %}{% if item.proc_attack is defined and item.proc_attack is not none %} data-proc-attack="{{ item.proc_attack }}"{% endif %}{% if item.proc_kill is defined and item.proc_kill is not none %} data-proc-kill="{{ item.proc_kill }}"{% endif %}{% endif %}>
       <div class="sp-head">
         {% if item.icon_src %}<img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.title, "item.alt", item_id) }}">{% endif %}
         <div style="min-width:0;flex:1">
@@ -43,6 +43,15 @@
       </div>
       {% if item.history is defined %}{{ item_history(item.history, item_id) }}{% endif %}
       <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
+      {% if item.damage %}
+      <div data-skill-damage="{{ item.damage|tojson|forceescape }}" hidden>
+        <div class="sp-sep">{{ locale_slot(t("skills.damage_heading"), "skills.damage-heading", item_id) }}</div>
+        <div class="sp-row">
+          <output class="sp-cell" data-damage-side="old" aria-label="{{ locale_slot(t('skills.damage_aria', label=old_label), 'skills.damage-aria', item_id, 'old') }}"></output>
+          <output class="sp-cell" data-damage-side="new" aria-label="{{ locale_slot(t('skills.damage_aria', label=new_label), 'skills.damage-aria', item_id, 'new') }}"></output>
+        </div>
+      </div>
+      {% endif %}
       {{ comparison_rows(item.stat_rows, (item_id, "stats")) }}
       {% if item.base_stats %}
       <div class="sp-sep">{{ locale_slot(t("common.base_stats"), "item.base-heading", item_id) }}</div>

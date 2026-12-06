@@ -4,7 +4,10 @@ from itertools import zip_longest
 from typing import Any, Dict, List, Optional, Tuple
 
 from d2lib.models import ItemPropertySignature, PropertySignature, property_identity
+from d2lib.repository import resolve_localized_string
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties
+from d2lib.services.skill_mechanics import extract_skill_mechanics
+from d2lib.services.skill_procs import classify_skill_procs
 from d2lib.utils import slugify
 
 
@@ -12,6 +15,7 @@ def skill_card_context(skill: Dict[str, Any], t=None) -> Dict[str, Any]:
     tooltip = skill["tooltip"]
     base_rows = [tooltip] if tooltip["old"] or tooltip["new"] else []
     base_rows.extend(skill["facts"])
+    proc_flags = skill.get("proc_flags") or {}
 
     return {
         "title": skill["name"],
@@ -19,6 +23,11 @@ def skill_card_context(skill: Dict[str, Any], t=None) -> Dict[str, Any]:
         "summary": t("status." + skill["display_status"]) if t else skill["display_status"].title(),
         "status": skill["display_status"],
         "search_text": skill["search_text"],
+        "damage": skill.get("damage"),
+        "proc_splash": proc_flags.get("melee_splash"),
+        "proc_striking": proc_flags.get("on_striking"),
+        "proc_attack": proc_flags.get("on_attack"),
+        "proc_kill": proc_flags.get("on_kill"),
         "card_quality": "magic",
         "comparison_sections": [
             {"key": section_key, "title": title, "stat_rows": [
@@ -27,12 +36,191 @@ def skill_card_context(skill: Dict[str, Any], t=None) -> Dict[str, Any]:
             ]}
             for section_key, title, rows in (
                 ("base_info", "Base skill information", base_rows),
+                ("procs", "Proc & hit triggers", skill.get("proc_rows", [])),
                 ("formulas", "Formulas", skill["formula_rows"]),
                 ("synergies", "Synergies", skill["synergy_rows"]),
                 ("linked_changes", "Linked record changes", skill.get("linked_rows", [])),
             )
             if rows
         ],
+    }
+
+
+def _skill_oneliner(text: str, limit: int = 110) -> str:
+    for line in str(text or "").splitlines():
+        clean = " ".join(line.split())
+        if not clean:
+            continue
+        if len(clean) <= limit:
+            return clean
+        return clean[: limit - 1].rstrip() + "…"
+    return ""
+
+
+def _table_aliases(rows_by_key: Dict[str, Dict[str, Any]], primary_field: str) -> Dict[str, str]:
+    aliases: Dict[str, str] = {}
+    for row in rows_by_key.values():
+        key = str(row.get(primary_field, "") or "").strip().lower()
+        if not key:
+            continue
+        for field in ("*Id", "*ID", "Id", "ID"):
+            alias = str(row.get(field, "") or "").strip().lower()
+            if alias and alias not in rows_by_key:
+                aliases[alias] = key
+    return aliases
+
+
+def skill_classic_context(
+    class_id: str,
+    analyzer: Any,
+    t=None,
+    tree_tabs: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    tree = analyzer.generate_skill_tree(class_id)
+    skills_map = getattr(analyzer, "skills", {}) or {}
+    missiles_map = getattr(analyzer, "missiles", {}) or {}
+    skilldesc_map = getattr(analyzer, "skilldesc", {}) or {}
+    repo = getattr(analyzer, "repo", None)
+    weapons_table = repo.get_excel_table("weapons") if repo is not None else []
+    skill_aliases = _table_aliases(skills_map, "skill")
+    missile_aliases = _table_aliases(missiles_map, "Missile")
+
+    proc_specs = (
+        ("melee_splash", "skills.fact.proc_melee_splash", "Melee Splash"),
+        ("on_striking", "skills.fact.proc_on_striking", "Chance to Cast on Striking"),
+        ("on_attack", "skills.fact.proc_on_attack", "Chance to Cast on Attack"),
+        ("on_kill", "skills.fact.proc_on_kill", "Chance to Cast on Kill"),
+    )
+
+    buckets: Dict[str, List[Dict[str, Any]]] = {"1": [], "2": [], "3": [], "": []}
+    for skill in tree.get("skills", []):
+        raw_row = skill.get("raw_row") or {}
+        desc_key = str(raw_row.get("skilldesc", "") or "").strip().lower()
+        desc_row = skilldesc_map.get(desc_key, {}) if desc_key else {}
+        pg = str(desc_row.get("SkillPage", "") or "").strip()
+        if pg not in {"1", "2", "3"}:
+            pg = ""
+        raw_req = str(raw_row.get("reqlevel", "") or "").strip()
+        try:
+            req_level = int(raw_req) if raw_req else 0
+        except ValueError:
+            req_level = 0
+
+        effects = [
+            {
+                "effect": eff.get("label", ""),
+                "scaling": eff.get("scaling", ""),
+                "l1": eff.get("l1", ""),
+                "l10": eff.get("l10", ""),
+                "l20": eff.get("l20", ""),
+                "l20_soft10": eff.get("l30", ""),
+                "limit": eff.get("limit", ""),
+                "formula": eff.get("formula", ""),
+            }
+            for eff in skill.get("effects", [])
+        ]
+        procs = classify_skill_procs(
+            raw_row,
+            skills_map,
+            missiles_map,
+            skill_aliases=skill_aliases,
+            missile_aliases=missile_aliases,
+        ) or {}
+        proc_rows = []
+        for proc_key, i18n_key, fallback_label in proc_specs:
+            entry = procs.get(proc_key)
+            if not entry:
+                continue
+            proc_rows.append({
+                "key": proc_key,
+                "label": t(i18n_key) if t else fallback_label,
+                "value": entry["text"],
+                "triggers": entry["triggers"],
+            })
+
+        def _flag(proc_key: str) -> str:
+            entry = procs.get(proc_key)
+            if not entry:
+                return "0"
+            if entry["triggers"] is True:
+                return "1"
+            if entry["triggers"] is None:
+                return "unknown"
+            return "0"
+
+        proc_flags = {
+            "melee_splash": _flag("melee_splash"),
+            "on_striking": _flag("on_striking"),
+            "on_attack": _flag("on_attack"),
+            "on_kill": _flag("on_kill"),
+        }
+        proc_blocked_notable = any(
+            token in str(row.get("value") or "")
+            for row in proc_rows
+            for token in ("uninterruptable", "SrcDamage=-1", "ResultFlags=32", "HitFlags=128")
+        )
+        desc_str_key = str(desc_row.get("str long", "") or desc_row.get("str short", "") or "").strip()
+        description = ""
+        if desc_str_key and getattr(analyzer, "repo", None) is not None:
+            resolved_desc = (
+                resolve_localized_string(analyzer.repo, desc_str_key)
+                or analyzer.repo.get_string(desc_str_key)
+                or ""
+            )
+            if resolved_desc and str(resolved_desc).strip().casefold() != desc_str_key.casefold():
+                description = str(resolved_desc).strip()
+        oneliner = _skill_oneliner(description)
+        synergies = list(skill.get("synergies", []))
+        mechanic_rows = extract_skill_mechanics(
+            raw_row,
+            skills_map,
+            missiles_map,
+            weapons_table,
+            skill_aliases=skill_aliases,
+            missile_aliases=missile_aliases,
+            analyzer=analyzer,
+        )
+        search_parts = [
+            skill["name"],
+            str(skill.get("id") or ""),
+            description,
+            *(eff.get("effect", "") for eff in effects),
+            *(f"{row.get('label', '')} {row.get('value', '')}" for row in proc_rows),
+            *(f"{row.get('label', '')} {row.get('value', '')}" for row in mechanic_rows),
+            *(f"{syn.get('name', '')} {syn.get('effect', '')}" for syn in synergies),
+        ]
+        search_text = " ".join(part for part in search_parts if part)
+
+        buckets[pg].append({
+            "name": skill["name"],
+            "slug": skill["slug"],
+            "req_level": req_level,
+            "description": description,
+            "oneliner": oneliner,
+            "search_text": search_text,
+            "work_in_progress": not bool(effects),
+            "effects": effects,
+            "synergies": synergies,
+            "proc_rows": proc_rows,
+            "mechanic_rows": mechanic_rows,
+            "proc_flags": proc_flags,
+            "proc_blocked_notable": proc_blocked_notable,
+        })
+
+    other_title = t("skills.tree_other") if t else "Other / Retired"
+    active_pages = ("1", "2", "3") if any(buckets[p] for p in ("1", "2", "3")) else ("",)
+    groups: List[Dict[str, Any]] = []
+    for pg in active_pages:
+        items = buckets[pg]
+        if not items:
+            continue
+        items.sort(key=lambda s: (int(s.get("req_level") or 0), str(s.get("name", "")).casefold()))
+        title = (tree_tabs or {}).get(pg) or (f"Tree {pg}" if pg else other_title)
+        groups.append({"key": pg or "other", "title": title, "skills": items})
+
+    return {
+        "skills": [skill for group in groups for skill in group["skills"]],
+        "groups": groups,
     }
 
 

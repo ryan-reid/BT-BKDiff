@@ -29,6 +29,7 @@ from d2lib.services.items import ItemAnalyzerService
 from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups
 from d2lib.services.skill_comparison import SkillComparisonService
+from d2lib.services.skills import SkillAnalyzerService
 from d2lib.services.recipes import RecipePresentationBuilder
 from d2lib.models import (
     BaseItemFamilyDTO,
@@ -59,6 +60,7 @@ from d2lib.wiki.comparison import (
     _rune_property_signature_occurrence_map,
     affix_card_contexts,
     skill_card_context,
+    skill_classic_context,
     item_diff_status,
     property_occurrence_map,
     rune_property_comparison_rows,
@@ -1275,29 +1277,56 @@ class WikiContentBuilder:
 
     def _write_class_pages(self, class_pages: List[Dict[str, Any]]) -> List[Dict[str, str]]:
         entries: List[Dict[str, str]] = []
+        analyzer = SkillAnalyzerService(self._repo, self_only=True) if getattr(self, "_repo", None) else None
+        translator_t = self._translator.t if getattr(self, "_translator", None) else None
         for page in class_pages:
             title = page["class_name"]
-            output_path = WikiRoutes.class_output_path(page.get("class_slug") or slugify(page.get("class_id") or title))
+            class_slug = page.get("class_slug") or slugify(page.get("class_id") or title)
+            output_path = WikiRoutes.class_output_path(class_slug)
+            cards_output_path = WikiRoutes.class_cards_output_path(class_slug)
             href = WikiRoutes.route_from_output_path(output_path)
+            classic = (
+                skill_classic_context(
+                    page.get("class_id") or "",
+                    analyzer,
+                    t=translator_t,
+                    tree_tabs=page.get("tree_tabs"),
+                )
+                if analyzer is not None and page.get("class_id")
+                else {"skills": [], "groups": []}
+            )
             self._write_page(
                 title=f"{title} | Class Skills",
                 output_path=output_path,
+                template_name="class_compact.html",
+                category="class",
+                source_files=page["source_files"],
+                page=page,
+                skill_view="compact",
+                classic_skills=classic["skills"],
+                classic_groups=classic["groups"],
+            )
+            self._write_page(
+                title=f"{title} | Class Skills (Comparison Cards)",
+                output_path=cards_output_path,
                 template_name="class.html",
                 category="class",
                 source_files=page["source_files"],
                 page=page,
-                item_entries={"skill": [skill_card_context(skill, t=self._translator.t) for skill in page["skills"]]},
-                item_section_titles={"skill": self._translator.t("nav.skills") if getattr(self, "_translator", None) else "Skills"},
+                skill_view="cards",
+                item_entries={"skill": [skill_card_context(skill, t=translator_t) for skill in page["skills"]]},
+                item_section_titles={"skill": translator_t("nav.skills") if translator_t else "Skills"},
             )
             skill_terms = []
             for skill in page["skills"]:
                 skill_terms.append(skill["name"])
                 if skill.get("id") and skill["id"].casefold() != skill["name"].casefold():
                     skill_terms.append(skill["id"])
+            skill_count = len(classic["skills"]) if classic["skills"] else len(page["skills"])
             entries.append({
                 "title": title,
                 "href": href,
-                "summary": self._translator.t("classes.skills_count", count=len(page["skills"])),
+                "summary": self._translator.t("classes.skills_count", count=skill_count),
                 "search_text": f"{title} {' '.join(skill_terms)}",
             })
         return entries
