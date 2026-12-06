@@ -125,7 +125,7 @@
           
           <div class="sp-head">
             {% if item.icon_src %}
-            <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.name, "base.alt", item_id) }}" />
+            <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.name, "base.alt", item_id) }}" width="30" height="40" loading="lazy" decoding="async" />
             {% endif %}
             <div style="min-width:0;flex:1">
               <span class="set-th-name">{{ locale_slot(item.name, "base.name", item_id) }}</span>

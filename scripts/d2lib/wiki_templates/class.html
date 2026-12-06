@@ -31,7 +31,7 @@
         <summary>{{ t("skills.filter_heading") }}</summary>
         <div class="item-filter-controls">
           <div class="filter-block">
-            <h4 id="skill-status-label">{{ t("affixes.comparison") }}</h4>
+            <h2 class="filter-heading" id="skill-status-label">{{ t("affixes.comparison") }}</h2>
             <select id="skill-status" class="filter-select" aria-labelledby="skill-status-label">
               <option value="all">{{ t("skills.all_skills") }}</option>
               <option value="modified">{{ t("status.modified") }}</option>
@@ -41,7 +41,7 @@
             </select>
           </div>
           <div class="filter-block">
-            <h4>{{ t("skills.proc_filter_heading") }}</h4>
+            <h2 class="filter-heading">{{ t("skills.proc_filter_heading") }}</h2>
             <label class="facet"><input id="skill-proc-splash" type="checkbox"> {{ t("skills.proc_filter_splash") }}</label>
             <label class="facet"><input id="skill-proc-striking" type="checkbox"> {{ t("skills.proc_filter_striking") }}</label>
             <label class="facet"><input id="skill-proc-attack" type="checkbox"> {{ t("skills.proc_filter_attack") }}</label>
@@ -49,7 +49,7 @@
           </div>
           {% if page.skills|selectattr("damage")|list %}
           <div class="filter-block" data-damage-controls hidden>
-            <h4>{{ t("skills.damage_preview") }}</h4>
+            <h2 class="filter-heading">{{ t("skills.damage_preview") }}</h2>
             <label class="facet">{{ t("skills.damage_hard_points") }} <input id="skill-damage-points" type="number" min="1" max="99" placeholder="{{ t('skills.damage_points_placeholder') }}" style="width:6em;height:auto"></label>
             <label class="facet"><input id="skill-max-synergies" type="checkbox" checked> {{ t("skills.damage_max_synergies") }}</label>
             <p class="skill-help">{{ t("skills.damage_help") }}</p>
@@ -66,5 +66,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261205-sticky"></script>
+<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261205-sticky" defer></script>
 {% endblock %}

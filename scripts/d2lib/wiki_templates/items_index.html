@@ -12,7 +12,7 @@
   <!-- filter rail -->
   <aside class="filters" aria-label="{{ locale_slot(t('items.filters_aria'), "items-filters.items.filters_aria") }}">
     <div class="filter-block">
-      <h4>{{ locale_slot(t("common.quality"), "items-filters.common.quality") }}</h4>
+      <h2 class="filter-heading">{{ locale_slot(t("common.quality"), "items-filters.common.quality") }}</h2>
       <label class="facet" style="color:var(--q-unique)">
         <input type="checkbox" checked data-filter-family="unique"> <span class="dot"></span>
         {{ locale_slot(t("quality.unique"), "items-filters.quality.unique") }} <span class="tally">{{ family_counts.unique }}</span>
@@ -27,7 +27,7 @@
       </label>
     </div>
     <div class="filter-block">
-      <h4>{{ locale_slot(t("items.item_group"), "items-filters.items.item_group") }}</h4>
+      <label class="filter-heading" for="item-group-filter">{{ locale_slot(t("items.item_group"), "items-filters.items.item_group") }}</label>
       <select id="item-group-filter" class="filter-select" style="width:100%">
         <option value="all">{{ locale_slot(t("items.all_groups"), "items-filters.items.all_groups") }}</option>
         {% for group in item_groups %}
@@ -36,7 +36,7 @@
       </select>
     </div>
     <div class="filter-block">
-      <h4>{{ locale_slot(t("items.item_type"), "items-filters.items.item_type") }}</h4>
+      <label class="filter-heading" for="item-type-filter">{{ locale_slot(t("items.item_type"), "items-filters.items.item_type") }}</label>
       <select id="item-type-filter" class="filter-select" style="width:100%">
         <option value="all">{{ locale_slot(t("items.all_types"), "items-filters.items.all_types") }}</option>
         {% for group in item_groups %}
@@ -49,7 +49,7 @@
       </select>
     </div>
     <div class="filter-block">
-      <h4>{{ locale_slot(t("items.drop_level"), "items-filters.items.drop_level") }}</h4>
+      <label class="filter-heading" for="item-drop-level-filter">{{ locale_slot(t("items.drop_level"), "items-filters.items.drop_level") }}</label>
       <select id="item-drop-level-filter" class="filter-select" style="width:100%">
         <option value="0">{{ locale_slot(t("items.any_drop_level"), "items-filters.items.any_drop_level") }}</option>
         {% for level in drop_level_breakpoints %}
@@ -62,7 +62,7 @@
   <!-- results -->
   <div class="items-results">
     <div class="toolbar" data-item-index-url="{{ site_root }}data/items-index.json" style="margin-bottom:16px">
-      <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" />
+      <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" aria-label="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_aria") }}" />
     </div>
     <div class="results-bar">
       <span class="count"><b>{{ family_counts.unique + family_counts.set + family_counts.runeword }}</b> {{ locale_slot(t("items.results_count"), "items-filters.items.results_count") }}</span>

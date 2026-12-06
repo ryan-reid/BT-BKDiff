@@ -25,7 +25,7 @@
     {% set item_id = (family, item.identity|default(item.anchor), loop.index0) %}
     <div class="base-item-card item-index-card" style="padding:0;overflow:hidden" data-family="{{ family }}" data-status="{{ item.status }}" data-item-group="{{ item.item_group }}" data-item-type="{{ item.item_type }}" data-drop-level="{{ item.drop_level }}" data-search="{{ item.search_text }}"{% if item.affix_spawnable is defined %} data-affix-spawnable="{{ '1' if item.affix_spawnable else '0' }}"{% endif %}{% if item.rare_item_types is defined and item.rare_item_types is not none %} data-affix-rare-types="{{ item.rare_item_types }}"{% endif %}{% if item.anchor %} id="{{ item.anchor }}"{% endif %}{% if family == "skill" %} data-skill-card{% if item.proc_splash is defined and item.proc_splash is not none %} data-proc-splash="{{ item.proc_splash }}"{% endif %}{% if item.proc_striking is defined and item.proc_striking is not none %} data-proc-striking="{{ item.proc_striking }}"{% endif %}{% if item.proc_attack is defined and item.proc_attack is not none %} data-proc-attack="{{ item.proc_attack }}"{% endif %}{% if item.proc_kill is defined and item.proc_kill is not none %} data-proc-kill="{{ item.proc_kill }}"{% endif %}{% endif %}>
       <div class="sp-head">
-        {% if item.icon_src %}<img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.title, "item.alt", item_id) }}">{% endif %}
+        {% if item.icon_src %}<img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.title, "item.alt", item_id) }}" width="30" height="40" loading="lazy" decoding="async">{% endif %}
         <div style="min-width:0;flex:1">
           {% if item.anchor %}
           <a class="set-th-name" style="color:var(--q-{{ item.card_quality|default(family) }})" href="#{{ item.anchor }}">{{ locale_slot(item.title, "item.title", item_id) }}</a>
@@ -35,7 +35,7 @@
           <span class="set-th-meta">{{ locale_slot(item.summary, "item.summary", item_id) }}</span>
           {% if item.runes %}
           <div class="rune-sequence" style="margin-top:6px;justify-content:flex-start;flex-wrap:wrap;gap:4px">
-            {% for rune in item.runes %}<span class="rune-chip" style="min-width:44px" title="{{ locale_slot(rune.name, "item.rune-title", item_id, rune.code, loop.index0) }}">{% if rune.icon_src %}<img class="wiki-item-icon rune-chip-icon" src="{{ asset_root|default(site_root) }}{{ rune.icon_src }}" alt="{{ locale_slot(rune.name, "item.rune-alt", item_id, rune.code, loop.index0) }}">{% endif %}<span>{{ locale_slot(rune.name or rune.code, "item.rune", item_id, rune.code, loop.index0) }}</span></span>{% endfor %}
+            {% for rune in item.runes %}<span class="rune-chip" style="min-width:44px" title="{{ locale_slot(rune.name, "item.rune-title", item_id, rune.code, loop.index0) }}">{% if rune.icon_src %}<img class="wiki-item-icon rune-chip-icon" src="{{ asset_root|default(site_root) }}{{ rune.icon_src }}" alt="{{ locale_slot(rune.name, "item.rune-alt", item_id, rune.code, loop.index0) }}" width="30" height="30" loading="lazy" decoding="async">{% endif %}<span>{{ locale_slot(rune.name or rune.code, "item.rune", item_id, rune.code, loop.index0) }}</span></span>{% endfor %}
           </div>
           {% endif %}
           {% if item.drop_level_label %}<span class="item-drop-level">{{ locale_slot(t("items.drop_label", label=item.drop_level_label), "item.drop-label", item_id) }}</span>{% endif %}
