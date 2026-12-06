@@ -1,0 +1,121 @@
+"""Tests for the locale-neutral item domain layer (wiki pipeline 2/6)."""
+
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+
+from d2lib.domain.items import (
+    domain_analysis_calls,
+    get_item_domain_service,
+    reset_domain_cache,
+)
+from d2lib.models import ItemPropertySignature
+from d2lib.repository import D2Repository
+from d2lib.services.items import ItemAnalyzerService
+from d2lib.services.resolver import PropertyResolverService, load_property_groups
+from d2lib.wiki.item_helpers import item_identity
+
+
+def _retail() -> Path:
+    return Path(__file__).resolve().parents[1] / "data" / "retail"
+
+
+def _retail_available() -> bool:
+    return (_retail() / "global" / "excel" / "uniqueitems.txt").is_file()
+
+
+def _dsig(dsig):
+    return (
+        dsig["kind"],
+        dsig["code"],
+        dsig["param"],
+        dsig["min_val"],
+        dsig["max_val"],
+        tuple(dsig["numeric_values"]),
+    )
+
+
+def _prop_sig(prop):
+    sig = ItemPropertySignature.build(prop)
+    return (sig.kind, sig.code, sig.param, sig.min_val, sig.max_val, tuple(sig.numeric_values))
+
+
+class TestItemDomain(unittest.TestCase):
+    def setUp(self):
+        reset_domain_cache()
+
+    def tearDown(self):
+        reset_domain_cache()
+
+    def test_analysis_is_locale_neutral_and_cached_once(self):
+        if not _retail_available():
+            self.skipTest("pinned retail data not available")
+        retail = str(_retail())
+        en = D2Repository(retail, locale="enUS")
+        ko = D2Repository(retail, locale="koKR")
+        de = D2Repository(retail, locale="deDE")
+
+        rec_en = get_item_domain_service(en).analyze()
+        rec_ko = get_item_domain_service(ko).analyze()
+        rec_de = get_item_domain_service(de).analyze()
+
+        self.assertIs(get_item_domain_service(en), get_item_domain_service(ko))
+        self.assertEqual(rec_en, rec_ko)
+        self.assertEqual(rec_en, rec_de)
+        # One domain analysis for three locales on the same source snapshot.
+        self.assertEqual(1, domain_analysis_calls())
+
+    def test_domain_facts_match_item_analyzer(self):
+        if not _retail_available():
+            self.skipTest("pinned retail data not available")
+        retail = str(_retail())
+        repo = D2Repository(retail, locale="enUS")
+        resolver = PropertyResolverService(repo, load_property_groups(repo))
+        analyzer = ItemAnalyzerService(repo, resolver)
+        domain = get_item_domain_service(repo).analyze()
+
+        methods = {
+            "unique": analyzer.analyze_unique,
+            "set": analyzer.analyze_set_item,
+            "runeword": analyzer.analyze_runeword,
+        }
+        checked = 0
+        for family, records in domain.items():
+            for rec in records:
+                row = repo.get_excel_table(rec["source_table"])[rec["source_order"]]
+                localized = methods[family](row)
+
+                self.assertEqual(
+                    rec["identity"],
+                    item_identity(localized, family),
+                    f"{family} identity mismatch",
+                )
+                self.assertEqual(
+                    [_prop_sig(p) for p in localized["properties"]],
+                    [_dsig(d) for d in rec["properties"]],
+                    f"{family} {rec['identity']} property signatures",
+                )
+
+                if family in ("unique", "set"):
+                    raw_col = "code" if family == "unique" else "item"
+                    self.assertEqual(rec["base_code"], str(localized["raw_row"].get(raw_col, "")).strip())
+                    self.assertEqual(rec["item_type_code"], localized["item_type_code"])
+                    self.assertEqual(rec["level_req"], str(localized["lvl_req"]))
+                else:
+                    self.assertEqual(rec["required_level"], localized["required_level"])
+                    raw_runes = [
+                        str(localized["raw_row"].get(f"Rune{i}", "")).strip()
+                        for i in range(1, 7)
+                        if str(localized["raw_row"].get(f"Rune{i}", "")).strip() not in ("", "xxx")
+                    ]
+                    self.assertEqual(rec["runes"], raw_runes)
+                checked += 1
+
+        self.assertGreater(checked, 500)
+
+
+if __name__ == "__main__":
+    unittest.main()
