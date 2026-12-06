@@ -198,6 +198,25 @@ class TestItemDomain(unittest.TestCase):
         self.assertNotEqual(a["unique"], b["unique"])
         self.assertNotEqual(a["unique"], c["unique"])
 
+    def test_set_to_members_relationship_matches_source(self):
+        if not _retail_available():
+            self.skipTest("pinned retail data not available")
+        repo = D2Repository(str(_retail()), locale="enUS")
+        service = get_item_domain_service(repo)
+
+        expected = {}
+        for row in repo.get_excel_table("setitems"):
+            s_id = str(row.get("set", "")).strip()
+            if s_id:
+                expected.setdefault(s_id, []).append(str(row.get("index", "")).strip())
+
+        got = {
+            s_id: [str(r.get("index", "")).strip() for r in rows]
+            for s_id, rows in service.set_members_by_set.items()
+        }
+        self.assertEqual(expected, got)
+        self.assertTrue(got, "retail set data should have set→members relationships")
+
 
 if __name__ == "__main__":
     unittest.main()
