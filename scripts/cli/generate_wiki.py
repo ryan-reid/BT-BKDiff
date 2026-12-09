@@ -25,6 +25,18 @@ from d2lib.wiki.routes import WikiRoutes
 _REVISIONS_DATA_RE = re.compile(r"^data/item-revisions/[^/]+/([^/]+)$")
 _LOCALE_BY_CASEFOLD = {code.casefold(): code for code in ALL_D2R_LOCALES}
 
+#: Per-process instrumentation for the publish pipeline (single-process builds).
+_BUILD_STATS = {"route_render_calls": 0, "dom_alignment_calls": 0}
+
+
+def get_build_stats() -> Dict[str, int]:
+    return dict(_BUILD_STATS)
+
+
+def reset_build_stats() -> None:
+    _BUILD_STATS["route_render_calls"] = 0
+    _BUILD_STATS["dom_alignment_calls"] = 0
+
 
 class _RenderedLocale(NamedTuple):
     ui_strings: Optional[Dict[str, str]]
@@ -130,14 +142,21 @@ def _render_secondary_locale(build, locale) -> _RenderedLocale:
     renderer = HtmlWikiRenderer()
     revisions, areas, _ = _split_special_data_files(site)
     bt_revisions, bt_areas, _ = _split_special_data_files(bt_site) if bt_site is not None else ({}, None, [])
+    _BUILD_STATS["route_render_calls"] += 1
+    retail_pages = dict(renderer.render_packed_pages(site, primary=False))
+    if bt_site is not None:
+        _BUILD_STATS["route_render_calls"] += 1
+        bt_pages = dict(renderer.render_packed_pages(bt_site, primary=False))
+    else:
+        bt_pages = None
     result = _RenderedLocale(
         site.get("ui_strings"),
         revisions,
         areas,
-        dict(renderer.render_packed_pages(site, primary=False)),
+        retail_pages,
         bt_revisions if not revisions else {},
         bt_areas,
-        dict(renderer.render_packed_pages(bt_site, primary=False)) if bt_site is not None else None,
+        bt_pages,
     )
     clear_highlight_cache()
     print(f"Rendered wiki locale {locale} in {time.perf_counter() - started:.1f}s", flush=True)
@@ -199,8 +218,10 @@ def _register_locale_pages(packer, variant, locale, pages):
     for path, page in pages.items():
         key = f"{variant}:{path}"
         if isinstance(page, SlottedPage):
+            _BUILD_STATS["dom_alignment_calls"] += 1
             packer.align_locale_slots(key, locale, page.values)
         else:
+            _BUILD_STATS["dom_alignment_calls"] += 1
             packer.align_locale_html(key, locale, page)
 
 
