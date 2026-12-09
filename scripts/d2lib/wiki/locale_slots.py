@@ -7,7 +7,7 @@ from jinja2.visitor import NodeTransformer
 from markupsafe import Markup
 
 
-DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html", "classes_index.html", "references_index.html", "recipes_index.html", "home.html", "patch_notes.html", "reports_index.html", "mechanics.html", "bestiary_index.html", "recipes_crafting.html", "recipes_corruptions.html", "recipes_pierce.html", "recipes_reforge_upgrade.html", "recipes_materials.html", "recipes_all.html", "recipes_raw.html", "drops_index.html", "runewords_index.html", "sets_index.html", "gems_runes_index.html", "misc_index.html", "areas_index.html", "drop_sources.html", "mercenaries_index.html", "mercenary.html"})
+DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html", "classes_index.html", "references_index.html", "recipes_index.html", "home.html", "patch_notes.html", "reports_index.html", "mechanics.html", "bestiary_index.html", "recipes_crafting.html", "recipes_corruptions.html", "recipes_pierce.html", "recipes_reforge_upgrade.html", "recipes_materials.html", "recipes_all.html", "recipes_raw.html", "drops_index.html", "runewords_index.html", "sets_index.html", "gems_runes_index.html", "misc_index.html", "areas_index.html", "drop_sources.html", "mercenaries_index.html", "mercenary.html", "reference_table.html"})
 SlotKey = tuple[Any, ...]
 SlotValues = dict[SlotKey, str]
 
@@ -40,7 +40,7 @@ class LocaleSlots:
 class _KeepLocaleOutputs(NodeTransformer):
     # These macros contain slot declarations of their own. Other rendered
     # expressions and literal markup are irrelevant to the locale catalogs.
-    _SLOT_CALLS = frozenset({"locale_slot", "item_history", "comparison_cell", "comparison_rows", "properties", "hero", "comparison"})
+    _SLOT_CALLS = frozenset({"locale_slot", "item_history", "comparison_cell", "comparison_rows", "properties", "hero", "comparison", "reference_section"})
 
     def visit_Output(self, node, *args, **kwargs):
         node.nodes = [
