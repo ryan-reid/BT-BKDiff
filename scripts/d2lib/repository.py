@@ -172,9 +172,6 @@ class D2Repository:
         self.canonical_strings: Dict[str, str] = {}
         self.exact_canonical_strings: Dict[str, str] = {}
         self.fallback_to_en_keys: set[str] = set()
-        # Retained for backward compatibility; table memoization now lives in the
-        # shared SourceSnapshot (see get_excel_table / get_table_snapshot).
-        self.excel_cache: Dict[str, List[Dict[str, str]]] = {}
         self.excel_sources: Dict[str, str] = {}
         self._snapshot_cache = None
         self._load_strings()
@@ -316,7 +313,7 @@ class D2Repository:
             committed_exact_from_prev_dirs.update(self.exact_strings.keys())
 
     def load_tsv(self, file_path: str) -> List[Dict[str, str]]:
-        """Loads a D2 TSV file and returns data rows."""
+        """Loads a D2 TSV file and returns plain (mutable) dict rows."""
         if not os.path.exists(file_path):
             return []
         
@@ -324,7 +321,7 @@ class D2Repository:
             with open(file_path, 'rb') as f:
                 content = f.read()
             _, rows, _ = parse_tsv_bytes(content)
-            return rows
+            return [dict(row) for row in rows]
         except Exception as e:
             print(f"Error reading {file_path}: {e}", file=sys.stderr)
             return []

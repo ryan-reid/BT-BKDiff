@@ -276,13 +276,13 @@ class SourceSnapshot:
             self._signatures[table_name] = signature
             return snapshot
 
-    def _read(self, path: str) -> bytes:
+    def _read(self, path: str) -> Optional[bytes]:
         try:
             with open(path, "rb") as handle:
                 return handle.read()
         except OSError as exc:
             print(f"Error reading {path}: {exc}", file=sys.stderr)
-            return b""
+            return None
 
     def _load(self, table_name: str) -> TableSnapshot:
         """Parse using the legacy fall-through precedence, recording provenance."""
@@ -290,6 +290,10 @@ class SourceSnapshot:
             if not os.path.isfile(path):
                 continue
             content = self._read(path)
+            if content is None:
+                # Transient read error: do not count as a read/parse and do not
+                # fall through silently — try the next candidate.
+                continue
             self.read_counts[table_name] = self.read_counts.get(table_name, 0) + 1
             headers, rows, malformed = parse_tsv_bytes(content)
             self.parse_counts[table_name] = self.parse_counts.get(table_name, 0) + 1
