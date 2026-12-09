@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}{{ t("recipes.corruptions_page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("recipes.corruptions_page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_recipes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow"><a href="../">{{ t("recipes.heading") }}</a></span>
-  <h1>{{ t("recipes.corruptions_heading") }}</h1>
-  <p class="hero-copy">{{ t("recipes.corruptions_subtitle") }}</p>
+  <span class="hero-eyebrow"><a href="../">{{ locale_slot(t("recipes.heading"), "recipes.heading") }}</a></span>
+  <h1>{{ locale_slot(t("recipes.corruptions_heading"), "recipes.corruptions_heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("recipes.corruptions_subtitle"), "recipes.corruptions_subtitle") }}</p>
 </section>
 
-<input id="page-search" class="search-input" type="search" placeholder="{{ t('recipes.corruptions_search_placeholder') }}" style="margin-bottom:20px" />
-<div class="recipe-filter-bar" aria-label="{{ t('recipes.corruptions_filters_aria') }}">
-  <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ t("common.all") }}</button>
+<input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('recipes.corruptions_search_placeholder'), 'recipes.corruptions_search_placeholder') }}" style="margin-bottom:20px" />
+<div class="recipe-filter-bar" aria-label="{{ locale_slot(t('recipes.corruptions_filters_aria'), 'recipes.corruptions_filters_aria') }}">
+  <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ locale_slot(t("common.all"), "common.all") }}</button>
   {% for filter in page.filters %}
-  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ t_or("recipes.filter." ~ filter.value|replace("-", "_"), filter.label) }} <span class="filter-count">{{ filter.count }}</span></button>
+  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ locale_slot(t_or("recipes.filter." ~ filter.value|replace("-", "_"), filter.label), "recipes.filter", filter.value) }} <span class="filter-count">{{ filter.count }}</span></button>
   {% endfor %}
 </div>
 {% set sections = page.sections if page.sections is defined else [
@@ -23,30 +23,32 @@
 <div class="recipe-groups">
   {% for section in sections %}
   {% if section.summaries %}
-  <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.id }}" data-search="{{ section.title }}">
+  <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.id }}" data-search="{{ locale_slot(section.title, 'recipes.corruptions.section', section.id, 'title') }}">
     <div class="recipe-group-head">
       <div>
-        <h2>{{ section.title }}</h2>
-        <p class="recipe-group-desc">{{ t("recipes.corruptions_group_desc") }}</p>
+        <h2>{{ locale_slot(section.title, 'recipes.corruptions.section', section.id, 'title') }}</h2>
+        <p class="recipe-group-desc">{{ locale_slot(t("recipes.corruptions_group_desc"), "recipes.corruptions_group_desc", section.id) }}</p>
       </div>
-      <span class="recipe-group-count">{{ t("recipes.cards_count", count=section.summaries|length) }}</span>
+      <span class="recipe-group-count">{{ locale_slot(t("recipes.cards_count", count=section.summaries|length), "recipes.cards_count", section.id) }}</span>
     </div>
     <div class="corruption-summary-grid">
       {% for summary in section.summaries %}
-      <article class="corruption-summary-card" data-filter-tags="{{ summary.filter_tags }}" data-search="{{ summary.search_text }}">
+      {% set si = loop.index0 %}
+      <article class="corruption-summary-card" data-filter-tags="{{ summary.filter_tags }}" data-search="{{ locale_slot(summary.search_text, 'recipes.corruptions', section.id, si, 'search') }}">
         <div class="corruption-summary-head">
-          <h3>{{ summary.title }}</h3>
-          <span>{{ t("recipes.outcomes_count", count=summary.outcomes|length) }}</span>
+          <h3>{{ locale_slot(summary.title, 'recipes.corruptions', section.id, si, 'title') }}</h3>
+          <span>{{ locale_slot(t("recipes.outcomes_count", count=summary.outcomes|length), 'recipes.corruptions', section.id, si, 'count') }}</span>
         </div>
         <div class="table-wrap">
           <table class="corruption-summary-table">
-            <thead><tr><th>{{ t("recipes.th_chance") }}</th><th>{{ t("recipes.th_outcome") }}</th><th>{{ t("recipes.th_roll") }}</th></tr></thead>
+            <thead><tr><th>{{ locale_slot(t("recipes.th_chance"), 'recipes.th_chance', section.id, si, 'header') }}</th><th>{{ locale_slot(t("recipes.th_outcome"), 'recipes.th_outcome', section.id, si, 'header') }}</th><th>{{ locale_slot(t("recipes.th_roll"), 'recipes.th_roll', section.id, si, 'header') }}</th></tr></thead>
             <tbody>
               {% for outcome in summary.outcomes %}
-              <tr data-filter-tags="{{ summary.filter_tags }}" data-search="{{ summary.title }} {{ outcome.label }} {{ outcome.detail }} {{ outcome.chance }}">
-                <td><strong>{{ outcome.chance }}</strong></td>
-                <td>{{ outcome.label }}{% if outcome.detail %}<br><span class="muted">{{ outcome.detail }}</span>{% endif %}</td>
-                <td><code>{{ outcome.range }}</code></td>
+              {% set oi = loop.index0 %}
+              <tr data-filter-tags="{{ summary.filter_tags }}" data-search="{{ locale_slot(summary.title ~ ' ' ~ outcome.label ~ ' ' ~ outcome.detail ~ ' ' ~ outcome.chance, 'recipes.corruptions', section.id, si, oi, 'search') }}">
+                <td><strong>{{ locale_slot(outcome.chance, 'recipes.corruptions', section.id, si, oi, 'chance') }}</strong></td>
+                <td>{{ locale_slot(outcome.label, 'recipes.corruptions', section.id, si, oi, 'label') }}{% if outcome.detail %}<br><span class="muted">{{ locale_slot(outcome.detail, 'recipes.corruptions', section.id, si, oi, 'detail') }}</span>{% endif %}</td>
+                <td><code>{{ locale_slot(outcome.range, 'recipes.corruptions', section.id, si, oi, 'range') }}</code></td>
               </tr>
               {% endfor %}
             </tbody>
