@@ -101,10 +101,14 @@ def reset_skill_domain_cache() -> None:
     _skill_analysis_calls = 0
 
 
+def _norm_root(path: str) -> str:
+    return os.path.abspath(path) if path else ""
+
+
 def _skill_domain_key(repo: D2RepositoryProtocol) -> Tuple[str, ...]:
     roots = (
-        os.path.abspath(getattr(repo, "mpq_path", "") or ""),
-        os.path.abspath(getattr(repo, "supplemental_path", "") or ""),
+        _norm_root(getattr(repo, "mpq_path", "") or ""),
+        _norm_root(getattr(repo, "supplemental_path", "") or ""),
     )
     snapshot = get_source_snapshot(
         getattr(repo, "mpq_path", ""),

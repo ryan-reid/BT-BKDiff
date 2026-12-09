@@ -276,6 +276,16 @@ class TestItemDomain(unittest.TestCase):
                     checked += 1
             self.assertGreater(checked, 0)
 
+    def test_identities_are_unique_within_each_family(self):
+        if not _retail_available():
+            self.skipTest("pinned retail data not available")
+        repo = D2Repository(str(_retail()), locale="enUS")
+        domain = get_item_domain_service(repo).analyze()
+        for family, records in domain.items():
+            identities = [rec["identity"] for rec in records]
+            self.assertEqual(len(identities), len(set(identities)), f"{family} has duplicate identities")
+            self.assertTrue(all(rec.get("base_identity") for rec in records), family)
+
 
 if __name__ == "__main__":
     unittest.main()
