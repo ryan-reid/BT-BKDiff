@@ -1,0 +1,117 @@
+"""Page models with stable translation bindings (wiki pipeline 4/6).
+
+A page model separates the *stable* facts of a page (identity, route, comparison
+state, sort/filter keys, revision identity) from the *localized* text and
+attribute values, which are carried as explicit keyed bindings.  The same model
+therefore drives every locale, and the publisher can enumerate bindings and
+detect duplicate keys or unresolved required fields.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Tuple
+
+from d2lib.wiki.item_helpers import item_identity
+
+#: A binding key identifies (entity identity, field, occurrence).
+BindingKey = Tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class Binding:
+    """One localized value bound to a stable key."""
+
+    key: BindingKey
+    value: str
+    kind: str = "text"  # "text" | "attr"
+
+
+@dataclass
+class PageModel:
+    """Stable page facts plus a set of localized bindings."""
+
+    identity: str
+    family: str
+    route: str
+    status: str
+    sort_key: str
+    filter_keys: Tuple[Any, ...]
+    revision_id: str
+    bindings: Dict[BindingKey, Binding] = field(default_factory=dict)
+    required_bindings: Tuple[BindingKey, ...] = ()
+
+    def add_binding(self, key: Iterable[Any], value: Any, kind: str = "text") -> None:
+        """Bind a localized value; duplicate keys raise (they are ambiguous)."""
+        clean = tuple(key)
+        if clean in self.bindings:
+            raise ValueError(f"Duplicate binding key {clean!r}")
+        self.bindings[clean] = Binding(clean, str(value), kind)
+
+    def collect_bindings(self) -> List[Binding]:
+        """All bindings in a stable order, for publisher enumeration."""
+        return sorted(self.bindings.values(), key=lambda b: (b.key, b.kind))
+
+    def unresolved(self) -> List[BindingKey]:
+        """Required bindings that were never provided."""
+        return [key for key in self.required_bindings if key not in self.bindings]
+
+    def stable(self) -> Dict[str, Any]:
+        """The locale-neutral model fields (no localized text)."""
+        return {
+            "identity": self.identity,
+            "family": self.family,
+            "route": self.route,
+            "status": self.status,
+            "sort_key": self.sort_key,
+            "filter_keys": list(self.filter_keys),
+            "revision_id": self.revision_id,
+        }
+
+
+def build_item_page_model(
+    entry: Dict[str, Any],
+    family: str,
+    *,
+    route: str = "",
+    status: str = "",
+) -> PageModel:
+    """Build a page model from an analyzed item entry.
+
+    Stable facts come from canonical fields; localized labels become bindings.
+    """
+    identity = str(item_identity(entry, family) or entry.get("id") or entry.get("identity") or "")
+    sort_key = str(
+        entry.get("canonical_name")
+        or entry.get("display_name")
+        or entry.get("name")
+        or identity
+        or ""
+    ).casefold()
+    raw_row = entry.get("raw_row") or {}
+    revision_id = str(raw_row.get("Name" if family == "runeword" else "index", "")).strip()
+
+    filter_keys: Tuple[Any, ...] = (
+        str(entry.get("item_type_code", "")).strip(),
+        str(raw_row.get("set", "")).strip() if family == "set" else "",
+    )
+
+    model = PageModel(
+        identity=identity,
+        family=family,
+        route=route,
+        status=status,
+        sort_key=sort_key,
+        filter_keys=filter_keys,
+        revision_id=revision_id,
+    )
+
+    # Localized text bindings (canonical values here; per-locale resolution is a
+    # separate pass in the publisher).
+    model.add_binding((identity, "title"), entry.get("display_name") or entry.get("name") or identity, "text")
+    model.add_binding((identity, "summary"), "", "text")
+    for occurrence, prop in enumerate(entry.get("properties", [])):
+        text = str(prop.get("resolved_text", "")).strip()
+        if text:
+            model.add_binding((identity, "property", occurrence), text, "text")
+    return model
