@@ -49,12 +49,13 @@ class GameStringCatalog:
         for mod_string_dir in self._candidate_string_dirs():
             if os.path.exists(mod_string_dir):
                 ordered_dirs.append(mod_string_dir)
-        for retail_string_dir in (
-            os.path.join(self.supplemental_path, "local", "lng", "strings"),
-            os.path.join(self.supplemental_path, "strings"),
-        ):
-            if os.path.exists(retail_string_dir):
-                ordered_dirs.append(retail_string_dir)
+        if self.supplemental_path:
+            for retail_string_dir in (
+                os.path.join(self.supplemental_path, "local", "lng", "strings"),
+                os.path.join(self.supplemental_path, "strings"),
+            ):
+                if os.path.exists(retail_string_dir):
+                    ordered_dirs.append(retail_string_dir)
 
         committed_lower_from_prev_dirs: set[str] = set()
         committed_exact_from_prev_dirs: set[str] = set()

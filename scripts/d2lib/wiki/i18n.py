@@ -190,41 +190,52 @@ class WikiTranslator:
         self.locale = str(locale or "enUS").strip() or "enUS"
         self.locales_dir = locales_dir or DEFAULT_LOCALES_DIR
 
-        game_strings: Dict[str, Tuple[str, str]] = {}
-        resolved_map: Dict[str, str] = {}
+        enus = _load_locale_file(self.locales_dir, "enUS")
+
         if resolved_strings is not None:
-            resolved_map = {str(key): str(value) for key, value in resolved_strings.items()}
-        elif repo is not None:
-            for ui_key, (d2_key, strip_suffix) in D2_UI_STRING_KEYS.items():
-                # Keep canonical enUS catalog overrides (e.g. compact "Def"/"Req Lvl") intact.
-                if self.locale == "enUS" and ui_key in _load_locale_file(self.locales_dir, "enUS"):
-                    continue
-                localized = resolve_localized_string(repo, d2_key)
-                if not localized:
-                    continue
-                if strip_suffix:
-                    localized = _strip_stat_label(localized)
-                if localized:
-                    game_strings[ui_key] = (localized, d2_key)
+            # Cache path: enUS fallback + pre-resolved strings; no repo/locale lookup.
+            self.catalog = TranslationCatalog(self.locale, self.locales_dir, load_locale=False)
+            for key, value in resolved_strings.items():
+                self.catalog.add_resolved(str(key), str(value))
+        else:
+            game_strings: Dict[str, Tuple[str, str]] = {}
+            if repo is not None:
+                for ui_key, (d2_key, strip_suffix) in D2_UI_STRING_KEYS.items():
+                    # Keep canonical enUS catalog overrides (e.g. compact "Def"/"Req Lvl") intact.
+                    if self.locale == "enUS" and ui_key in enus:
+                        continue
+                    localized = resolve_localized_string(repo, d2_key)
+                    if not localized:
+                        continue
+                    if strip_suffix:
+                        localized = _strip_stat_label(localized)
+                    if localized:
+                        game_strings[ui_key] = (localized, d2_key)
+            self.catalog = TranslationCatalog(self.locale, self.locales_dir, game_strings=game_strings)
 
-        self.catalog = TranslationCatalog(self.locale, self.locales_dir, game_strings=game_strings)
-        for key, value in resolved_map.items():
-            self.catalog.add_game_string(key, value, "resolved")
-
-        self.fallback_strings: Dict[str, str] = _load_locale_file(self.locales_dir, "enUS")
+        self.fallback_strings: Dict[str, str] = enus
         self.strings: Dict[str, str] = {
             key: message.value for key, message in self.catalog.entries.items()
         }
 
     def t(self, key: str, **kwargs: Any) -> str:
-        return self.catalog.resolve(key, **kwargs)
+        value = self.catalog.resolve(key, **kwargs)
+        # Preserve the legacy empty-value fallback to the enUS value/key.
+        if value:
+            return value
+        return self.fallback_strings.get(key) or key
 
     def t_or(self, key: str, fallback: str, **kwargs: Any) -> str:
         en_canonical = self.fallback_strings.get(key)
         if self.locale == "enUS" or (en_canonical is not None and fallback != en_canonical):
             template = fallback
         else:
-            template = self.strings.get(key) or en_canonical or fallback
+            entry = self.catalog.message(key)
+            if entry is None:
+                self.catalog.missing_keys.add(key)
+                template = en_canonical or fallback
+            else:
+                template = entry.value or en_canonical or fallback
         if not kwargs:
             return template
         return template.format_map(_SafeFormatDict(kwargs))
@@ -242,7 +253,7 @@ class WikiTranslator:
     def js_catalog(self, new_label: str = "BKDiablo", old_label: str = "Retail") -> Dict[str, str]:
         catalog: Dict[str, str] = {}
         for key in JS_UI_KEYS:
-            value = self.strings.get(key) or self.fallback_strings.get(key) or key
+            value = self.catalog.resolve(key)
             if key == "status.mod_only" and new_label:
                 value = value.format_map(_SafeFormatDict({"new_label": new_label, "old_label": old_label}))
             catalog[key] = value

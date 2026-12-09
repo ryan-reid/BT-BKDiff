@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
+import string
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-_PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_FORMATTER = string.Formatter()
 
 
 class _SafeFormatDict(dict):
@@ -34,13 +34,17 @@ class CatalogMessage:
 
     @property
     def is_formatted(self) -> bool:
-        """True when the value contains named ``{placeholders}``."""
-        return "{" in self.value
+        """True when the value contains a real named placeholder (not escaped braces)."""
+        return bool(self.placeholders())
 
     def placeholders(self) -> Tuple[str, ...]:
         """Named placeholders in the message, in first-occurrence order."""
+        try:
+            fields = [field for _, field, _, _ in _FORMATTER.parse(self.value) if field]
+        except ValueError:
+            return ()
         seen: List[str] = []
-        for name in _PLACEHOLDER_RE.findall(self.value):
+        for name in fields:
             if name not in seen:
                 seen.append(name)
         return tuple(seen)
@@ -64,6 +68,8 @@ class TranslationCatalog:
         locale: str,
         locales_dir: str,
         game_strings: Optional[Dict[str, Tuple[str, str]]] = None,
+        *,
+        load_locale: bool = True,
     ) -> None:
         self.locale = str(locale or "enUS").strip() or "enUS"
         self.locales_dir = locales_dir
@@ -76,7 +82,7 @@ class TranslationCatalog:
         if game_strings:
             for key, (value, d2_key) in game_strings.items():
                 self.add_game_string(key, value, d2_key)
-        if self.locale != "enUS":
+        if load_locale and self.locale != "enUS":
             self._load_locale(self.locale)
 
     # -- loading --------------------------------------------------------
@@ -99,6 +105,10 @@ class TranslationCatalog:
         """Add a game-string reference, preserving its source identity/key."""
         self.entries[str(key)] = CatalogMessage(str(key), str(value), f"game:{d2_key}")
 
+    def add_resolved(self, key: str, value: str) -> None:
+        """Add a pre-resolved UI string (cache path), tagged with ``resolved``."""
+        self.entries[str(key)] = CatalogMessage(str(key), str(value), "resolved")
+
     # -- resolution -----------------------------------------------------
 
     def resolve(self, key: str, **kwargs: Any) -> str:
@@ -115,7 +125,7 @@ class TranslationCatalog:
         entry = self.entries.get(key)
         if entry is None:
             self.missing_keys.add(key)
-            return fallback.format(**kwargs) if kwargs else fallback
+            return fallback.format_map(_SafeFormatDict(kwargs)) if kwargs else fallback
         if self.locale != "enUS" and entry.source == "catalog:enUS.json":
             self.fallback_keys.add(key)
         return entry.format(**kwargs)
@@ -156,12 +166,12 @@ class TranslationCatalog:
         return len(self.fallback_keys)
 
     def malformed_placeholders(self) -> Dict[str, str]:
-        """Entries whose template cannot be safely formatted (unbalanced braces)."""
+        """Entries with unbalanced braces (``string.Formatter`` parse errors)."""
         malformed: Dict[str, str] = {}
         for key, entry in sorted(self.entries.items()):
             try:
-                entry.value.format_map(_SafeFormatDict({}))
-            except (ValueError, IndexError, KeyError) as exc:
+                list(_FORMATTER.parse(entry.value))
+            except ValueError as exc:
                 malformed[key] = str(exc)
         return malformed
 
