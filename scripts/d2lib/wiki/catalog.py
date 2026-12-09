@@ -38,9 +38,17 @@ class CatalogMessage:
         return bool(self.placeholders())
 
     def placeholders(self) -> Tuple[str, ...]:
-        """Named placeholders in the message, in first-occurrence order."""
+        """Named placeholders in the message, in first-occurrence order.
+
+        Positional placeholders (``{}`` / ``{0}``) are excluded — they are not
+        valid named bindings for ``format_map``.
+        """
         try:
-            fields = [field for _, field, _, _ in _FORMATTER.parse(self.value) if field]
+            fields = [
+                field
+                for _, field, _, _ in _FORMATTER.parse(self.value)
+                if field and not field.isdigit()
+            ]
         except ValueError:
             return ()
         seen: List[str] = []
@@ -166,13 +174,21 @@ class TranslationCatalog:
         return len(self.fallback_keys)
 
     def malformed_placeholders(self) -> Dict[str, str]:
-        """Entries with unbalanced braces (``string.Formatter`` parse errors)."""
+        """Entries with unbalanced braces or positional placeholders.
+
+        Positional placeholders (``{}`` / ``{0}``) are unsupported by
+        ``str.format_map`` and are reported so they can be fixed to named
+        bindings.
+        """
         malformed: Dict[str, str] = {}
         for key, entry in sorted(self.entries.items()):
             try:
-                list(_FORMATTER.parse(entry.value))
+                parts = list(_FORMATTER.parse(entry.value))
             except ValueError as exc:
                 malformed[key] = str(exc)
+                continue
+            if any(field is not None and (field == "" or field.isdigit()) for _, field, _, _ in parts):
+                malformed[key] = "positional placeholder (unsupported by format_map)"
         return malformed
 
     def diagnostics(self) -> Dict[str, Any]:

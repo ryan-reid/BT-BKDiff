@@ -130,6 +130,19 @@ class TestTranslationCatalog(unittest.TestCase):
             # Translators can reorder named arguments without touching the template shape.
             self.assertEqual("Alice Hello", cat.resolve("greeting", salutation="Hello", name="Alice"))
 
+    def test_positional_placeholders_are_flagged_not_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "locales"
+            _write_catalog(root, "enUS", {"pos": "hello {}", "idx": "{0} items", "named": "{n} items"})
+            cat = TranslationCatalog("enUS", str(root))
+            self.assertEqual((), cat.message("pos").placeholders())
+            self.assertEqual((), cat.message("idx").placeholders())
+            self.assertEqual(("n",), cat.message("named").placeholders())
+            malformed = cat.malformed_placeholders()
+            self.assertIn("pos", malformed)
+            self.assertIn("idx", malformed)
+            self.assertNotIn("named", malformed)
+
     def test_validate_required_reports_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "locales"

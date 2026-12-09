@@ -223,7 +223,10 @@ class WikiTranslator:
         # Preserve the legacy empty-value fallback to the enUS value/key.
         if value:
             return value
-        return self.fallback_strings.get(key) or key
+        if self.locale != "enUS":
+            self.catalog.fallback_keys.add(key)
+        template = self.fallback_strings.get(key) or key
+        return template.format_map(_SafeFormatDict(kwargs)) if kwargs else template
 
     def t_or(self, key: str, fallback: str, **kwargs: Any) -> str:
         en_canonical = self.fallback_strings.get(key)
@@ -235,6 +238,8 @@ class WikiTranslator:
                 self.catalog.missing_keys.add(key)
                 template = en_canonical or fallback
             else:
+                if self.locale != "enUS" and entry.source == "catalog:enUS.json":
+                    self.catalog.fallback_keys.add(key)
                 template = entry.value or en_canonical or fallback
         if not kwargs:
             return template
