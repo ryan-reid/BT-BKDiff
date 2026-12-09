@@ -5,6 +5,7 @@ import os
 from typing import Any, Dict, Optional, Tuple
 
 from d2lib.repository import D2RepositoryProtocol, resolve_localized_string
+from d2lib.wiki.catalog import TranslationCatalog
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 D2LIB_DIR = os.path.dirname(MODULE_DIR)
@@ -188,18 +189,15 @@ class WikiTranslator:
     ):
         self.locale = str(locale or "enUS").strip() or "enUS"
         self.locales_dir = locales_dir or DEFAULT_LOCALES_DIR
-        self.fallback_strings: Dict[str, str] = _load_locale_file(self.locales_dir, "enUS")
-        self.strings: Dict[str, str] = dict(self.fallback_strings)
 
+        game_strings: Dict[str, Tuple[str, str]] = {}
+        resolved_map: Dict[str, str] = {}
         if resolved_strings is not None:
-            for key, value in resolved_strings.items():
-                self.strings[str(key)] = str(value)
-            return
-
-        if repo is not None:
+            resolved_map = {str(key): str(value) for key, value in resolved_strings.items()}
+        elif repo is not None:
             for ui_key, (d2_key, strip_suffix) in D2_UI_STRING_KEYS.items():
                 # Keep canonical enUS catalog overrides (e.g. compact "Def"/"Req Lvl") intact.
-                if self.locale == "enUS" and ui_key in self.fallback_strings:
+                if self.locale == "enUS" and ui_key in _load_locale_file(self.locales_dir, "enUS"):
                     continue
                 localized = resolve_localized_string(repo, d2_key)
                 if not localized:
@@ -207,17 +205,19 @@ class WikiTranslator:
                 if strip_suffix:
                     localized = _strip_stat_label(localized)
                 if localized:
-                    self.strings[ui_key] = localized
+                    game_strings[ui_key] = (localized, d2_key)
 
-        if self.locale != "enUS":
-            locale_overrides = _load_locale_file(self.locales_dir, self.locale)
-            self.strings.update(locale_overrides)
+        self.catalog = TranslationCatalog(self.locale, self.locales_dir, game_strings=game_strings)
+        for key, value in resolved_map.items():
+            self.catalog.add_game_string(key, value, "resolved")
+
+        self.fallback_strings: Dict[str, str] = _load_locale_file(self.locales_dir, "enUS")
+        self.strings: Dict[str, str] = {
+            key: message.value for key, message in self.catalog.entries.items()
+        }
 
     def t(self, key: str, **kwargs: Any) -> str:
-        template = self.strings.get(key) or self.fallback_strings.get(key) or key
-        if not kwargs:
-            return template
-        return template.format_map(_SafeFormatDict(kwargs))
+        return self.catalog.resolve(key, **kwargs)
 
     def t_or(self, key: str, fallback: str, **kwargs: Any) -> str:
         en_canonical = self.fallback_strings.get(key)
