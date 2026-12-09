@@ -1,11 +1,14 @@
 """Tests for page models with stable translation bindings (wiki pipeline 4/6)."""
 
+import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from d2lib.wiki.page_model import Binding, PageModel, build_item_index_model, build_item_page_model
 
@@ -131,6 +134,41 @@ class TestPageModel(unittest.TestCase):
         self.assertEqual("Test Item", en_bound[("unique|test-item", "title")])
         self.assertEqual("테스트 아이템", ko_bound[("unique|test-item", "title")])
         self.assertEqual("+1 Strength", en_bound[("unique|test-item", "property", 0)])
+
+    def test_multilocale_builds_yield_identical_stable_models(self):
+        from test_multilocale_wiki_build import _seed_frozen_dataset
+        from d2lib.wiki.generator import WikiGenerator
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk = os.path.join(tmp, "bk_data")
+            rt = os.path.join(tmp, "rt_data")
+            _seed_frozen_dataset(bk, variant="bk")
+            _seed_frozen_dataset(rt, variant="rt")
+
+            stable_by_locale = {}
+            for locale in ("enUS", "koKR", "deDE"):
+                site = WikiGenerator(
+                    item_db_dir=None,
+                    skill_tree_dir="",
+                    output_dir=os.path.join(tmp, "out", locale),
+                    old_item_db_dir=None,
+                    game_data_dir=bk,
+                    retail_data_dir=rt,
+                    locale=locale,
+                ).build_site()
+                index_content = next(
+                    df["content"] for df in site.get("data_files", [])
+                    if df.get("relative_path") == "data/items-index.json"
+                )
+                index = json.loads(index_content)
+                stable = []
+                for entry in index:
+                    family = str(entry.get("identity", "")).split("|")[0]
+                    stable.append(build_item_index_model(entry, family).stable())
+                stable_by_locale[locale] = stable
+
+        self.assertEqual(stable_by_locale["enUS"], stable_by_locale["koKR"])
+        self.assertEqual(stable_by_locale["enUS"], stable_by_locale["deDE"])
 
 
 if __name__ == "__main__":
