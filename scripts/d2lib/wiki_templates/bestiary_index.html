@@ -15,6 +15,7 @@
   
   <div class="monster-list">
     {% for group in groups %}
+    {% set gi = loop.index0 %}
     <div class="table-wrap">
       <table class="monster-table">
         <thead>
@@ -30,24 +31,24 @@
         <tbody>
           {% for monster in group.monsters %}
           {% set mi = loop.index0 %}
-          <tr data-search="{{ locale_slot(monster.name ~ ' ' ~ monster.id ~ ' ' ~ monster.immunities_hell|join(' ') ~ ' ' ~ monster.immunity_labels_hell|default([])|join(' ') ~ ' ' ~ monster.immunity_details_hell|default([])|map(attribute='label')|join(' ') ~ ' ' ~ monster.spawn_areas|join(' '), 'bestiary', mi, 'search') }}">
+          <tr data-search="{{ locale_slot(monster.name ~ ' ' ~ monster.id ~ ' ' ~ monster.immunities_hell|join(' ') ~ ' ' ~ monster.immunity_labels_hell|default([])|join(' ') ~ ' ' ~ monster.immunity_details_hell|default([])|map(attribute='label')|join(' ') ~ ' ' ~ monster.spawn_areas|join(' '), 'bestiary', gi, mi, 'search') }}">
             <td class="monster-name-cell">
-              <strong>{{ locale_slot(monster.name, 'bestiary', mi, 'name') }}</strong>
+              <strong>{{ locale_slot(monster.name, 'bestiary', gi, mi, 'name') }}</strong>
               {% if monster.is_boss %}
-              <span class="badge badge-elite">{{ locale_slot(t("bestiary.boss"), 'bestiary', mi, 'boss') }}</span>
+              <span class="badge badge-elite">{{ locale_slot(t("bestiary.boss"), 'bestiary', gi, mi, 'boss') }}</span>
               {% endif %}
             </td>
-            <td>{{ locale_slot(monster.level_norm ~ ' / ' ~ monster.level_nm ~ ' / ' ~ monster.level_hell, 'bestiary', mi, 'levels') }}</td>
-            <td>{{ locale_slot(monster.hp_hell, 'bestiary', mi, 'hp') }}</td>
+            <td>{{ locale_slot(monster.level_norm ~ ' / ' ~ monster.level_nm ~ ' / ' ~ monster.level_hell, 'bestiary', gi, mi, 'levels') }}</td>
+            <td>{{ locale_slot(monster.hp_hell, 'bestiary', gi, mi, 'hp') }}</td>
             <td>
               <div class="immunity-list">
                 {% if monster.immunity_details_hell %}
                   {% for immunity in monster.immunity_details_hell %}
-                  <span class="immunity-chip im-{{ immunity.code }}" title="{{ locale_slot(immunity.immunity_label, 'bestiary', mi, 'immunity', loop.index0, 'title') }}">{{ locale_slot(immunity.immunity_label, 'bestiary', mi, 'immunity', loop.index0, 'label') }}</span>
+                  <span class="immunity-chip im-{{ immunity.code }}" title="{{ locale_slot(immunity.immunity_label, 'bestiary', gi, mi, 'immunity', loop.index0, 'title') }}">{{ locale_slot(immunity.immunity_label, 'bestiary', gi, mi, 'immunity', loop.index0, 'label') }}</span>
                   {% endfor %}
                 {% elif monster.immunities_hell %}
                   {% for immunity in monster.immunities_hell %}
-                  <span class="immunity-chip im-{{ immunity }}">{{ locale_slot(immunity, 'bestiary', mi, 'immunity', loop.index0, 'label') }}</span>
+                  <span class="immunity-chip im-{{ immunity }}">{{ locale_slot(immunity, 'bestiary', gi, mi, 'immunity', loop.index0, 'label') }}</span>
                   {% endfor %}
                 {% else %}
                 <span class="text-muted">-</span>
@@ -55,18 +56,18 @@
               </div>
             </td>
             <td class="spawn-areas-cell">
-              <small>{{ locale_slot(monster.spawn_areas|join(', '), 'bestiary', mi, 'spawn_areas') }}</small>
+              <small>{{ locale_slot(monster.spawn_areas|join(', '), 'bestiary', gi, mi, 'spawn_areas') }}</small>
             </td>
             <td>
               {% if monster.status == "added" %}
-              <span class="item-card-status is-added">{{ locale_slot(t("status.mod_only", new_label=new_label), 'bestiary', mi, 'status') }}</span>
+              <span class="item-card-status is-added">{{ locale_slot(t("status.mod_only", new_label=new_label), 'bestiary', gi, mi, 'status') }}</span>
               {% elif monster.status == "modified" %}
-              <span class="item-card-status is-modified">{{ locale_slot(t("status.changed"), 'bestiary', mi, 'status') }}</span>
+              <span class="item-card-status is-modified">{{ locale_slot(t("status.changed"), 'bestiary', gi, mi, 'status') }}</span>
               {% else %}
               <span class="text-muted">-</span>
               {% endif %}
               {% if monster.changed_fields %}
-              <br/><small>{{ locale_slot(monster.changed_fields|join(', '), 'bestiary', mi, 'changed_fields') }}</small>
+              <br/><small>{{ locale_slot(monster.changed_fields|join(', '), 'bestiary', gi, mi, 'changed_fields') }}</small>
               {% endif %}
             </td>
           </tr>

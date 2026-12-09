@@ -18,7 +18,6 @@
 
 <section class="content-section">
   <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('references.search_placeholder'), 'references.search_placeholder') }}" />
-  {% set open_cta = locale_slot(t("references.open_cta"), "references.open_cta") %}
   <div class="card-grid two-up">
     {% for page in pages %}
     {% set gk = "references.group." ~ page.slug|replace("-", "_") %}
@@ -26,7 +25,7 @@
       <h3>{{ locale_slot(t_or(gk ~ ".title", page.title), 'references', page.slug, 'title') }}</h3>
       <p>{{ locale_slot(t_or(gk ~ ".desc", page.description), 'references', page.slug, 'desc') }}</p>
       <span class="portal-count">{{ locale_slot(t("references.card_counts", rows=page.row_count, tables=page.source_tables|length), 'references', page.slug, 'counts') }}</span>
-      <span class="link-card-cta">{{ open_cta }}</span>
+      <span class="link-card-cta">{{ locale_slot(t("references.open_cta"), 'references', page.slug, 'open') }}</span>
     </a>
     {% endfor %}
     <a class="link-card" href="{{ site_root }}references/raw-coverage/" data-search="raw coverage all txt tables">

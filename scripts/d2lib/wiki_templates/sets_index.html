@@ -55,7 +55,7 @@
         {% endfor %}
 
         {% if item.base_stats %}
-        <div class="sp-sep">{{ locale_slot(t("common.base_stats"), "common.base_stats") }}</div>
+        <div class="sp-sep">{{ locale_slot(t("common.base_stats"), 'set', set_slug, mi, 'base_stats_sep') }}</div>
         {% for r in item.base_stats %}
         {% set label = t_stat(r) %}
         <div class="sp-row">
@@ -66,7 +66,7 @@
         {% endif %}
 
         {% if comp.property_rows %}
-        <div class="sp-sep">{{ locale_slot(t("common.properties"), "common.properties") }}</div>
+        <div class="sp-sep">{{ locale_slot(t("common.properties"), 'set', set_slug, mi, 'properties_sep') }}</div>
         {% for r in comp.property_rows %}
         <div class="sp-row">
           <span class="sp-cell is-{{ r.status }}">{{ locale_slot(comparison_cell_content("", r.old, r.new, "old", status=r.status), 'set.property', set_slug, mi, loop.index0, 'old', kind="html") }}</span>
@@ -81,7 +81,7 @@
 
     {% if set.set_bonuses %}
     <div class="set-bonuses">
-      <span class="set-bonuses-label">{{ locale_slot(t("sets.bonuses"), "sets.bonuses") }}</span>
+      <span class="set-bonuses-label">{{ locale_slot(t("sets.bonuses"), 'set', set_slug, 'bonuses_label') }}</span>
       <div class="table-wrap">
         <table class="set-bonus-table">
           <thead>

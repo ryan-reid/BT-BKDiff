@@ -23,7 +23,7 @@
 <div class="recipe-groups">
   {% for section in sections %}
   {% if section.summaries %}
-  <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.id }}" data-search="{{ locale_slot(section.title, 'recipes.corruptions.section', section.id, 'title') }}">
+  <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.id }}" data-search="{{ locale_slot(section.title, 'recipes.corruptions.section', section.id, 'search') }}">
     <div class="recipe-group-head">
       <div>
         <h2>{{ locale_slot(section.title, 'recipes.corruptions.section', section.id, 'title') }}</h2>

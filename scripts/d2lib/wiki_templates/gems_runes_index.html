@@ -47,7 +47,9 @@
         {% set comp = item.comparison %}
         {% set socket_search = [] %}
         {% for slot, effects in item.socket_effects.items() %}{% set _ = socket_search.append(slot ~ ' ' ~ effects|join(' ')) %}{% endfor %}
-        <div class="base-item-card" data-search="{{ locale_slot(item.name ~ ' ' ~ item.code ~ ' ' ~ item.description ~ ' ' ~ item.status ~ ' ' ~ socket_search|join(' '), 'gems', group_anchor, mi, 'search') }}">
+        {% set property_search = [] %}
+        {% for row in comp.property_rows %}{% set _ = property_search.append(row.label ~ ' ' ~ row.old ~ ' ' ~ row.new) %}{% endfor %}
+        <div class="base-item-card" data-search="{{ locale_slot(item.name ~ ' ' ~ item.code ~ ' ' ~ item.description ~ ' ' ~ item.status ~ ' ' ~ socket_search|join(' ') ~ ' ' ~ property_search|join(' '), 'gems', group_anchor, mi, 'search') }}">
           <div class="sp-head">
             {% if item.icon_src %}
             <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.name, 'gems', group_anchor, mi, 'name_alt') }}" width="30" height="40" loading="lazy" decoding="async" />
