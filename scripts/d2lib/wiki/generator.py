@@ -762,10 +762,11 @@ class WikiContentBuilder:
             "set": analyzer.analyze_set_item,
             "runeword": analyzer.analyze_runeword,
         }
+        family_tables = {"unique": "uniqueitems", "set": "setitems", "runeword": "runes"}
         for family in ITEM_FAMILIES:
+            rows = repo.get_excel_table(family_tables[family])
             for record in domain[family]:
-                row = repo.get_excel_table(record["source_table"])[record["source_order"]]
-                items[family].append(dict(methods[family](row)))
+                items[family].append(dict(methods[family](rows[record["source_order"]])))
         return items
 
     def _load_items(self, item_db_dir: Optional[str] = None) -> Dict[str, List[Dict[str, Any]]]:

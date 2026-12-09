@@ -7,6 +7,7 @@ labels, so it can be cached once per source snapshot and reused across locales.
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -23,12 +24,14 @@ class SkillDomainService:
     def __init__(self, repo: D2RepositoryProtocol) -> None:
         self.repo = repo
         self._records: Optional[Dict[str, Any]] = None
+        self._lock = threading.Lock()
 
     def analyze(self) -> Dict[str, Any]:
         """Return the cached records, computing them on first call."""
-        if self._records is None:
-            self._records = self._compute()
-            _bump_skill_analysis_calls()
+        with self._lock:
+            if self._records is None:
+                self._records = self._compute()
+                _bump_skill_analysis_calls()
         return self._records
 
     def _compute(self) -> Dict[str, Any]:
@@ -99,11 +102,15 @@ def reset_skill_domain_cache() -> None:
 
 
 def _skill_domain_key(repo: D2RepositoryProtocol) -> Tuple[str, ...]:
+    roots = (
+        os.path.abspath(getattr(repo, "mpq_path", "") or ""),
+        os.path.abspath(getattr(repo, "supplemental_path", "") or ""),
+    )
     snapshot = get_source_snapshot(
         getattr(repo, "mpq_path", ""),
         getattr(repo, "supplemental_path", ""),
     )
-    return tuple(snapshot.fingerprint(table) for table in SKILL_DOMAIN_TABLES)
+    return roots + tuple(snapshot.fingerprint(table) for table in SKILL_DOMAIN_TABLES)
 
 
 def get_skill_domain_service(repo: D2RepositoryProtocol) -> SkillDomainService:

@@ -9,7 +9,10 @@ domain-analysis calls.  Localized labels are produced in a separate pass.
 
 from __future__ import annotations
 
+import os
+import re
 import threading
+from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 from d2lib.models import ItemPropertySignature
@@ -27,10 +30,14 @@ from d2lib.wiki.item_helpers import should_include_item
 
 ITEM_FAMILIES: Tuple[str, ...] = ("unique", "set", "runeword")
 
+_FACET_ELEMENT_RE = re.compile(r"^(?:dmg|pierce|extra)-(ltng|cold|fire|pois|mag)$")
+
 #: Tables whose content drives item domain analysis (used as the cache key).
+#: Includes every table PropertyResolverService reads during property resolution.
 DOMAIN_TABLES: Tuple[str, ...] = (
     "uniqueitems", "setitems", "runes", "sets", "armor", "weapons", "misc",
     "itemtypes", "gems", "properties", "itemstatcost", "propertygroups", "skills",
+    "skilldesc", "charstats", "monstats", "montype", "states",
 )
 
 
@@ -101,14 +108,16 @@ class ItemDomainService:
                 self.set_members_by_set.setdefault(s_id, []).append(set_item_row)
         self.gems = {row["code"]: row for row in repo.get_excel_table("gems") if row.get("code")}
         self._records: Optional[Dict[str, List[ItemDomainRecord]]] = None
+        self._lock = threading.Lock()
 
     # -- public ---------------------------------------------------------
 
     def analyze(self) -> Dict[str, List[ItemDomainRecord]]:
         """Return the cached item records, computing them on first call."""
-        if self._records is None:
-            self._records = self._compute()
-            _bump_analysis_calls()
+        with self._lock:
+            if self._records is None:
+                self._records = self._compute()
+                _bump_analysis_calls()
         return self._records
 
     # -- helpers ---------------------------------------------------------
@@ -155,6 +164,45 @@ class ItemDomainService:
         resolved = resolve_property_sequence(self.resolver, raw_props)
         return [sig for sig in (self._signature(prop) for prop in resolved) if sig is not None]
 
+    def _discriminator(self, record: ItemDomainRecord) -> str:
+        """Mirror ``duplicate_item_discriminator`` from the raw slot codes."""
+        code = str(record.get("base_code", "")).strip().lower()
+        prop_codes = [str(p) for p in record.get("raw_prop_codes", []) if p]
+        element = ""
+        trigger = ""
+        for prop_code in prop_codes:
+            match = _FACET_ELEMENT_RE.match(prop_code)
+            if match and not element:
+                element = match.group(1)
+            elif prop_code == "death-skill" and not trigger:
+                trigger = "die"
+            elif prop_code == "levelup-skill" and not trigger:
+                trigger = "levelup"
+        if element and trigger:
+            return f"{code}:{element}-{trigger}" if code else f"{element}-{trigger}"
+        if code:
+            return code
+        return "+".join(sorted(prop_codes))
+
+    def _disambiguate(self, records: List[ItemDomainRecord], family: str) -> None:
+        counts = Counter(str(rec.get("identity", "")) for rec in records)
+        dup_ids = {key for key, value in counts.items() if value > 1}
+        seen: Dict[str, bool] = {}
+        for rec in records:
+            rec["base_identity"] = rec["identity"]
+            base = str(rec["identity"])
+            if base not in dup_ids:
+                continue
+            disc = self._discriminator(rec)
+            root = f"{base}|{disc}" if disc else base
+            final = root
+            suffix = 2
+            while final in seen:
+                final = f"{root}#{suffix}"
+                suffix += 1
+            seen[final] = True
+            rec["identity"] = final
+
     # -- family extraction ----------------------------------------------
 
     def _compute(self) -> Dict[str, List[ItemDomainRecord]]:
@@ -175,6 +223,8 @@ class ItemDomainService:
             record = self._domain_set_item(row, order)
             if record is not None:
                 records["set"].append(record)
+        for family in ITEM_FAMILIES:
+            self._disambiguate(records[family], family)
         return records
 
     def _domain_unique(self, row: Dict[str, str], order: int) -> Optional[ItemDomainRecord]:
@@ -196,6 +246,7 @@ class ItemDomainService:
             "level_req": str(row.get("lvl req", "")).strip(),
             "properties": properties,
             "base_name_key": self._base_name_key(item_code),
+            "raw_prop_codes": [str(code).strip().lower() for code, _, _, _ in raw_props],
         }
 
     def _domain_runeword(self, row: Dict[str, str], order: int) -> Optional[ItemDomainRecord]:
@@ -397,6 +448,7 @@ class ItemDomainService:
             "set_id": set_id,
             "set_name_key": self._set_name_key(set_id),
             "partial_set_bonuses": partial_bonuses if partial_bonuses else [],
+            "raw_prop_codes": [str(code).strip().lower() for code, _, _, _ in raw_props],
         }
 
 
@@ -426,11 +478,17 @@ def reset_domain_cache() -> None:
 
 
 def _domain_key(repo: D2RepositoryProtocol) -> Tuple[str, ...]:
+    # Include the source roots so distinct (possibly table-less) sources never
+    # collide on an all-empty fingerprint key.
+    roots = (
+        os.path.abspath(getattr(repo, "mpq_path", "") or ""),
+        os.path.abspath(getattr(repo, "supplemental_path", "") or ""),
+    )
     snapshot = get_source_snapshot(
         getattr(repo, "mpq_path", ""),
         getattr(repo, "supplemental_path", ""),
     )
-    return tuple(snapshot.fingerprint(table) for table in DOMAIN_TABLES)
+    return roots + tuple(snapshot.fingerprint(table) for table in DOMAIN_TABLES)
 
 
 def get_item_domain_service(repo: D2RepositoryProtocol) -> ItemDomainService:

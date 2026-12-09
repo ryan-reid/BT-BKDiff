@@ -484,7 +484,8 @@ class PropertyResolverService:
             desc_key = skill.get("skilldesc", "").strip().lower()
             if desc_key in self.skill_desc:
                 str_name_key = self.skill_desc[desc_key].get("str name", "").strip()
-                resolved = self.repo.get_string(str_name_key)
+                getter = self.repo.get_canonical_string if not self._localize else self.repo.get_string
+                resolved = getter(str_name_key)
                 if resolved:
                     return resolved
             return skill.get("skill", "").strip()
@@ -592,7 +593,7 @@ class PropertyResolverService:
                     if pos_text is not None:
                         return pos_text, self.label_from_template(in_sec_fmt), [1.0, float(seconds)], ""
                     if in_sec_fmt.count("%d") >= 2:
-                        if getattr(self.repo, "locale", "") == "jaJP" or "秒ごと" in in_sec_fmt:
+                        if (self._localize and getattr(self.repo, "locale", "") == "jaJP") or "秒ごと" in in_sec_fmt:
                             first, second = str(seconds), "1"
                         else:
                             first, second = "1", str(seconds)

@@ -92,9 +92,9 @@ class TestItemDomain(unittest.TestCase):
                 localized = methods[family](row)
 
                 self.assertEqual(
-                    rec["identity"],
+                    rec["base_identity"],
                     item_identity(localized, family),
-                    f"{family} identity mismatch",
+                    f"{family} base identity mismatch",
                 )
                 self.assertEqual(
                     [_prop_sig(p) for p in localized["properties"]],

@@ -41,18 +41,24 @@ def _entry_rune_signatures(record: Dict[str, Any]) -> Tuple[Tuple[str, Tuple[Any
     for rune_entry in record.get("rune_properties", []) or []:
         socket_group = str(rune_entry.get("socket_group") or "").strip().lower()
         for sig in rune_entry.get("properties", []):
-            if not str(sig.get("resolved_text", "")).strip():
+            # Structured ("struct") properties always carry a display value; only
+            # text-kind fallbacks can resolve to empty text.
+            if sig.get("kind") == "text" and not str(sig.get("resolved_text", "")).strip():
                 continue
             signatures.append((socket_group, _sig_tuple(sig)))
     return tuple(sorted(signatures))
 
 
+def _lower(values: List[str]) -> List[str]:
+    return [str(v).strip().lower() for v in values]
+
+
 def domain_entries_match(rec_new: Dict[str, Any], rec_old: Dict[str, Any], family: str) -> bool:
     """Locale-neutral "did this item change" check, mirroring ``entries_match``."""
     if family == "runeword":
-        if rec_new.get("runes") != rec_old.get("runes"):
+        if _lower(rec_new.get("runes", [])) != _lower(rec_old.get("runes", [])):
             return False
-        if rec_new.get("itype_codes") != rec_old.get("itype_codes"):
+        if _lower(rec_new.get("itype_codes", [])) != _lower(rec_old.get("itype_codes", [])):
             return False
         if str(rec_new.get("required_level", "")).strip() != str(rec_old.get("required_level", "")).strip():
             return False
@@ -67,6 +73,12 @@ def domain_entries_match(rec_new: Dict[str, Any], rec_old: Dict[str, Any], famil
             new_set = str(rec_new.get("set_id", "")).strip().lower()
             old_set = str(rec_old.get("set_id", "")).strip().lower()
             if (new_set or old_set) and new_set != old_set:
+                return False
+        else:
+            # No base code: fall back to locale-neutral base/type proxies.
+            if str(rec_new.get("level_req", "")).strip() != str(rec_old.get("level_req", "")).strip():
+                return False
+            if str(rec_new.get("item_type_code", "")).strip().lower() != str(rec_old.get("item_type_code", "")).strip().lower():
                 return False
 
     if _entry_property_signatures(rec_new) != _entry_property_signatures(rec_old):
