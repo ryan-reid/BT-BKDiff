@@ -135,6 +135,38 @@ class TestPageModel(unittest.TestCase):
         self.assertEqual("테스트 아이템", ko_bound[("unique|test-item", "title")])
         self.assertEqual("+1 Strength", en_bound[("unique|test-item", "property", 0)])
 
+    def test_index_model_captures_revision_and_comparison(self):
+        entry = {
+            "identity": "unique|test-item",
+            "title": "Test Item",
+            "href": "items/",
+            "status": "modified",
+            "item_group": "weapon",
+            "item_type": "melee",
+            "properties": [],
+            "history": {
+                "id": "unique:Test Item",
+                "coverage": "complete",
+                "first": {"kind": "added", "commit": "abc123", "short_commit": "abc", "url": "https://x/abc", "release": "1.0", "date": "Jan 1", "timestamp": 1},
+                "last_change": {"kind": "changed", "commit": "def456", "short_commit": "def", "url": "https://x/def", "release": "1.1", "date": "Feb 2", "timestamp": 2},
+            },
+            "stat_rows": [{"label": "Defense", "old": "10", "new": "12", "status": "changed"}],
+            "property_rows": [{"label": "Strength", "old": "", "new": "+1", "status": "added"}],
+        }
+        model = build_item_index_model(entry, "unique")
+        stable = model.stable()
+        self.assertEqual("complete", stable["revision"]["coverage"])
+        self.assertEqual("abc123", stable["revision"]["first"]["commit"])
+        self.assertNotIn("date", stable["revision"]["first"])  # dates are presentation
+        self.assertEqual(
+            [["stat_rows", 0, "changed"], ["property_rows", 0, "added"]],
+            stable["comparison_statuses"],
+        )
+        bound = {b.key: b.value for b in model.collect_bindings()}
+        self.assertEqual("Defense", bound[("unique|test-item", "stat_rows", 0, "label")])
+        self.assertEqual("12", bound[("unique|test-item", "stat_rows", 0, "new")])
+        self.assertEqual("+1", bound[("unique|test-item", "property_rows", 0, "new")])
+
     def test_multilocale_builds_yield_identical_stable_models(self):
         from test_multilocale_wiki_build import _seed_frozen_dataset
         from d2lib.wiki.generator import WikiGenerator

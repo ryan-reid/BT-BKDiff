@@ -40,6 +40,8 @@ class PageModel:
     revision_id: str
     bindings: Dict[BindingKey, Binding] = field(default_factory=dict)
     required_bindings: Tuple[BindingKey, ...] = ()
+    revision: Dict[str, Any] = field(default_factory=dict)
+    comparison_statuses: List[Tuple[str, int, str]] = field(default_factory=list)
 
     def add_binding(self, key: Iterable[Any], value: Any, kind: str = "text") -> None:
         """Bind a localized value; duplicate keys raise (they are ambiguous)."""
@@ -66,6 +68,8 @@ class PageModel:
             "sort_key": self.sort_key,
             "filter_keys": list(self.filter_keys),
             "revision_id": self.revision_id,
+            "revision": dict(self.revision),
+            "comparison_statuses": [list(row) for row in self.comparison_statuses],
         }
 
 
@@ -146,4 +150,32 @@ def build_item_index_model(page_entry: Dict[str, Any], family: str) -> PageModel
     model.add_binding((identity, "drop_level"), page_entry.get("drop_level_label") or "", "text")
     for occurrence, text in enumerate(page_entry.get("properties", []) or []):
         model.add_binding((identity, "property", occurrence), text, "text")
+
+    # Revision payload: stable commit/link facts (dates are presentation).
+    model.revision = {
+        "coverage": str(history.get("coverage") or ""),
+        "first": _event_stable(history.get("first")),
+        "last_change": _event_stable(history.get("last_change")),
+    }
+
+    # Comparison rows: status is stable; label/old/new are localized bindings.
+    for kind in ("stat_rows", "property_rows"):
+        for occurrence, row in enumerate(page_entry.get(kind, []) or []):
+            model.comparison_statuses.append((kind, occurrence, str(row.get("status") or "")))
+            model.add_binding((identity, kind, occurrence, "label"), row.get("label") or "", "text")
+            model.add_binding((identity, kind, occurrence, "old"), row.get("old") or "", "text")
+            model.add_binding((identity, kind, occurrence, "new"), row.get("new") or "", "text")
+    return model
+
+
+def _event_stable(event: Any) -> Optional[Dict[str, str]]:
+    if not event:
+        return None
+    return {
+        "kind": str(event.get("kind") or ""),
+        "commit": str(event.get("commit") or ""),
+        "short_commit": str(event.get("short_commit") or ""),
+        "url": str(event.get("url") or ""),
+        "release": str(event.get("release") or ""),
+    }
     return model
