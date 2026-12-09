@@ -7,7 +7,7 @@ from jinja2.visitor import NodeTransformer
 from markupsafe import Markup
 
 
-DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html"})
+DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html", "classes_index.html"})
 SlotKey = tuple[Any, ...]
 SlotValues = dict[SlotKey, str]
 
