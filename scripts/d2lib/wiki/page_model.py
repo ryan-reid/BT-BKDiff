@@ -10,12 +10,17 @@ detect duplicate keys or unresolved required fields.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from d2lib.wiki.item_helpers import item_identity
 
 #: A binding key identifies (entity identity, field, occurrence).
 BindingKey = Tuple[Any, ...]
+
+
+def _sortable_segment(value: Any) -> Tuple[int, str]:
+    """A sort key segment that orders mixed int/str bindings without TypeError."""
+    return (0, str(value)) if isinstance(value, int) else (1, str(value))
 
 
 @dataclass(frozen=True)
@@ -52,7 +57,10 @@ class PageModel:
 
     def collect_bindings(self) -> List[Binding]:
         """All bindings in a stable order, for publisher enumeration."""
-        return sorted(self.bindings.values(), key=lambda b: (b.key, b.kind))
+        return sorted(
+            self.bindings.values(),
+            key=lambda b: (tuple(_sortable_segment(part) for part in b.key), b.kind),
+        )
 
     def unresolved(self) -> List[BindingKey]:
         """Required bindings that were never provided."""
@@ -85,13 +93,7 @@ def build_item_page_model(
     Stable facts come from canonical fields; localized labels become bindings.
     """
     identity = str(item_identity(entry, family) or entry.get("id") or entry.get("identity") or "")
-    sort_key = str(
-        entry.get("canonical_name")
-        or entry.get("display_name")
-        or entry.get("name")
-        or identity
-        or ""
-    ).casefold()
+    sort_key = str(entry.get("canonical_name") or identity or "").casefold()
     raw_row = entry.get("raw_row") or {}
     revision_id = str(raw_row.get("Name" if family == "runeword" else "index", "")).strip()
 
@@ -108,12 +110,12 @@ def build_item_page_model(
         sort_key=sort_key,
         filter_keys=filter_keys,
         revision_id=revision_id,
+        required_bindings=((identity, "title"),),
     )
 
     # Localized text bindings (canonical values here; per-locale resolution is a
     # separate pass in the publisher).
     model.add_binding((identity, "title"), entry.get("display_name") or entry.get("name") or identity, "text")
-    model.add_binding((identity, "summary"), "", "text")
     for occurrence, prop in enumerate(entry.get("properties", [])):
         text = str(prop.get("resolved_text", "")).strip()
         if text:
@@ -178,4 +180,3 @@ def _event_stable(event: Any) -> Optional[Dict[str, str]]:
         "url": str(event.get("url") or ""),
         "release": str(event.get("release") or ""),
     }
-    return model
