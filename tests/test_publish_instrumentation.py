@@ -33,10 +33,11 @@ class TestPublishInstrumentation(unittest.TestCase):
             )
 
         stats = generate_wiki.get_build_stats()
-        # Two secondary locales each render their route HTML (the current
-        # per-locale behavior Phase 5 will reduce to a single render).
+        # Two secondary locales still collect slot values (not route HTML), and
+        # all pages now use slot alignment with zero HTML DOM alignment.
         self.assertEqual(2, stats["route_render_calls"])
-        self.assertGreater(stats["dom_alignment_calls"], 0)
+        self.assertEqual(0, stats["html_alignment_calls"])
+        self.assertGreater(stats["slot_alignment_calls"], 0)
 
 
 if __name__ == "__main__":

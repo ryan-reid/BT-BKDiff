@@ -26,7 +26,7 @@ _REVISIONS_DATA_RE = re.compile(r"^data/item-revisions/[^/]+/([^/]+)$")
 _LOCALE_BY_CASEFOLD = {code.casefold(): code for code in ALL_D2R_LOCALES}
 
 #: Per-process instrumentation for the publish pipeline (single-process builds).
-_BUILD_STATS = {"route_render_calls": 0, "dom_alignment_calls": 0}
+_BUILD_STATS = {"route_render_calls": 0, "html_alignment_calls": 0, "slot_alignment_calls": 0}
 
 
 def get_build_stats() -> Dict[str, int]:
@@ -35,7 +35,8 @@ def get_build_stats() -> Dict[str, int]:
 
 def reset_build_stats() -> None:
     _BUILD_STATS["route_render_calls"] = 0
-    _BUILD_STATS["dom_alignment_calls"] = 0
+    _BUILD_STATS["html_alignment_calls"] = 0
+    _BUILD_STATS["slot_alignment_calls"] = 0
 
 
 class _RenderedLocale(NamedTuple):
@@ -218,10 +219,10 @@ def _register_locale_pages(packer, variant, locale, pages):
     for path, page in pages.items():
         key = f"{variant}:{path}"
         if isinstance(page, SlottedPage):
-            _BUILD_STATS["dom_alignment_calls"] += 1
+            _BUILD_STATS["slot_alignment_calls"] += 1
             packer.align_locale_slots(key, locale, page.values)
         else:
-            _BUILD_STATS["dom_alignment_calls"] += 1
+            _BUILD_STATS["html_alignment_calls"] += 1
             packer.align_locale_html(key, locale, page)
 
 
