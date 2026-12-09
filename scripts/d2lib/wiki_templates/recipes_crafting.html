@@ -1,42 +1,44 @@
 {% extends "base.html" %}
-{% block title %}{{ t("recipes.crafting_page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("recipes.crafting_page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_recipes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow"><a href="../">{{ t("recipes.heading") }}</a></span>
-  <h1>{{ t("recipes.crafting_heading") }}</h1>
-  <p class="hero-copy">{{ t("recipes.crafting_subtitle") }}</p>
+  <span class="hero-eyebrow"><a href="../">{{ locale_slot(t("recipes.heading"), "recipes.heading") }}</a></span>
+  <h1>{{ locale_slot(t("recipes.crafting_heading"), "recipes.crafting_heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("recipes.crafting_subtitle"), "recipes.crafting_subtitle") }}</p>
 </section>
 
-<input id="page-search" class="search-input" type="search" placeholder="{{ t('recipes.crafting_search_placeholder') }}" style="margin-bottom:20px" />
-<div class="recipe-filter-bar" aria-label="{{ t('recipes.crafting_filters_aria') }}">
-  <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ t("common.all") }}</button>
+<input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('recipes.crafting_search_placeholder'), 'recipes.crafting_search_placeholder') }}" style="margin-bottom:20px" />
+<div class="recipe-filter-bar" aria-label="{{ locale_slot(t('recipes.crafting_filters_aria'), 'recipes.crafting_filters_aria') }}">
+  <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ locale_slot(t("common.all"), "common.all") }}</button>
   {% for filter in page.filters %}
-  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ t_or('recipes.crafting.filter.' ~ filter.value, filter.label) }} <span class="filter-count">{{ filter.count }}</span></button>
+  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ locale_slot(t_or('recipes.crafting.filter.' ~ filter.value, filter.label), 'recipes.crafting.filter', filter.value) }} <span class="filter-count">{{ filter.count }}</span></button>
   {% endfor %}
 </div>
 <div class="recipe-groups">
   {% for section in page.sections %}
-  <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.filter_tags }}" data-search="{{ section.title }} {{ section.summary }}">
+  <section id="{{ section.id }}" class="recipe-group" data-filter-tags="{{ section.filter_tags }}" data-search="{{ locale_slot(section.title ~ ' ' ~ section.summary, 'recipes.crafting.section', section.id, 'search') }}">
     <div class="recipe-group-head">
       <div>
-        <h2>{{ t_or('recipes.crafting.section.' ~ section.id ~ '.title', section.title) }}</h2>
-        <p class="recipe-group-desc">{{ t_or('recipes.crafting.section.' ~ section.id ~ '.summary', section.summary) }}</p>
+        <h2>{{ locale_slot(t_or('recipes.crafting.section.' ~ section.id ~ '.title', section.title), 'recipes.crafting.section', section.id, 'title') }}</h2>
+        <p class="recipe-group-desc">{{ locale_slot(t_or('recipes.crafting.section.' ~ section.id ~ '.summary', section.summary), 'recipes.crafting.section', section.id, 'summary') }}</p>
       </div>
-      <span class="recipe-group-count">{{ t("recipes.item_types_count", count=section.rows|length) }}</span>
+      <span class="recipe-group-count">{{ locale_slot(t("recipes.item_types_count", count=section.rows|length), 'recipes.crafting.section', section.id, 'count') }}</span>
     </div>
     <div class="table-wrap">
       <table class="recipe-table recipe-matrix">
-        <thead><tr><th>{{ t("recipes.th_item_type") }}</th><th>{{ t("recipes.th_variant") }}</th><th>{{ t("recipes.th_ingredients") }}</th><th>{{ t("recipes.th_fixed_properties") }}</th><th>{{ t("recipes.th_result") }}</th></tr></thead>
+        <thead><tr><th>{{ locale_slot(t("recipes.th_item_type"), 'recipes.th_item_type', section.id, 'header') }}</th><th>{{ locale_slot(t("recipes.th_variant"), 'recipes.th_variant', section.id, 'header') }}</th><th>{{ locale_slot(t("recipes.th_ingredients"), 'recipes.th_ingredients', section.id, 'header') }}</th><th>{{ locale_slot(t("recipes.th_fixed_properties"), 'recipes.th_fixed_properties', section.id, 'header') }}</th><th>{{ locale_slot(t("recipes.th_result"), 'recipes.th_result', section.id, 'header') }}</th></tr></thead>
         <tbody>
           {% for row in section.rows %}
+          {% set ri = loop.index0 %}
           {% for variant in row.variants %}
-          <tr data-filter-tags="{{ section.filter_tags }}" data-search="{{ row.search_text }} {{ variant.variant }} {{ variant.ingredients|join(' ') }} {{ variant.fixed_properties|join(' ') }} {{ variant.output }}">
-            <td data-label="{{ t('recipes.th_item_type') }}"><strong>{{ row.item_type }}</strong></td>
-            <td data-label="{{ t('recipes.th_variant') }}">{{ variant.variant }}</td>
-            <td data-label="{{ t('recipes.th_ingredients') }}"><ul class="input-list">{% for item in variant.ingredients %}<li>{{ item }}</li>{% endfor %}</ul></td>
-            <td data-label="{{ t('recipes.th_fixed_properties') }}"><ul class="result-list">{% for prop in variant.fixed_properties %}<li>{{ prop }}</li>{% endfor %}</ul></td>
-            <td data-label="{{ t('recipes.th_result') }}">{{ variant.output }}</td>
+          {% set vi = loop.index0 %}
+          <tr data-filter-tags="{{ section.filter_tags }}" data-search="{{ locale_slot(row.search_text ~ ' ' ~ variant.variant ~ ' ' ~ variant.ingredients|join(' ') ~ ' ' ~ variant.fixed_properties|join(' ') ~ ' ' ~ variant.output, 'recipes.crafting', section.id, ri, vi, 'search') }}">
+            <td data-label="{{ locale_slot(t('recipes.th_item_type'), 'recipes.th_item_type', section.id, 'label', ri, vi) }}"><strong>{{ locale_slot(row.item_type, 'recipes.crafting', section.id, ri, vi, 'item_type') }}</strong></td>
+            <td data-label="{{ locale_slot(t('recipes.th_variant'), 'recipes.th_variant', section.id, 'label', ri, vi) }}">{{ locale_slot(variant.variant, 'recipes.crafting', section.id, ri, vi, 'variant') }}</td>
+            <td data-label="{{ locale_slot(t('recipes.th_ingredients'), 'recipes.th_ingredients', section.id, 'label', ri, vi) }}"><ul class="input-list">{% for item in variant.ingredients %}<li>{{ locale_slot(item, 'recipes.crafting', section.id, ri, vi, 'ingredient', loop.index0) }}</li>{% endfor %}</ul></td>
+            <td data-label="{{ locale_slot(t('recipes.th_fixed_properties'), 'recipes.th_fixed_properties', section.id, 'label', ri, vi) }}"><ul class="result-list">{% for prop in variant.fixed_properties %}<li>{{ locale_slot(prop, 'recipes.crafting', section.id, ri, vi, 'prop', loop.index0) }}</li>{% endfor %}</ul></td>
+            <td data-label="{{ locale_slot(t('recipes.th_result'), 'recipes.th_result', section.id, 'label', ri, vi) }}">{{ locale_slot(variant.output, 'recipes.crafting', section.id, ri, vi, 'output') }}</td>
           </tr>
           {% endfor %}
           {% endfor %}
