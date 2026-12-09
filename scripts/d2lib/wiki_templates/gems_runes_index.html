@@ -60,7 +60,7 @@
             </div>
           </div>
 
-          {{ item_history(item.history) }}
+          {{ item_history(item.history, (group_anchor, mi)) }}
           <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
 
           {% for row in comp.stat_rows %}
