@@ -7,7 +7,7 @@ from jinja2.visitor import NodeTransformer
 from markupsafe import Markup
 
 
-DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html", "classes_index.html", "references_index.html", "recipes_index.html", "home.html"})
+DIRECT_LOCALE_TEMPLATES = frozenset({"items_index.html", "bases_index.html", "classes_index.html", "references_index.html", "recipes_index.html", "home.html", "patch_notes.html"})
 SlotKey = tuple[Any, ...]
 SlotValues = dict[SlotKey, str]
 
@@ -40,7 +40,7 @@ class LocaleSlots:
 class _KeepLocaleOutputs(NodeTransformer):
     # These macros contain slot declarations of their own. Other rendered
     # expressions and literal markup are irrelevant to the locale catalogs.
-    _SLOT_CALLS = frozenset({"locale_slot", "item_history", "comparison_cell", "comparison_rows", "properties"})
+    _SLOT_CALLS = frozenset({"locale_slot", "item_history", "comparison_cell", "comparison_rows", "properties", "hero"})
 
     def visit_Output(self, node, *args, **kwargs):
         node.nodes = [
