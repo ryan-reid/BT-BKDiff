@@ -68,6 +68,8 @@ LOCALIZABLE_ATTRS: Tuple[str, ...] = (
     "data-immunity-meta",
     "data-search",
     "data-runes",
+    "data-expand-label",
+    "data-collapse-label",
 )
 
 LOCALIZABLE_ATTR_SET: frozenset[str] = frozenset(LOCALIZABLE_ATTRS)
