@@ -110,5 +110,34 @@ class TestTranslationCatalog(unittest.TestCase):
             self.assertEqual(["missing"], diag["missing_keys"])
 
 
+    def test_plural_variants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "locales"
+            _write_catalog(root, "enUS", {
+                "items.found.one": "{count} item found",
+                "items.found.other": "{count} items found",
+            })
+            cat = TranslationCatalog("enUS", str(root))
+            self.assertEqual("1 item found", cat.resolve_plural("items.found", 1))
+            self.assertEqual("5 items found", cat.resolve_plural("items.found", 5))
+
+    def test_formatted_message_reorders_arguments_by_locale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "locales"
+            _write_catalog(root, "enUS", {"greeting": "{salutation} {name}"})
+            _write_catalog(root, "jaJP", {"greeting": "{name} {salutation}"})
+            cat = TranslationCatalog("jaJP", str(root))
+            # Translators can reorder named arguments without touching the template shape.
+            self.assertEqual("Alice Hello", cat.resolve("greeting", salutation="Hello", name="Alice"))
+
+    def test_validate_required_reports_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "locales"
+            _write_catalog(root, "enUS", {"present": "ok"})
+            cat = TranslationCatalog("enUS", str(root))
+            missing = cat.validate_required(["present", "absent.one", "absent.two"])
+            self.assertEqual({"absent.one": "missing", "absent.two": "missing"}, missing)
+
+
 if __name__ == "__main__":
     unittest.main()

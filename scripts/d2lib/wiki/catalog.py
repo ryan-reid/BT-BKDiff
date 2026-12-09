@@ -121,6 +121,30 @@ class TranslationCatalog:
             self.fallback_keys.add(key)
         return entry.format(**kwargs)
 
+    def resolve_plural(self, key: str, count: int, **kwargs: Any) -> str:
+        """Resolve a plural message, selecting ``<key>.one`` or ``<key>.other``.
+
+        Falls back to the base ``key`` when no plural variants exist, and always
+        exposes ``count`` to the template.
+        """
+        variant = f"{key}.one" if int(count) == 1 else f"{key}.other"
+        entry = self.entries.get(variant) or self.entries.get(key)
+        if entry is None:
+            self.missing_keys.add(key)
+            return str(key)
+        if self.locale != "enUS" and entry.source == "catalog:enUS.json":
+            self.fallback_keys.add(key)
+        return entry.format(count=count, **kwargs)
+
+    def validate_required(self, required_keys: Any) -> Dict[str, str]:
+        """Return required keys missing from the catalog (actionable diagnostics)."""
+        missing: Dict[str, str] = {}
+        for key in required_keys:
+            clean = str(key)
+            if clean not in self.entries:
+                missing[clean] = "missing"
+        return missing
+
     def message(self, key: str) -> Optional[CatalogMessage]:
         return self.entries.get(key)
 
