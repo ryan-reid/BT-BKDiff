@@ -1,38 +1,39 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t("references.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("references.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_references %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
-  <p class="hero-eyebrow">{{ t("references.eyebrow") }}</p>
-  <h1>{{ t("references.heading") }}</h1>
-  <p class="hero-copy">{{ t("references.subtitle") }}</p>
+  <p class="hero-eyebrow">{{ locale_slot(t("references.eyebrow"), "references.eyebrow") }}</p>
+  <h1>{{ locale_slot(t("references.heading"), "references.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("references.subtitle"), "references.subtitle") }}</p>
 </section>
 
 <section class="metric-grid">
-  <article class="metric-card"><span>{{ t("references.metric_pages") }}</span><strong>{{ pages|length + 1 }}</strong></article>
-  <article class="metric-card"><span>{{ t("references.metric_mapped") }}</span><strong>{{ coverage.summary.covered_count }}</strong></article>
-  <article class="metric-card"><span>{{ t("references.metric_total") }}</span><strong>{{ coverage.summary.table_count }}</strong></article>
+  <article class="metric-card"><span>{{ locale_slot(t("references.metric_pages"), "references.metric_pages") }}</span><strong>{{ pages|length + 1 }}</strong></article>
+  <article class="metric-card"><span>{{ locale_slot(t("references.metric_mapped"), "references.metric_mapped") }}</span><strong>{{ coverage.summary.covered_count }}</strong></article>
+  <article class="metric-card"><span>{{ locale_slot(t("references.metric_total"), "references.metric_total") }}</span><strong>{{ coverage.summary.table_count }}</strong></article>
 </section>
 
 <section class="content-section">
-  <input id="page-search" class="search-input" type="search" placeholder="{{ t('references.search_placeholder') }}" />
+  <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('references.search_placeholder'), 'references.search_placeholder') }}" />
+  {% set open_cta = locale_slot(t("references.open_cta"), "references.open_cta") %}
   <div class="card-grid two-up">
     {% for page in pages %}
     {% set gk = "references.group." ~ page.slug|replace("-", "_") %}
-    <a class="link-card" href="{{ site_root }}{{ page.href }}" data-search="{{ page.search_text }}">
-      <h3>{{ t_or(gk ~ ".title", page.title) }}</h3>
-      <p>{{ t_or(gk ~ ".desc", page.description) }}</p>
-      <span class="portal-count">{{ t("references.card_counts", rows=page.row_count, tables=page.source_tables|length) }}</span>
-      <span class="link-card-cta">{{ t("references.open_cta") }}</span>
+    <a class="link-card" href="{{ site_root }}{{ page.href }}" data-search="{{ locale_slot(page.search_text, 'references', page.slug, 'search') }}">
+      <h3>{{ locale_slot(t_or(gk ~ ".title", page.title), 'references', page.slug, 'title') }}</h3>
+      <p>{{ locale_slot(t_or(gk ~ ".desc", page.description), 'references', page.slug, 'desc') }}</p>
+      <span class="portal-count">{{ locale_slot(t("references.card_counts", rows=page.row_count, tables=page.source_tables|length), 'references', page.slug, 'counts') }}</span>
+      <span class="link-card-cta">{{ open_cta }}</span>
     </a>
     {% endfor %}
     <a class="link-card" href="{{ site_root }}references/raw-coverage/" data-search="raw coverage all txt tables">
-      <h3>{{ t("references.raw_coverage_title") }}</h3>
-      <p>{{ t("references.raw_coverage_desc") }}</p>
-      <span class="portal-count">{{ t("references.tables_count", count=coverage.summary.table_count) }}</span>
-      <span class="link-card-cta">{{ t("references.open_coverage_cta") }}</span>
+      <h3>{{ locale_slot(t("references.raw_coverage_title"), "references.raw_coverage_title") }}</h3>
+      <p>{{ locale_slot(t("references.raw_coverage_desc"), "references.raw_coverage_desc") }}</p>
+      <span class="portal-count">{{ locale_slot(t("references.tables_count", count=coverage.summary.table_count), "references.tables_count") }}</span>
+      <span class="link-card-cta">{{ locale_slot(t("references.open_coverage_cta"), "references.open_coverage_cta") }}</span>
     </a>
   </div>
 </section>
