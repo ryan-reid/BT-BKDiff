@@ -115,3 +115,35 @@ def build_item_page_model(
         if text:
             model.add_binding((identity, "property", occurrence), text, "text")
     return model
+
+
+def build_item_index_model(page_entry: Dict[str, Any], family: str) -> PageModel:
+    """Build a page model from a shaped index entry (the renderer input).
+
+    ``page_entry`` is the dict produced by ``_write_item_pages``: it already
+    mixes stable facts with localized labels; this splits them into the model.
+    """
+    identity = str(page_entry.get("identity") or "")
+    history = page_entry.get("history") or {}
+    revision_id = str(history.get("id") or "")
+
+    model = PageModel(
+        identity=identity,
+        family=family,
+        route=str(page_entry.get("href") or ""),
+        status=str(page_entry.get("status") or ""),
+        sort_key=identity.casefold(),
+        filter_keys=(
+            tuple(p for p in str(page_entry.get("item_group", "")).split("|") if p),
+            tuple(p for p in str(page_entry.get("item_type", "")).split("|") if p),
+        ),
+        revision_id=revision_id,
+    )
+
+    model.add_binding((identity, "title"), page_entry.get("title") or "", "text")
+    model.add_binding((identity, "summary"), page_entry.get("summary") or "", "text")
+    model.add_binding((identity, "search"), page_entry.get("search_text") or "", "text")
+    model.add_binding((identity, "drop_level"), page_entry.get("drop_level_label") or "", "text")
+    for occurrence, text in enumerate(page_entry.get("properties", []) or []):
+        model.add_binding((identity, "property", occurrence), text, "text")
+    return model

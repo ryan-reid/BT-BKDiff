@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
-from d2lib.wiki.page_model import Binding, PageModel, build_item_page_model
+from d2lib.wiki.page_model import Binding, PageModel, build_item_index_model, build_item_page_model
 
 
 def _make_model(**overrides):
@@ -99,6 +99,38 @@ class TestPageModel(unittest.TestCase):
         en_bound = {b.key: b.value for b in en.collect_bindings()}
         ko_bound = {b.key: b.value for b in ko.collect_bindings()}
         self.assertNotEqual(en_bound, ko_bound)
+
+    def test_index_model_splits_stable_from_localized(self):
+        en_entry = {
+            "identity": "unique|test-item",
+            "title": "Test Item",
+            "summary": "A test item",
+            "search_text": "test item",
+            "href": "items/",
+            "status": "modified",
+            "item_group": "weapon",
+            "item_type": "melee",
+            "drop_level_label": "Level 10",
+            "properties": ["+1 Strength", "+5 Defense"],
+            "history": {"id": "unique:Test Item", "coverage": "complete"},
+        }
+        ko_entry = {**en_entry, "title": "테스트 아이템", "summary": "테스트 아이템 요약"}
+        en = build_item_index_model(en_entry, "unique")
+        ko = build_item_index_model(ko_entry, "unique")
+
+        # Stable facts are identical regardless of the localized labels.
+        self.assertEqual(en.stable(), ko.stable())
+        self.assertEqual("unique|test-item", en.stable()["identity"])
+        self.assertEqual("modified", en.stable()["status"])
+        self.assertEqual(("weapon",), en.stable()["filter_keys"][0])
+        self.assertEqual("unique:Test Item", en.stable()["revision_id"])
+
+        # Bindings carry the localized text.
+        en_bound = {b.key: b.value for b in en.collect_bindings()}
+        ko_bound = {b.key: b.value for b in ko.collect_bindings()}
+        self.assertEqual("Test Item", en_bound[("unique|test-item", "title")])
+        self.assertEqual("테스트 아이템", ko_bound[("unique|test-item", "title")])
+        self.assertEqual("+1 Strength", en_bound[("unique|test-item", "property", 0)])
 
 
 if __name__ == "__main__":
