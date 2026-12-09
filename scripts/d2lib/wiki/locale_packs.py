@@ -13,6 +13,31 @@ from d2lib.repository import locale_to_html_lang
 from d2lib.wiki.i18n import locale_display_name
 from d2lib.wiki.locale_slots import SlotKey, SlotValues
 
+#: Bump when the pack *contract* changes (binding semantics, not content).
+#: Older published HTML checks this before fetching a pack.
+PACK_SCHEMA_VERSION = 1
+
+
+def build_pack_manifest(
+    default_locale: str,
+    locales: Sequence[str],
+    pack_version: str,
+) -> Dict[str, Any]:
+    """Versioned pack metadata: schema (contract), content hash, and locales."""
+    return {
+        "schema": PACK_SCHEMA_VERSION,
+        "default": default_locale,
+        "version": pack_version,
+        "locales": [
+            {
+                "code": loc,
+                "html_lang": locale_to_html_lang(loc),
+                "label": locale_display_name(loc),
+            }
+            for loc in locales
+        ],
+    }
+
 VOID_TAGS: frozenset[str] = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img",
     "input", "link", "meta", "param", "source", "track", "wbr",
@@ -868,18 +893,7 @@ class LocalePackBuilder:
             hasher.update(b"\0")
         pack_version = hasher.hexdigest()[:12]
 
-        manifest = {
-            "default": self.primary_locale,
-            "version": pack_version,
-            "locales": [
-                {
-                    "code": loc,
-                    "html_lang": locale_to_html_lang(loc),
-                    "label": locale_display_name(loc),
-                }
-                for loc in self.target_locales
-            ],
-        }
+        manifest = build_pack_manifest(self.primary_locale, self.target_locales, pack_version)
         locale_packs["manifest.json"] = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
 
         for page_key, doc in self._primary_docs.items():
