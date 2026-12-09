@@ -85,3 +85,10 @@ def normalize_d2_text(s: str) -> str:
     # Collapse whitespace
     s = re.sub(r'\s+', ' ', s)
     return s.strip()
+
+
+def strip_json_comments(text: str) -> str:
+    """Removes C-style block (/* */) and single-line (//) comments from JSON text."""
+    text = re.sub(r'/\*.*?\*/', '', text, flags=re.DOTALL)
+    text = re.sub(r'(?m)^\s*//.*$', '', text)
+    return text
