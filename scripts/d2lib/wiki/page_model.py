@@ -18,9 +18,11 @@ from d2lib.wiki.item_helpers import item_identity
 BindingKey = Tuple[Any, ...]
 
 
-def _sortable_segment(value: Any) -> Tuple[int, str]:
-    """A sort key segment that orders mixed int/str bindings without TypeError."""
-    return (0, str(value)) if isinstance(value, int) else (1, str(value))
+def _sortable_segment(value: Any) -> Tuple[int, int, str]:
+    """A sort key segment that orders ints numerically and mixed int/str without TypeError."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return (0, value, "")
+    return (1, 0, str(value))
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,7 @@ class PageModel:
             "sort_key": self.sort_key,
             "filter_keys": list(self.filter_keys),
             "revision_id": self.revision_id,
-            "revision": dict(self.revision),
+            "revision": {k: (dict(v) if isinstance(v, dict) else v) for k, v in self.revision.items()},
             "comparison_statuses": [list(row) for row in self.comparison_statuses],
         }
 
@@ -144,11 +146,12 @@ def build_item_index_model(page_entry: Dict[str, Any], family: str) -> PageModel
             tuple(p for p in str(page_entry.get("item_type", "")).split("|") if p),
         ),
         revision_id=revision_id,
+        required_bindings=((identity, "title"),),
     )
 
     model.add_binding((identity, "title"), page_entry.get("title") or "", "text")
     model.add_binding((identity, "summary"), page_entry.get("summary") or "", "text")
-    model.add_binding((identity, "search"), page_entry.get("search_text") or "", "text")
+    model.add_binding((identity, "search"), page_entry.get("search_text") or "", "attr")
     model.add_binding((identity, "drop_level"), page_entry.get("drop_level_label") or "", "text")
     for occurrence, text in enumerate(page_entry.get("properties", []) or []):
         model.add_binding((identity, "property", occurrence), text, "text")
