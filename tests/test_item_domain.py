@@ -286,6 +286,24 @@ class TestItemDomain(unittest.TestCase):
             self.assertEqual(len(identities), len(set(identities)), f"{family} has duplicate identities")
             self.assertTrue(all(rec.get("base_identity") for rec in records), family)
 
+    def test_rootless_fake_repos_do_not_collide_in_cache(self):
+        class _FakeRepo:
+            def __init__(self, uniques):
+                self._tables = {"uniqueitems": uniques}
+
+            def get_excel_table(self, table_name):
+                return list(self._tables.get(table_name, []))
+
+        repo_a = _FakeRepo([{"index": "First Fake Unique", "code": "cap", "lvl": "1", "lvl req": "1"}])
+        repo_b = _FakeRepo([{"index": "Second Fake Unique", "code": "cap", "lvl": "2", "lvl req": "2"}])
+
+        svc_a = get_item_domain_service(repo_a)
+        svc_b = get_item_domain_service(repo_b)
+
+        self.assertIsNot(svc_a, svc_b)
+        self.assertEqual(["unique|first-fake-unique"], [r["base_identity"] for r in svc_a.analyze()["unique"]])
+        self.assertEqual(["unique|second-fake-unique"], [r["base_identity"] for r in svc_b.analyze()["unique"]])
+
 
 if __name__ == "__main__":
     unittest.main()

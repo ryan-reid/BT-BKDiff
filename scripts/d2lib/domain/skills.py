@@ -119,6 +119,8 @@ def _skill_domain_key(repo: D2RepositoryProtocol) -> Tuple[str, ...]:
 
 def get_skill_domain_service(repo: D2RepositoryProtocol) -> SkillDomainService:
     """Return the shared, cached :class:`SkillDomainService` for a source snapshot."""
+    if not getattr(repo, "mpq_path", ""):
+        return SkillDomainService(repo)
     key = _skill_domain_key(repo)
     with _skill_lock:
         service = _skill_cache.get(key)

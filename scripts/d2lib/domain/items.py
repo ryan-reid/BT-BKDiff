@@ -500,6 +500,8 @@ def _domain_key(repo: D2RepositoryProtocol) -> Tuple[str, ...]:
 
 def get_item_domain_service(repo: D2RepositoryProtocol) -> ItemDomainService:
     """Return the shared, cached :class:`ItemDomainService` for a source snapshot."""
+    if not getattr(repo, "mpq_path", ""):
+        return ItemDomainService(repo)
     key = _domain_key(repo)
     with _domain_lock:
         service = _domain_cache.get(key)
