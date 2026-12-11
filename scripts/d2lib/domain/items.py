@@ -49,6 +49,7 @@ class ItemDomainProperty(TypedDict, total=False):
     param: str                # canonical lowercased parameter key
     min_val: str
     max_val: str
+    resolved_text: str        # canonical (enUS) text; "" for struct kinds
     numeric_values: Tuple[float, ...]
 
 
@@ -56,7 +57,8 @@ class ItemDomainRecord(TypedDict, total=False):
     """Locale-neutral facts for a single item."""
 
     family: str
-    identity: str             # stable ``family|slug(id)`` key
+    identity: str             # disambiguated, unique-within-source key
+    base_identity: str        # base ``family|slug(id)`` key (before disambiguation)
     source_table: str
     source_order: int
     name_key: str             # string reference for the display name
@@ -65,6 +67,7 @@ class ItemDomainRecord(TypedDict, total=False):
     item_type_code: str
     level_req: str
     properties: List[ItemDomainProperty]
+    raw_prop_codes: List[str]  # raw source slot codes (for disambiguation)
 
     # string references for localized labels
     base_name_key: str
@@ -477,12 +480,16 @@ def reset_domain_cache() -> None:
     _analysis_calls = 0
 
 
+def _norm_root(path: str) -> str:
+    return os.path.abspath(path) if path else ""
+
+
 def _domain_key(repo: D2RepositoryProtocol) -> Tuple[str, ...]:
     # Include the source roots so distinct (possibly table-less) sources never
     # collide on an all-empty fingerprint key.
     roots = (
-        os.path.abspath(getattr(repo, "mpq_path", "") or ""),
-        os.path.abspath(getattr(repo, "supplemental_path", "") or ""),
+        _norm_root(getattr(repo, "mpq_path", "") or ""),
+        _norm_root(getattr(repo, "supplemental_path", "") or ""),
     )
     snapshot = get_source_snapshot(
         getattr(repo, "mpq_path", ""),
@@ -493,6 +500,8 @@ def _domain_key(repo: D2RepositoryProtocol) -> Tuple[str, ...]:
 
 def get_item_domain_service(repo: D2RepositoryProtocol) -> ItemDomainService:
     """Return the shared, cached :class:`ItemDomainService` for a source snapshot."""
+    if not getattr(repo, "mpq_path", ""):
+        return ItemDomainService(repo)
     key = _domain_key(repo)
     with _domain_lock:
         service = _domain_cache.get(key)
