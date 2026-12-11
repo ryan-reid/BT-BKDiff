@@ -75,10 +75,16 @@ def domain_entries_match(rec_new: Dict[str, Any], rec_old: Dict[str, Any], famil
             if (new_set or old_set) and new_set != old_set:
                 return False
         else:
-            # No base code: fall back to locale-neutral base/type proxies.
+            # One or both base codes missing: still compare the comparable facts.
+            if new_code != old_code:
+                return False
             if str(rec_new.get("level_req", "")).strip() != str(rec_old.get("level_req", "")).strip():
                 return False
             if str(rec_new.get("item_type_code", "")).strip().lower() != str(rec_old.get("item_type_code", "")).strip().lower():
+                return False
+            new_set = str(rec_new.get("set_id", "")).strip().lower()
+            old_set = str(rec_old.get("set_id", "")).strip().lower()
+            if (new_set or old_set) and new_set != old_set:
                 return False
 
     if _entry_property_signatures(rec_new) != _entry_property_signatures(rec_old):
