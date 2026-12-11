@@ -46,7 +46,7 @@
         {% set mi = loop.index0 %}
         {% set comp = item.comparison %}
         {% set socket_search = [] %}
-        {% for slot, effects in item.socket_effects.items() %}{% set _ = socket_search.append(slot ~ ' ' ~ effects|join(' ')) %}{% endfor %}
+        {% for slot, effects in (item.socket_effects or {}).items() %}{% set _ = socket_search.append(slot ~ ' ' ~ effects|join(' ')) %}{% endfor %}
         {% set property_search = [] %}
         {% for row in comp.property_rows %}{% set _ = property_search.append(row.label ~ ' ' ~ row.old ~ ' ' ~ row.new) %}{% endfor %}
         <div class="base-item-card" data-search="{{ locale_slot(item.name ~ ' ' ~ item.code ~ ' ' ~ item.description ~ ' ' ~ item.status ~ ' ' ~ socket_search|join(' ') ~ ' ' ~ property_search|join(' '), 'gems', group_anchor, mi, 'search') }}">

@@ -25,7 +25,7 @@ from d2lib.wiki.routes import WikiRoutes
 _REVISIONS_DATA_RE = re.compile(r"^data/item-revisions/[^/]+/([^/]+)$")
 _LOCALE_BY_CASEFOLD = {code.casefold(): code for code in ALL_D2R_LOCALES}
 
-#: Per-process instrumentation for the publish pipeline (single-process builds).
+#: Publish-pipeline instrumentation aggregated in the coordinator process.
 _BUILD_STATS = {"route_render_calls": 0, "html_alignment_calls": 0, "slot_alignment_calls": 0}
 
 
@@ -143,10 +143,8 @@ def _render_secondary_locale(build, locale) -> _RenderedLocale:
     renderer = HtmlWikiRenderer()
     revisions, areas, _ = _split_special_data_files(site)
     bt_revisions, bt_areas, _ = _split_special_data_files(bt_site) if bt_site is not None else ({}, None, [])
-    _BUILD_STATS["route_render_calls"] += 1
     retail_pages = dict(renderer.render_packed_pages(site, primary=False))
     if bt_site is not None:
-        _BUILD_STATS["route_render_calls"] += 1
         bt_pages = dict(renderer.render_packed_pages(bt_site, primary=False))
     else:
         bt_pages = None
@@ -366,11 +364,13 @@ def run(
                     pack_builder.align_locale_revisions(loc, localized.retail_revisions or localized.bt_revisions)
                 if localized.retail_areas is not None:
                     pack_builder.align_locale_areas("retail", loc, localized.retail_areas)
+                _BUILD_STATS["route_render_calls"] += 1
                 _register_locale_pages(pack_builder, "retail", loc, localized.retail_pages)
 
                 if localized.bt_pages is not None:
                     if localized.bt_areas is not None:
                         pack_builder.align_locale_areas("bt", loc, localized.bt_areas)
+                    _BUILD_STATS["route_render_calls"] += 1
                     _register_locale_pages(pack_builder, "bt", loc, localized.bt_pages)
 
             del localized, translated
