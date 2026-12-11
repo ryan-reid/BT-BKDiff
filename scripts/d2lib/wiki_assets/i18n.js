@@ -8,6 +8,7 @@
     ? bodyDataset.assetRoot
     : (bodyDataset.siteRoot !== undefined ? bodyDataset.siteRoot : "./");
   const packVersion = String(bodyDataset.localeV || "").trim();
+  const expectedSchema = Number(bodyDataset.localeSchema || 1) || 1;
 
   const defaultUi = (() => {
     try {
@@ -41,6 +42,7 @@
   const origHtml = new WeakMap();
   const origAttrs = new WeakMap();
   const packCache = new Map();
+  const inFlightPacks = new Map();
 
   let activeLocale = defaultLocale;
   let activePack = null;
@@ -52,12 +54,32 @@
     return localeMap.get(clean.toLowerCase()) || "";
   }
 
+  function packCacheKey(locale) {
+    return `${expectedSchema}:${packVersion}:${locale}`;
+  }
+
+  function isCompatiblePack(data, expectedLocale) {
+    if (!data || typeof data !== "object" || !data.s || typeof data.s !== "object" || Array.isArray(data.s)) {
+      return false;
+    }
+    if (data.locale !== undefined && String(data.locale).toLowerCase() !== String(expectedLocale).toLowerCase()) {
+      return false;
+    }
+    if (data.schema !== undefined && Number(data.schema) !== expectedSchema) {
+      return false;
+    }
+    if (packVersion && data.version !== undefined && String(data.version) !== packVersion) {
+      return false;
+    }
+    return true;
+  }
+
   function tUi(key, fallback, vars) {
     const activeUi = activePack && activePack.ui;
-    let template = activeUi && Object.prototype.hasOwnProperty.call(activeUi, key) && activeUi[key]
-      ? String(activeUi[key])
-      : (Object.prototype.hasOwnProperty.call(defaultUi, key) && defaultUi[key]
-        ? String(defaultUi[key])
+    let template = activeUi && Object.prototype.hasOwnProperty.call(activeUi, key) && typeof activeUi[key] === "string" && activeUi[key]
+      ? activeUi[key]
+      : (Object.prototype.hasOwnProperty.call(defaultUi, key) && typeof defaultUi[key] === "string" && defaultUi[key]
+        ? defaultUi[key]
         : String(fallback));
     if (vars) {
       Object.keys(vars).forEach((name) => {
@@ -75,7 +97,9 @@
       return fallback;
     }
     const key = String(tid);
-    return Object.prototype.hasOwnProperty.call(activePack.s, key) ? String(activePack.s[key]) : fallback;
+    return Object.prototype.hasOwnProperty.call(activePack.s, key) && typeof activePack.s[key] === "string"
+      ? activePack.s[key]
+      : fallback;
   }
 
   function collectElements(root, selector) {
@@ -167,8 +191,9 @@
       for (const entry of spec.split(",")) {
         const sep = entry.indexOf(":");
         if (sep <= 0) continue;
-        const attrName = entry.slice(0, sep);
+        const attrName = entry.slice(0, sep).trim();
         const tid = entry.slice(sep + 1);
+        if (!attrName || /^on/i.test(attrName)) continue;
         if (!Object.prototype.hasOwnProperty.call(attrOrig, attrName)) {
           attrOrig[attrName] = el.getAttribute(attrName) ?? "";
         }
@@ -203,10 +228,20 @@
     }
   }
 
+  function optionHtmlLang(locale) {
+    for (const node of optionNodes) {
+      const code = (node.dataset && node.dataset.localeOption) || node.getAttribute?.("data-locale-option") || "";
+      if (code === locale) {
+        return node.getAttribute?.("lang") || node.getAttribute?.("hreflang") || "";
+      }
+    }
+    return "";
+  }
+
   function updateSwitcherUi(locale) {
     if (typeof document !== "undefined") {
       if (document.documentElement) {
-        document.documentElement.lang = (activePack && activePack.html_lang) || defaultHtmlLang;
+        document.documentElement.lang = (activePack && activePack.html_lang) || optionHtmlLang(locale) || defaultHtmlLang;
       }
       if (document.body && document.body.dataset) {
         document.body.dataset.locale = locale;
@@ -246,19 +281,56 @@
     if (locale === defaultLocale) {
       return null;
     }
-    if (packCache.has(locale)) {
-      return packCache.get(locale);
+    const key = packCacheKey(locale);
+    if (packCache.has(key)) {
+      return packCache.get(key);
+    }
+    if (packVersion && typeof sessionStorage !== "undefined") {
+      try {
+        const stored = sessionStorage.getItem(`wiki.pack:${key}`);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (isCompatiblePack(parsed, locale)) {
+            packCache.set(key, parsed);
+            return parsed;
+          }
+          sessionStorage.removeItem?.(`wiki.pack:${key}`);
+        }
+      } catch {
+        // Ignore storage restrictions or malformed cached entries.
+      }
+    }
+    if (inFlightPacks.has(key)) {
+      return inFlightPacks.get(key);
     }
     const baseHref = typeof location !== "undefined" ? location.href : "https://example.invalid/";
     const versionSuffix = packVersion ? `?v=${encodeURIComponent(packVersion)}` : "";
     const packUrl = new URL(`${assetRoot}assets/locales/${encodeURIComponent(locale)}.json${versionSuffix}`, baseHref).href;
-    const response = await fetch(packUrl);
-    if (!response || !response.ok) {
-      throw new Error(`Failed to load locale pack: ${locale}`);
+    const pending = (async () => {
+      const response = await fetch(packUrl);
+      if (!response || !response.ok) {
+        throw new Error(`Failed to load locale pack: ${locale}`);
+      }
+      const data = await response.json();
+      if (!isCompatiblePack(data, locale)) {
+        throw new Error(`Incompatible locale pack for ${locale}`);
+      }
+      packCache.set(key, data);
+      if (packVersion && typeof sessionStorage !== "undefined") {
+        try {
+          sessionStorage.setItem(`wiki.pack:${key}`, JSON.stringify(data));
+        } catch {
+          // Ignore storage quota or sandbox restrictions.
+        }
+      }
+      return data;
+    })();
+    inFlightPacks.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      inFlightPacks.delete(key);
     }
-    const data = await response.json();
-    packCache.set(locale, data);
-    return data;
   }
 
   async function setLocale(requestedLocale, { persist = true, updateUrl = true } = {}) {
@@ -269,7 +341,15 @@
     const token = ++requestToken;
     let pack = null;
     if (target !== defaultLocale) {
-      pack = await loadPack(target);
+      try {
+        pack = await loadPack(target);
+      } catch (err) {
+        if (typeof console !== "undefined" && typeof console.error === "function") {
+          console.error(err);
+        }
+        clearPending();
+        return false;
+      }
       if (token !== requestToken) {
         return false;
       }
@@ -384,6 +464,8 @@
   const api = {
     getLocale: () => activeLocale,
     getDefaultLocale: () => defaultLocale,
+    getPackVersion: () => packVersion,
+    getPackSchema: () => expectedSchema,
     tUi,
     str,
     applyTo,

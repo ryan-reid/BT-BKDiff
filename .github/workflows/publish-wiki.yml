@@ -109,6 +109,9 @@ jobs:
         if: steps.wiki-cache.outputs.cache-hit != 'true'
         run: python -u scripts/generate_reports.py --locales all --locale-workers 3
 
+      - name: Smoke test built wiki
+        run: python scripts/cli/smoke_test_wiki.py output/wiki --require-bt
+
       - name: Include source revisions in the deployed site
         run: |
           python - <<'PY'

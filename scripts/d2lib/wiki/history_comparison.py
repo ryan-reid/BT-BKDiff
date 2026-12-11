@@ -4,6 +4,8 @@ from pathlib import Path
 import json
 import os
 
+from jinja2 import Environment
+
 from d2lib.repository import D2Repository
 from d2lib.services.items import ItemAnalyzerService, BaseItemAnalyzerService
 from d2lib.services.misc import MiscAnalyzerService
@@ -13,6 +15,7 @@ from d2lib.wiki.comparison import item_comparison_context, base_item_comparison_
 from d2lib.wiki.history import PRIMARY, TABLES, Snapshot, digest, item_history, load_recent_table, disambiguated_table_keys
 from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.item_helpers import item_title
+from d2lib.wiki.locale_slots import LocaleSlotEnvironment, LocaleSlots
 from d2lib.wiki.renderers import WikiRenderer
 
 PRESENTATION_TABLES = frozenset(TABLES) | {'skilldesc', 'charstats', 'monstats', 'montype'}
@@ -208,7 +211,7 @@ def _analyze_revision(matches, identity, get_services, t=None):
         return {'status': 'unavailable', 'reason': tr('history.reason.reconstruct_failed', 'Stats cannot be reconstructed for this revision: {error}', error=exc)}
 
 
-def write_history_comparisons(collector, artifact, repo, items, bases, misc_groups, writer, old_label, new_label="BKDiablo", shared=None):
+def write_history_comparisons(collector, artifact, repo, items, bases, misc_groups, writer, old_label, new_label="BKDiablo", shared=None, revision_slots=None):
     if not artifact.get('items'):
         return
     targets = {}
@@ -231,13 +234,13 @@ def write_history_comparisons(collector, artifact, repo, items, bases, misc_grou
     locale = str(getattr(repo, 'locale', None) or 'enUS').strip() or 'enUS'
     locale_slug = slugify(locale) or 'enus'
     if shared is None:
-        rendered = _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label)
+        rendered = _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label, revision_slots=revision_slots)
     else:
         # The Retail and BT pages show the same sequence of BK revisions.
         selection = frozenset((identity, family) for identity, (_, family, _) in targets.items())
-        key = (id(repo), artifact['source_revision'], new_label, selection)
+        key = (id(repo), artifact['source_revision'], new_label, selection, revision_slots)
         if key not in shared:
-            shared[key] = _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label)
+            shared[key] = _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label, revision_slots=revision_slots)
         rendered = shared[key]
 
     for identity, (record, family, title) in targets.items():
@@ -247,7 +250,7 @@ def write_history_comparisons(collector, artifact, repo, items, bases, misc_grou
             revisions=rendered[identity]), ensure_ascii=False))
 
 
-def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label):
+def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, new_label, revision_slots=None):
     property_groups = load_property_groups(repo)
     # Coalesce change and coverage gap events that share a commit.
     requests = defaultdict(set)
@@ -281,7 +284,12 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
     }
     presentation_fallback_version = digest(fallback_tables)
     rendered = defaultdict(list)
-    renderer = WikiRenderer()
+    if revision_slots == 'primary':
+        renderer = WikiRenderer(environment_type=Environment)
+    elif revision_slots == 'secondary':
+        renderer = WikiRenderer(environment_type=LocaleSlotEnvironment)
+    else:
+        renderer = WikiRenderer()
     translator = WikiTranslator(locale, repo=repo)
     # Analyze every requested commit first so consecutive revisions can be diffed.
     analyzed_by_sha = {}
@@ -352,10 +360,20 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
                 prev_available = None
                 prev_available_sha = None
             point = dict(revisions[identity][sha])
-            point['html'] = renderer.render('history_revision.html', comparison=comparison,
-                base_comparison=base_comparison, availability=availability,
-                reason=result.get('reason'), is_first=is_first, this_date=this_date, prev_date=prev_date,
-                t=translator.t, t_stat=translator.stat_label, new_label=new_label, locale=locale)
+            if revision_slots in ('primary', 'secondary'):
+                slots = LocaleSlots(primary=(revision_slots == 'primary'))
+                rendered_html = renderer.render('history_revision.html', comparison=comparison,
+                    base_comparison=base_comparison, availability=availability,
+                    reason=result.get('reason'), is_first=is_first, this_date=this_date, prev_date=prev_date,
+                    t=translator.t, t_stat=translator.stat_label, new_label=new_label, locale=locale,
+                    locale_slot=slots)
+                point['html'] = rendered_html if revision_slots == 'primary' else ''
+                point['slots'] = [[list(k), v] for k, v in slots.values.items()]
+            else:
+                point['html'] = renderer.render('history_revision.html', comparison=comparison,
+                    base_comparison=base_comparison, availability=availability,
+                    reason=result.get('reason'), is_first=is_first, this_date=this_date, prev_date=prev_date,
+                    t=translator.t, t_stat=translator.stat_label, new_label=new_label, locale=locale)
             point['status'] = result['status']
             points.append(point)
         rendered[identity] = points  # oldest → newest

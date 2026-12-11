@@ -121,6 +121,7 @@ class WikiContentBuilder:
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
         shared_revisions: Optional[dict] = None,
+        revision_slots: Optional[str] = None,
     ):
         self.item_db_dir = item_db_dir
         self.skill_tree_dir = skill_tree_dir
@@ -137,6 +138,7 @@ class WikiContentBuilder:
         self._provided_repo = repo
         self._provided_retail_repo = retail_repo
         self._shared_revisions = shared_revisions
+        self._revision_slots = revision_slots
         self._icon_exporter: Optional[ItemIconExporter] = None
         self.site: WikiSiteDTO = empty_wiki_site(
             old_label,
@@ -206,7 +208,7 @@ class WikiContentBuilder:
         retail_misc_items = self._load_retail_misc_items()
         write_history_comparisons(history_collector, self._history, self._repo, items, base_item_families,
                                   gem_rune_groups, self.writer, self.old_label, new_label=self.new_label,
-                                  shared=self._shared_revisions)
+                                  shared=self._shared_revisions, revision_slots=self._revision_slots)
 
         # Single CubeAnalyzerService for both group summary and raw recipes.
         recipe_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
@@ -2042,6 +2044,7 @@ class WikiGenerator:
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
         shared_revisions: Optional[dict] = None,
+        revision_slots: Optional[str] = None,
     ):
         self.item_db_dir = item_db_dir
         self.skill_tree_dir = skill_tree_dir
@@ -2058,6 +2061,7 @@ class WikiGenerator:
         self.asset_root_prefix = asset_root_prefix
         self.emit_shared_assets = emit_shared_assets
         self.shared_revisions = shared_revisions
+        self.revision_slots = revision_slots
 
     def build_site(self) -> WikiSiteDTO:
         return WikiContentBuilder(
@@ -2076,6 +2080,7 @@ class WikiGenerator:
             asset_root_prefix=self.asset_root_prefix,
             emit_shared_assets=self.emit_shared_assets,
             shared_revisions=self.shared_revisions,
+            revision_slots=self.revision_slots,
         ).build()
 
     def generate(self) -> WikiSiteDTO:

@@ -26,7 +26,13 @@ _REVISIONS_DATA_RE = re.compile(r"^data/item-revisions/[^/]+/([^/]+)$")
 _LOCALE_BY_CASEFOLD = {code.casefold(): code for code in ALL_D2R_LOCALES}
 
 #: Publish-pipeline instrumentation aggregated in the coordinator process.
-_BUILD_STATS = {"route_render_calls": 0, "html_alignment_calls": 0, "slot_alignment_calls": 0}
+_BUILD_STATS = {
+    "route_render_calls": 0,
+    "html_alignment_calls": 0,
+    "slot_alignment_calls": 0,
+    "revision_html_alignment_calls": 0,
+    "revision_slot_alignment_calls": 0,
+}
 
 
 def get_build_stats() -> Dict[str, int]:
@@ -34,9 +40,8 @@ def get_build_stats() -> Dict[str, int]:
 
 
 def reset_build_stats() -> None:
-    _BUILD_STATS["route_render_calls"] = 0
-    _BUILD_STATS["html_alignment_calls"] = 0
-    _BUILD_STATS["slot_alignment_calls"] = 0
+    for key in _BUILD_STATS:
+        _BUILD_STATS[key] = 0
 
 
 class _RenderedLocale(NamedTuple):
@@ -108,7 +113,7 @@ def _write_site_static_outputs(
         writer.write_text(data_file["relative_path"], data_file["content"])
 
 
-def _build_locale_sites(locale, *, locales, options, bt_options, is_primary=False):
+def _build_locale_sites(locale, *, locales, options, bt_options, is_primary=False, multi_locale=False):
     if bt_options is not None:
         repo = options["repo"]
         if repo is None or getattr(repo, "locale", locale) != locale:
@@ -117,8 +122,10 @@ def _build_locale_sites(locale, *, locales, options, bt_options, is_primary=Fals
         options = dict(options, repo=repo, shared_revisions=revisions)
         bt_options = dict(bt_options, repo=repo, shared_revisions=revisions)
 
+    revision_slots = ("primary" if is_primary else "secondary") if multi_locale else None
+
     def build(settings):
-        localized = dict(settings, locale=locale)
+        localized = dict(settings, locale=locale, revision_slots=revision_slots)
         for key in ("repo", "retail_repo"):
             supplied = localized[key]
             if supplied is not None and getattr(supplied, "locale", locale) != locale:
@@ -301,7 +308,7 @@ def run(
     started = time.perf_counter()
     print(f"Building canonical wiki locale {primary_locale}", flush=True)
     site, bt_site = _build_locale_sites(
-        primary_locale, locales=target_locales, options=options, bt_options=bt_options, is_primary=True,
+        primary_locale, locales=target_locales, options=options, bt_options=bt_options, is_primary=True, multi_locale=True,
     )
     secondary_locales = target_locales[1:]
     for settings in (options, bt_options):
@@ -310,7 +317,7 @@ def run(
                 supplied = settings[key]
                 if supplied is not None and getattr(supplied, "locale", None) == primary_locale:
                     settings[key] = None
-    build = partial(_build_locale_sites, locales=target_locales, options=options, bt_options=bt_options)
+    build = partial(_build_locale_sites, locales=target_locales, options=options, bt_options=bt_options, multi_locale=True)
     with _render_secondary_locales(build, secondary_locales, locale_workers) as localized_sites:
         loc_translator = WikiTranslator(primary_locale, resolved_strings=site.get("ui_strings") or None)
         pack_builder.register_ui_catalog(primary_locale, loc_translator.js_catalog(new_label, old_label))
@@ -361,7 +368,11 @@ def run(
             pack_builder.register_ui_catalog(loc, loc_translator.js_catalog(new_label, old_label))
             with _defer_cycle_collection():
                 if localized.retail_revisions or primary_has_revisions:
-                    pack_builder.align_locale_revisions(loc, localized.retail_revisions or localized.bt_revisions)
+                    rev_slots, rev_html = pack_builder.align_locale_revisions(
+                        loc, localized.retail_revisions or localized.bt_revisions,
+                    )
+                    _BUILD_STATS["revision_slot_alignment_calls"] += rev_slots
+                    _BUILD_STATS["revision_html_alignment_calls"] += rev_html
                 if localized.retail_areas is not None:
                     pack_builder.align_locale_areas("retail", loc, localized.retail_areas)
                 _BUILD_STATS["route_render_calls"] += 1

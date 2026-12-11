@@ -141,7 +141,7 @@
       const savedIndex = select.value;
       renderDialogMetaAndOptions();
       if (active.revisions.length) {
-        select.value = savedIndex || String(active.revisions.length - 1);
+        select.value = savedIndex !== '' ? savedIndex : String(active.revisions.length - 1);
         renderRevision();
       } else {
         content.textContent = tUi('history.no_revisions', 'No source revisions are available for this item.');

@@ -768,14 +768,21 @@ class LocalePackBuilder:
             data = json.loads(content)
             self._primary_revisions[fn] = data
             for idx, rev in enumerate(data.get("revisions", [])):
-                self.set_primary_html(f"rev:{fn}:{idx}", rev.get("html", ""))
+                rev_key = f"rev:{fn}:{idx}"
+                if rev.get("slots") is not None:
+                    slots = {tuple(k): v for k, v in rev["slots"]}
+                    self.set_primary_slots(rev_key, rev.get("html", ""), slots)
+                else:
+                    self.set_primary_html(rev_key, rev.get("html", ""))
 
-    def align_locale_revisions(self, locale: str, rev_files: Dict[str, str]) -> None:
+    def align_locale_revisions(self, locale: str, rev_files: Dict[str, str]) -> Tuple[int, int]:
         if set(rev_files) != set(self._primary_revisions):
             raise ValueError(
                 f"Revision file set mismatch for '{locale}': "
                 f"{len(rev_files)} != {len(self._primary_revisions)}"
             )
+        slot_calls = 0
+        html_calls = 0
         for fn, en_data in self._primary_revisions.items():
             loc_data = json.loads(rev_files[fn])
             en_title = str(en_data.get("title", ""))
@@ -789,10 +796,17 @@ class LocalePackBuilder:
                     f"Revision count mismatch in '{fn}' for '{locale}': {len(en_revs)} != {len(loc_revs)}"
                 )
             for idx, (en_rev, loc_rev) in enumerate(zip(en_revs, loc_revs)):
-                en_html = en_rev.get("html", "")
-                loc_html = loc_rev.get("html", "")
-                if en_html != loc_html:
-                    self.align_locale_html(f"rev:{fn}:{idx}", locale, loc_html)
+                rev_key = f"rev:{fn}:{idx}"
+                if loc_rev.get("slots") is not None and rev_key in self._page_slots:
+                    self.align_locale_slots(rev_key, locale, {tuple(k): v for k, v in loc_rev["slots"]})
+                    slot_calls += 1
+                else:
+                    en_html = en_rev.get("html", "")
+                    loc_html = loc_rev.get("html", "")
+                    if en_html != loc_html:
+                        self.align_locale_html(rev_key, locale, loc_html)
+                        html_calls += 1
+        return slot_calls, html_calls
 
     def finalize(self) -> Dict[str, Any]:
         """Deduplicate all differing translations into sparse packs and stamp canonical artifacts."""
@@ -835,7 +849,7 @@ class LocalePackBuilder:
                 out_data["title_tid"] = int(title_tid)
             out_revs = []
             for idx, rev in enumerate(en_data.get("revisions", [])):
-                r_copy = dict(rev)
+                r_copy = {k: v for k, v in rev.items() if k != "slots"}
                 rev_key = f"rev:{fn}:{idx}"
                 if rev_key in self._primary_docs:
                     r_copy["html"] = serialize_doc(self._primary_docs[rev_key])
@@ -872,6 +886,7 @@ class LocalePackBuilder:
 
         # Build compact locale pack JSONs
         locale_packs: Dict[str, str] = {}
+        raw_packs: Dict[str, Dict[str, Any]] = {}
         primary_idx = self.target_locales.index(self.primary_locale)
         for loc_idx, loc in enumerate(self.target_locales):
             is_primary = loc == self.primary_locale
@@ -881,12 +896,14 @@ class LocalePackBuilder:
                 if is_primary or val != vec[primary_idx]:
                     strings_dict[str(sid)] = val
             pack = {
+                "schema": PACK_SCHEMA_VERSION,
                 "locale": loc,
                 "html_lang": locale_to_html_lang(loc),
                 "label": locale_display_name(loc),
                 "ui": self._ui_catalogs.get(loc, {}),
                 "s": strings_dict,
             }
+            raw_packs[loc] = pack
             locale_packs[f"{loc}.json"] = json.dumps(pack, ensure_ascii=False, separators=(",", ":"))
 
         hasher = hashlib.sha256()
@@ -897,6 +914,10 @@ class LocalePackBuilder:
             hasher.update(b"\0")
         pack_version = hasher.hexdigest()[:12]
 
+        for loc, pack in raw_packs.items():
+            pack["version"] = pack_version
+            locale_packs[f"{loc}.json"] = json.dumps(pack, ensure_ascii=False, separators=(",", ":"))
+
         manifest = build_pack_manifest(self.primary_locale, self.target_locales, pack_version)
         locale_packs["manifest.json"] = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
 
@@ -906,6 +927,7 @@ class LocalePackBuilder:
             for elem in doc.by_id.values():
                 if elem.tag == "body":
                     elem.set_attr("data-locale-v", pack_version)
+                    elem.set_attr("data-locale-schema", str(PACK_SCHEMA_VERSION))
                     break
             stamped_pages[page_key] = serialize_doc(doc)
 
