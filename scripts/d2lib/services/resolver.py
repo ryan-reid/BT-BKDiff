@@ -198,7 +198,23 @@ class PropertyResolverService:
             if row.get("skilldesc", "").strip()
         }
         class_rows = get_charstats_class_rows(repo)
-        self.class_names, self.class_abbr_map = get_class_name_maps(repo)
+        # When not localizing, resolve canonical (enUS) strings so the domain
+        # analysis never depends on the repo's locale.
+        resolve = (
+            (lambda key: resolve_localized_string(repo, key))
+            if self._localize
+            else (lambda key: resolve_canonical_string(repo, key))
+        )
+        if self._localize:
+            self.class_names, self.class_abbr_map = get_class_name_maps(repo)
+        else:
+            self.class_names = {}
+            self.class_abbr_map = {}
+            for index, row in enumerate(class_rows):
+                raw_class = str(row.get("class", "")).strip()
+                canonical = str(resolve_canonical_string(repo, raw_class) or "").strip() or raw_class
+                self.class_names[str(index)] = canonical
+                self.class_abbr_map[raw_class[:3].casefold()] = canonical
         self.class_only_qualifiers: Dict[str, str] = {}
 
         self.skill_to_class: Dict[str, str] = {}
@@ -225,19 +241,19 @@ class PropertyResolverService:
         for class_index, row in enumerate(class_rows):
             raw_class = row.get("class", "").strip()
             key = row.get("StrAllSkills", "")
-            text = resolve_localized_string(repo, key)
+            text = resolve(key)
             if key and text:
                 self.class_skill_templates[str(class_index)] = text
             class_key = row.get("StrClassOnly", "")
-            qualifier = resolve_localized_string(repo, class_key)
+            qualifier = resolve(class_key)
             if not qualifier:
-                localized_class = resolve_localized_string(repo, raw_class) or raw_class
+                localized_class = resolve(raw_class) or raw_class
                 qualifier = f"({localized_class})" if localized_class else ""
             if raw_class:
                 self.class_only_qualifiers[raw_class[:3].casefold()] = qualifier
             for tab in range(3):
                 key = row.get(f"StrSkillTab{tab + 1}", "")
-                text = resolve_localized_string(repo, key)
+                text = resolve(key)
                 tab_id = str(class_index * 3 + tab)
                 if key and text:
                     self.skill_tab_templates[tab_id] = text
@@ -247,7 +263,7 @@ class PropertyResolverService:
         self.monsters_by_id: Dict[str, str] = {}
         for row in repo.get_excel_table("monstats"):
             namestr = str(row.get("NameStr", "")).strip()
-            localized = resolve_localized_string(repo, namestr) or namestr
+            localized = resolve(namestr) or namestr
             if not localized:
                 continue
             hcidx = str(row.get("*hcIdx", "")).strip()
@@ -263,7 +279,7 @@ class PropertyResolverService:
             if not mtype:
                 continue
             name_key = str(row.get("strplur") or row.get("strsing") or "").strip()
-            localized = resolve_localized_string(repo, name_key) or name_key
+            localized = resolve(name_key) or name_key
             if localized:
                 self.montypes[mtype] = localized
 
@@ -484,7 +500,11 @@ class PropertyResolverService:
             desc_key = skill.get("skilldesc", "").strip().lower()
             if desc_key in self.skill_desc:
                 str_name_key = self.skill_desc[desc_key].get("str name", "").strip()
-                getter = self.repo.get_canonical_string if not self._localize else self.repo.get_string
+                getter = self.repo.get_string
+                if not self._localize:
+                    canonical = getattr(self.repo, "get_canonical_string", None)
+                    if callable(canonical):
+                        getter = canonical
                 resolved = getter(str_name_key)
                 if resolved:
                     return resolved

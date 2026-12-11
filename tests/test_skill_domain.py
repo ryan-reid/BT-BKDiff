@@ -77,6 +77,27 @@ class TestSkillDomain(unittest.TestCase):
             self.assertIn(cc, records["skills_by_class"], cc)
             self.assertTrue(records["skills_by_class"][cc], cc)
 
+    def test_rootless_fake_repos_do_not_collide_in_cache(self):
+        class _FakeRepo:
+            def __init__(self, skill_name):
+                self._tables = {
+                    "charstats": [{"class": "Amazon", "StrClassOnly": "ama"}],
+                    "skills": [{"skill": skill_name, "*Id": "6", "charclass": "ama"}],
+                }
+
+            def get_excel_table(self, table_name):
+                return list(self._tables.get(table_name, []))
+
+        repo_a = _FakeRepo("Fake Arrow")
+        repo_b = _FakeRepo("Fake Bolt")
+
+        svc_a = get_skill_domain_service(repo_a)
+        svc_b = get_skill_domain_service(repo_b)
+
+        self.assertIsNot(svc_a, svc_b)
+        self.assertEqual({"ama": ["Fake Arrow"]}, svc_a.analyze()["skills_by_class"])
+        self.assertEqual({"ama": ["Fake Bolt"]}, svc_b.analyze()["skills_by_class"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,13 +4,14 @@ import json
 import os
 import sys
 import tempfile
+import typing
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from d2lib.wiki.page_model import Binding, PageModel, build_item_index_model, build_item_page_model
+from d2lib.wiki.page_model import Binding, PageModel, _event_stable, build_item_index_model, build_item_page_model
 
 
 def _make_model(**overrides):
@@ -201,6 +202,75 @@ class TestPageModel(unittest.TestCase):
 
         self.assertEqual(stable_by_locale["enUS"], stable_by_locale["koKR"])
         self.assertEqual(stable_by_locale["enUS"], stable_by_locale["deDE"])
+
+    def test_collect_bindings_sorts_int_segments_numerically_and_handles_mixed_types(self):
+        model = _make_model()
+        for idx in (10, 2, 0, 1):
+            model.add_binding(("unique|test-item", "property", idx), f"prop {idx}", "text")
+        model.add_binding(("unique|test-item", "mixed", "extra"), "extra", "text")
+        model.add_binding(("unique|test-item", "mixed", True), "flag", "text")
+        model.add_binding(("unique|test-item", "mixed", 2), "num", "text")
+
+        keys = [b.key for b in model.collect_bindings()]
+        self.assertEqual(
+            [
+                ("unique|test-item", "mixed", 2),
+                ("unique|test-item", "mixed", True),
+                ("unique|test-item", "mixed", "extra"),
+                ("unique|test-item", "property", 0),
+                ("unique|test-item", "property", 1),
+                ("unique|test-item", "property", 2),
+                ("unique|test-item", "property", 10),
+            ],
+            keys,
+        )
+
+    def test_event_stable_type_hints_resolve(self):
+        hints = typing.get_type_hints(_event_stable)
+        self.assertIn("event", hints)
+        self.assertIn("return", hints)
+
+    def test_build_item_page_model_without_canonical_name_stays_locale_neutral(self):
+        base = {
+            "id": "Test Item",
+            "item_type_code": "weap",
+            "raw_row": {"index": "Test Item"},
+        }
+        en = build_item_page_model({**base, "display_name": "Test Item"}, "unique")
+        ko = build_item_page_model({**base, "display_name": "테스트 아이템"}, "unique")
+        self.assertEqual(en.stable(), ko.stable())
+        self.assertEqual((("unique|test-item", "title"),), en.required_bindings)
+        self.assertEqual([], en.unresolved())
+
+    def test_stable_deep_copies_nested_revision_dicts(self):
+        model = build_item_index_model(
+            {
+                "identity": "unique|test-item",
+                "title": "Test Item",
+                "history": {
+                    "id": "unique:Test Item",
+                    "coverage": "complete",
+                    "first": {"kind": "added", "commit": "abc123", "short_commit": "abc", "url": "", "release": "1.0"},
+                },
+            },
+            "unique",
+        )
+        stable = model.stable()
+        stable["revision"]["first"]["commit"] = "mutated"
+        self.assertEqual("abc123", model.revision["first"]["commit"])
+
+    def test_index_model_required_bindings_and_search_attr_kind(self):
+        model = build_item_index_model(
+            {
+                "identity": "unique|test-item",
+                "title": "Test Item",
+                "search_text": "test item",
+            },
+            "unique",
+        )
+        self.assertEqual((("unique|test-item", "title"),), model.required_bindings)
+        self.assertEqual([], model.unresolved())
+        self.assertEqual("attr", model.bindings[("unique|test-item", "search")].kind)
 
 
 if __name__ == "__main__":
