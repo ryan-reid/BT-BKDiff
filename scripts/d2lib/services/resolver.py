@@ -9,6 +9,7 @@ from d2lib.repository import (
     D2RepositoryProtocol,
     get_charstats_class_rows,
     get_class_name_maps,
+    resolve_canonical_string,
     resolve_localized_string,
 )
 
@@ -139,8 +140,17 @@ def load_property_groups(
 
 
 class PropertyResolverService:
-    def __init__(self, repo: D2RepositoryProtocol, property_groups: Optional[List[Dict[str, str]]] = None):
+    def __init__(
+        self,
+        repo: D2RepositoryProtocol,
+        property_groups: Optional[List[Dict[str, str]]] = None,
+        *,
+        localize: bool = True,
+    ):
         self.repo = repo
+        self._localize = localize
+        self._prop_cache: Dict[Tuple[str, str, str, str], PropertyDTO] = {}
+        self._prop_list_cache: Dict[Tuple[Tuple[str, str, str, str], ...], Tuple[PropertyDTO, ...]] = {}
         effective_groups = property_groups if property_groups is not None else load_property_groups(repo)
         self.property_groups: Dict[str, Dict[str, str]] = {
             row["code"].strip().lower(): row
@@ -190,7 +200,23 @@ class PropertyResolverService:
             if row.get("skilldesc", "").strip()
         }
         class_rows = get_charstats_class_rows(repo)
-        self.class_names, self.class_abbr_map = get_class_name_maps(repo)
+        # When not localizing, resolve canonical (enUS) strings so the domain
+        # analysis never depends on the repo's locale.
+        resolve = (
+            (lambda key: resolve_localized_string(repo, key))
+            if self._localize
+            else (lambda key: resolve_canonical_string(repo, key))
+        )
+        if self._localize:
+            self.class_names, self.class_abbr_map = get_class_name_maps(repo)
+        else:
+            self.class_names = {}
+            self.class_abbr_map = {}
+            for index, row in enumerate(class_rows):
+                raw_class = str(row.get("class", "")).strip()
+                canonical = str(resolve_canonical_string(repo, raw_class) or "").strip() or raw_class
+                self.class_names[str(index)] = canonical
+                self.class_abbr_map[raw_class[:3].casefold()] = canonical
         self.class_only_qualifiers: Dict[str, str] = {}
 
         self.skill_to_class: Dict[str, str] = {}
@@ -217,19 +243,19 @@ class PropertyResolverService:
         for class_index, row in enumerate(class_rows):
             raw_class = row.get("class", "").strip()
             key = row.get("StrAllSkills", "")
-            text = resolve_localized_string(repo, key)
+            text = resolve(key)
             if key and text:
                 self.class_skill_templates[str(class_index)] = text
             class_key = row.get("StrClassOnly", "")
-            qualifier = resolve_localized_string(repo, class_key)
+            qualifier = resolve(class_key)
             if not qualifier:
-                localized_class = resolve_localized_string(repo, raw_class) or raw_class
+                localized_class = resolve(raw_class) or raw_class
                 qualifier = f"({localized_class})" if localized_class else ""
             if raw_class:
                 self.class_only_qualifiers[raw_class[:3].casefold()] = qualifier
             for tab in range(3):
                 key = row.get(f"StrSkillTab{tab + 1}", "")
-                text = resolve_localized_string(repo, key)
+                text = resolve(key)
                 tab_id = str(class_index * 3 + tab)
                 if key and text:
                     self.skill_tab_templates[tab_id] = text
@@ -239,7 +265,7 @@ class PropertyResolverService:
         self.monsters_by_id: Dict[str, str] = {}
         for row in repo.get_excel_table("monstats"):
             namestr = str(row.get("NameStr", "")).strip()
-            localized = resolve_localized_string(repo, namestr) or namestr
+            localized = resolve(namestr) or namestr
             if not localized:
                 continue
             hcidx = str(row.get("*hcIdx", "")).strip()
@@ -255,7 +281,7 @@ class PropertyResolverService:
             if not mtype:
                 continue
             name_key = str(row.get("strplur") or row.get("strsing") or "").strip()
-            localized = resolve_localized_string(repo, name_key) or name_key
+            localized = resolve(name_key) or name_key
             if localized:
                 self.montypes[mtype] = localized
 
@@ -274,6 +300,10 @@ class PropertyResolverService:
         self.manual_overrides: Dict[str, str] = {}
 
     def _loc(self, key: str) -> str:
+        if not self._localize:
+            # Canonical (enUS) text keeps structural branches (e.g. "%" detection
+            # in descfunc-15) identical to a localized resolve, without a locale.
+            return resolve_canonical_string(self.repo, key) or key
         return resolve_localized_string(self.repo, key)
 
     @staticmethod
@@ -472,7 +502,12 @@ class PropertyResolverService:
             desc_key = skill.get("skilldesc", "").strip().lower()
             if desc_key in self.skill_desc:
                 str_name_key = self.skill_desc[desc_key].get("str name", "").strip()
-                resolved = self.repo.get_string(str_name_key)
+                getter = self.repo.get_string
+                if not self._localize:
+                    canonical = getattr(self.repo, "get_canonical_string", None)
+                    if callable(canonical):
+                        getter = canonical
+                resolved = getter(str_name_key)
                 if resolved:
                     return resolved
             return skill.get("skill", "").strip()
@@ -580,7 +615,7 @@ class PropertyResolverService:
                     if pos_text is not None:
                         return pos_text, self.label_from_template(in_sec_fmt), [1.0, float(seconds)], ""
                     if in_sec_fmt.count("%d") >= 2:
-                        if getattr(self.repo, "locale", "") == "jaJP" or "秒ごと" in in_sec_fmt:
+                        if (self._localize and getattr(self.repo, "locale", "") == "jaJP") or "秒ごと" in in_sec_fmt:
                             first, second = str(seconds), "1"
                         else:
                             first, second = "1", str(seconds)
@@ -1361,14 +1396,29 @@ class PropertyResolverService:
 
     def resolve_property_list(self, raw_props: Sequence[Tuple[str, str, str, str]]) -> List[PropertyDTO]:
         """Collapse split property sets (such as `pois-min` + `pois-max` + `pois-len`) and resolve every entry."""
+        key = tuple(tuple(str(part) for part in item) for item in raw_props)
+        cached = self._prop_list_cache.get(key)
+        if cached is not None:
+            return [dict(prop) for prop in cached]
         resolved: List[PropertyDTO] = []
         for code, param, min_val, max_val in collapse_raw_properties(raw_props):
             clean = code.strip()
             if clean and clean.lower() != "xxx" and clean != "0":
                 resolved.append(self.resolve_property(code, param, min_val, max_val))
-        return resolved
+        frozen = tuple(resolved)
+        self._prop_list_cache[key] = frozen
+        return [dict(prop) for prop in frozen]
 
     def resolve_property(self, code: str, param: str, min_val: str, max_val: str) -> PropertyDTO:
+        cache_key = (code, param, min_val, max_val)
+        cached = self._prop_cache.get(cache_key)
+        if cached is not None:
+            return {k: (list(v) if isinstance(v, list) else v) for k, v in cached.items()}
+        dto = self._resolve_property_uncached(code, param, min_val, max_val)
+        self._prop_cache[cache_key] = dto
+        return {k: (list(v) if isinstance(v, list) else v) for k, v in dto.items()}
+
+    def _resolve_property_uncached(self, code: str, param: str, min_val: str, max_val: str) -> PropertyDTO:
         code_orig = code
         code_lower = code.strip().lower()
 

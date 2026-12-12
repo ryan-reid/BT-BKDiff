@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t_or("references.group." ~ page.slug|replace("-", "_") ~ ".title", page.title) }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t_or("references.group." ~ page.slug|replace("-", "_") ~ ".title", page.title) ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_references %} class="is-active"{% endblock %}
 {% block nav_affixes %} class="is-active" aria-current="page"{% endblock %}
 {% block comparison_bar %}{% endblock %}
@@ -8,70 +8,72 @@
 {% block content %}
 {% set gk = "references.group." ~ page.slug|replace("-", "_") %}
 <section class="hero">
-  <h1>{{ t_or(gk ~ ".title", page.title) }}</h1>
-  <p class="hero-copy">{{ t_or(gk ~ ".desc", page.description) }}</p>
+  <h1>{{ locale_slot(t_or(gk ~ ".title", page.title), 'affixes.hero', 'title') }}</h1>
+  <p class="hero-copy">{{ locale_slot(t_or(gk ~ ".desc", page.description), 'affixes.hero', 'desc') }}</p>
   {% include "affix_view_toggle.html" %}
 </section>
 
-<section class="content-section affix-functions" aria-label="{{ t('affixes.functions_aria') }}">
+<section class="content-section affix-functions" aria-label="{{ locale_slot(t('affixes.functions_aria'), 'affixes.functions_aria') }}">
   <p class="muted">
-    <span class="affix-eligibility-rare">{{ t("affixes.yellow_label") }}</span> {{ t("affixes.means_magic_rare") }}
-    <span class="affix-eligibility-magic">{{ t("affixes.blue_label") }}</span> {{ t("affixes.means_magic_only") }}
+    <span class="affix-eligibility-rare">{{ locale_slot(t("affixes.yellow_label"), "affixes.yellow_label") }}</span> {{ locale_slot(t("affixes.means_magic_rare"), "affixes.means_magic_rare") }}
+    <span class="affix-eligibility-magic">{{ locale_slot(t("affixes.blue_label"), "affixes.blue_label") }}</span> {{ locale_slot(t("affixes.means_magic_only"), "affixes.means_magic_only") }}
   </p>
   <div class="toolbar filter-row">
     <label class="filter-wide">
-      <span>{{ t("common.search") }}</span>
-      <input id="page-search" type="search" placeholder="{{ t('affixes.functions_search_placeholder') }}" />
+      <span>{{ locale_slot(t("common.search"), "common.search") }}</span>
+      <input id="page-search" type="search" placeholder="{{ locale_slot(t('affixes.functions_search_placeholder'), 'affixes.functions_search_placeholder') }}" />
     </label>
     <label class="filter-select-wrap">
-      <span>{{ t("items.item_type") }}</span>
+      <span>{{ locale_slot(t("items.item_type"), "items.item_type") }}</span>
       <select id="affix-item-type-filter" class="filter-select" data-search-filter-control="filterTags" data-search-filter-param="type">
-        <option value="all">{{ t("affixes.all_item_types") }}</option>
+        <option value="all">{{ locale_slot(t("affixes.all_item_types"), "affixes.all_item_types") }}</option>
         {% for code, label in affix_item_types %}
-        <option value="{{ code }}">{{ label }}</option>
+        <option value="{{ code }}">{{ locale_slot(label, 'affixes.item_type', code) }}</option>
         {% endfor %}
       </select>
     </label>
     <label class="filter-select-wrap">
-      <span>{{ t("affixes.affix_type") }}</span>
+      <span>{{ locale_slot(t("affixes.affix_type"), "affixes.affix_type") }}</span>
       <select id="affix-kind-filter" class="filter-select" data-search-filter-control="affixKind" data-search-filter-param="affix">
-        <option value="all">{{ t("affixes.prefixes_and_suffixes") }}</option>
-        <option value="prefix">{{ t("affixes.prefixes") }}</option>
-        <option value="suffix">{{ t("affixes.suffixes") }}</option>
+        <option value="all">{{ locale_slot(t("affixes.prefixes_and_suffixes"), "affixes.prefixes_and_suffixes") }}</option>
+        <option value="prefix">{{ locale_slot(t("affixes.prefixes"), "affixes.prefixes") }}</option>
+        <option value="suffix">{{ locale_slot(t("affixes.suffixes"), "affixes.suffixes") }}</option>
       </select>
     </label>
     <label class="facet">
       <input id="affix-rare-filter" type="checkbox" value="rare" data-search-filter-control="rollQuality" data-search-filter-param="rare">
-      {{ t("affixes.can_roll_rare_items") }}
+      {{ locale_slot(t("affixes.can_roll_rare_items"), "affixes.can_roll_rare_items") }}
     </label>
   </div>
   {% for group in page.sections %}
+  {% set gi = loop.index0 %}
   {% set heading_id = group.anchor|default("affix-function-" ~ loop.index) %}
-  <section class="family-container" data-search="{{ group.title }}">
+  <section class="family-container" data-search="{{ locale_slot(group.title, 'affixes.group', gi, 'search') }}">
     <div class="family-header-bar">
-      <h2 id="{{ heading_id }}">{{ group.title }}</h2>
+      <h2 id="{{ heading_id }}">{{ locale_slot(group.title, 'affixes.group', gi, 'title') }}</h2>
     </div>
     <div class="table-wrap">
       <table class="monster-table" aria-labelledby="{{ heading_id }}">
         <thead>
           <tr>
-            <th scope="col">{{ t("affixes.th_level") }}</th>
-            <th scope="col">{{ t("affixes.th_roll_range") }}</th>
-            <th scope="col">{{ t("affixes.th_affix") }}</th>
-            <th scope="col">{{ t("affixes.th_item_types") }}</th>
+            <th scope="col">{{ locale_slot(t("affixes.th_level"), 'affixes.th_level', gi) }}</th>
+            <th scope="col">{{ locale_slot(t("affixes.th_roll_range"), 'affixes.th_roll_range', gi) }}</th>
+            <th scope="col">{{ locale_slot(t("affixes.th_affix"), 'affixes.th_affix', gi) }}</th>
+            <th scope="col">{{ locale_slot(t("affixes.th_item_types"), 'affixes.th_item_types', gi) }}</th>
           </tr>
         </thead>
         <tbody>
           {% for row in group.rows %}
-          <tr data-filter-tags="{{ row.item_types|join('|') }}" data-affix-kind="{{ row.kind|lower }}"{% if row.can_roll_on_rares %} data-roll-quality="rare"{% endif %} data-search="{{ row.level }} {{ row.roll_ranges|join(' ') }} {{ row.kind }} {{ row.name }} {{ row.item_types.values()|join(' ') }} {{ row.excludes|join(' ') }}">
-            <td>{{ row.level or "—" }}</td>
-            <td>{{ row.roll_ranges|join(' · ') }}</td>
-            <td><strong>{{ row.name }}</strong><br><small class="muted">{{ t("affixes." ~ row.kind|lower ~ "_label") }}</small></td>
+          {% set rowi = loop.index0 %}
+          <tr data-filter-tags="{{ row.item_types|join('|') }}" data-affix-kind="{{ row.kind|lower }}"{% if row.can_roll_on_rares %} data-roll-quality="rare"{% endif %} data-search="{{ locale_slot(row.level ~ ' ' ~ row.roll_ranges|join(' ') ~ ' ' ~ row.kind ~ ' ' ~ row.name ~ ' ' ~ row.item_types.values()|join(' ') ~ ' ' ~ row.excludes|join(' '), 'affixes', gi, rowi, 'search') }}">
+            <td>{{ locale_slot(row.level or "—", 'affixes', gi, rowi, 'level') }}</td>
+            <td>{{ locale_slot(row.roll_ranges|join(' · '), 'affixes', gi, rowi, 'roll_ranges') }}</td>
+            <td><strong>{{ locale_slot(row.name, 'affixes', gi, rowi, 'name') }}</strong><br><small class="muted">{{ locale_slot(t("affixes." ~ row.kind|lower ~ "_label"), 'affixes', gi, rowi, 'kind') }}</small></td>
             <td>
               {% set eligibility = t("affixes.eligibility_rare") if row.can_roll_on_rares else t("affixes.eligibility_magic") %}
-              <span class="affix-eligibility-{{ 'rare' if row.can_roll_on_rares else 'magic' }}" title="{{ eligibility }}">{{ row.item_types.values()|join(', ') or "—" }}</span>
-              <span class="visually-hidden">({{ eligibility }})</span>
-              {% if row.excludes %}<br><small class="muted">{{ t("affixes.excludes_label", items=row.excludes|join(', ')) }}</small>{% endif %}
+              <span class="affix-eligibility-{{ 'rare' if row.can_roll_on_rares else 'magic' }}" title="{{ locale_slot(eligibility, 'affixes', gi, rowi, 'eligibility') }}">{{ locale_slot(row.item_types.values()|join(', ') or "—", 'affixes', gi, rowi, 'item_types') }}</span>
+              <span class="visually-hidden">({{ locale_slot(eligibility, 'affixes', gi, rowi, 'eligibility_vis') }})</span>
+              {% if row.excludes %}<br><small class="muted">{{ locale_slot(t("affixes.excludes_label", items=row.excludes|join(', ')), 'affixes', gi, rowi, 'excludes') }}</small>{% endif %}
             </td>
           </tr>
           {% endfor %}
@@ -80,7 +82,7 @@
     </div>
   </section>
   {% else %}
-  <p class="muted">{{ t("affixes.none_spawnable") }}</p>
+  <p class="muted">{{ locale_slot(t("affixes.none_spawnable"), "affixes.none_spawnable") }}</p>
   {% endfor %}
 </section>
 {% endblock %}

@@ -796,3 +796,355 @@ test('wireAreaIndex re-reads immunityMeta after delayed fetch, wireMastSearch ke
     assert.equal(rwCard2.hidden, true);
   }
 });
+
+test('WikiI18n switches enUS -> koKR -> deDE -> enUS with active search, filter, focus, open history dialog, and comparison link', async () => {
+  const searchInput = makeElement('input', {
+    attrs: { id: 'page-search', 'aria-label': 'Search items', placeholder: 'Filter...', 'data-ta': 'aria-label:20,placeholder:21' },
+  });
+  searchInput.value = '';
+  const familyUnique = makeElement('input', { attrs: { 'data-filter-family': 'unique' }, dataset: { filterFamily: 'unique' } });
+  familyUnique.type = 'checkbox';
+  familyUnique.checked = true;
+  const familySet = makeElement('input', { attrs: { 'data-filter-family': 'set' }, dataset: { filterFamily: 'set' } });
+  familySet.type = 'checkbox';
+  familySet.checked = false;
+
+  const shakoCard = makeElement('article', {
+    attrs: { id: 'unique-shako', 'data-family': 'unique', 'data-search': 'shako unique' },
+    dataset: { family: 'unique', itemGroup: 'armor', itemType: 'helm', dropLevel: '69', search: 'shako unique', status: 'modified' },
+    textContent: 'Shako 할리퀸 관모 Tschako',
+  });
+  const setCard = makeElement('article', {
+    attrs: { id: 'set-tals', 'data-family': 'set', 'data-search': 'tal rasha' },
+    dataset: { family: 'set', itemGroup: 'armor', itemType: 'helm', dropLevel: '26', search: 'tal rasha', status: 'unchanged' },
+    textContent: 'Tal Rasha',
+  });
+  const compareBtLink = makeElement('a', { attrs: { href: '../compare-bt/items/', 'data-comparison-link': '', 'data-t': '22' }, textContent: 'BTDiablo' });
+  compareBtLink.href = 'https://example.test/wiki/compare-bt/items/';
+
+  const heading = makeElement('h2');
+  const select = makeElement('select');
+  select.replaceChildren = () => { select.options = []; };
+  select.append = (o) => { select.options.push(o); };
+  const revSpan = makeElement('span', { attrs: { 'data-t': '31' }, textContent: 'Unique Cap' });
+  const revContent = makeElement('div');
+  revContent.querySelectorAll = (sel) => (sel === '[data-t]' ? [revSpan] : []);
+  revContent.closest = () => null;
+  const meta = makeElement('div');
+  meta.replaceChildren = () => {};
+  meta.append = () => {};
+  const prevBtn = makeElement('button', { attrs: { 'aria-label': 'Previous', 'data-ta': 'aria-label:23' } });
+  const nextBtn = makeElement('button', { attrs: { 'aria-label': 'Next', 'data-ta': 'aria-label:24' } });
+  const closeBtn = makeElement('button', { attrs: { 'aria-label': 'Close', 'data-ta': 'aria-label:25' } });
+  const dialog = {
+    open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    addEventListener() {},
+    querySelector: (sel) => ({
+      '#item-revision-select': select,
+      '#item-revision-content': revContent,
+      '#item-revision-meta': meta,
+      '#item-revision-prev': prevBtn,
+      '#item-revision-next': nextBtn,
+      '[data-close-revisions]': closeBtn,
+      'h2': heading,
+    })[sel] || null,
+  };
+
+  const optEn = makeElement('a', { attrs: { 'data-locale-option': 'enUS', lang: 'en', class: 'is-active', 'aria-current': 'true' }, dataset: { localeOption: 'enUS' } });
+  const optKo = makeElement('a', { attrs: { 'data-locale-option': 'koKR', lang: 'ko' }, dataset: { localeOption: 'koKR' } });
+  const optDe = makeElement('a', { attrs: { 'data-locale-option': 'deDE', lang: 'de' }, dataset: { localeOption: 'deDE' } });
+
+  const { doc, docListeners } = makeMockDocument({
+    optionLinks: [optEn, optKo, optDe],
+    i18nEl: makeElement('script', { textContent: '{}' }),
+    bodyDataset: { localeV: 'ver123456789', localeSchema: '1', siteRoot: '../', assetRoot: '../' },
+    extra: {
+      one: {
+        '[data-item-index-url]': makeElement('div', { dataset: { itemIndexUrl: '../data/items-index.json' } }),
+        '#item-index-root': makeElement('div'),
+        '#page-search': searchInput,
+        '#page-search, #area-search': searchInput,
+        '#item-revisions-dialog': dialog,
+      },
+      all: {
+        '[data-t]': [compareBtLink],
+        '[data-th]': [],
+        '[data-ta]': [searchInput, prevBtn, nextBtn, closeBtn],
+        '[data-search]': [shakoCard, setCard],
+        'input[data-filter-family]': [familyUnique, familySet],
+        '.base-item-card[data-family]': [shakoCard, setCard],
+        '[data-section-family]': [],
+        '[data-comparison-link], [data-locale-link]': [compareBtLink],
+      },
+    },
+  });
+  doc.activeElement = searchInput;
+
+  const packs = {
+    koKR: {
+      schema: 1,
+      version: 'ver123456789',
+      locale: 'koKR',
+      html_lang: 'ko',
+      ui: { 'history.event.added': '추가됨', 'history.event.changed': '변경됨' },
+      s: {
+        '20': '아이템 검색', '21': '필터...', '22': 'BTDiablo 비교',
+        '23': '이전', '24': '다음', '25': '닫기',
+        '30': '할리퀸 관모', '31': '유니크 모자', '32': '방어력 +20',
+      },
+    },
+    deDE: {
+      schema: 1,
+      version: 'ver123456789',
+      locale: 'deDE',
+      html_lang: 'de',
+      ui: { 'history.event.added': 'Hinzugefügt', 'history.event.changed': 'Geändert' },
+      s: {
+        '20': 'Gegenstände suchen', '21': 'Filtern...', '22': 'BTDiablo-Vergleich',
+        '23': 'Zurück', '24': 'Weiter', '25': 'Schließen',
+        '30': 'Harlekinskrone', '31': 'Einzigartige Kappe', '32': 'Verteidigung +20',
+      },
+    },
+  };
+
+  const locObj = { href: 'https://example.test/wiki/items/#unique-shako', search: '', hash: '#unique-shako' };
+  const historyObj = {
+    replaceState(_s, _t, nextUrl) {
+      const parsed = new URL(nextUrl);
+      locObj.href = parsed.href;
+      locObj.search = parsed.search;
+      locObj.hash = parsed.hash;
+    },
+  };
+  const context = {
+    document: doc,
+    window: { location: locObj, history: historyObj, addEventListener() {} },
+    location: locObj,
+    history: historyObj,
+    URL,
+    URLSearchParams,
+    CustomEvent: function CustomEvent(type, init) {
+      this.type = type;
+      this.detail = init?.detail;
+    },
+    fetch: async (url) => {
+      if (url.includes('koKR.json')) return { ok: true, json: async () => packs.koKR };
+      if (url.includes('deDE.json')) return { ok: true, json: async () => packs.deDE };
+      return {
+        ok: true,
+        json: async () => ({
+          title: 'Shako',
+          title_tid: 30,
+          revisions: [
+            { date: '2026-01-01', short_commit: '111aaaa', kinds: ['added'], html: '<span data-t="31">Unique Cap</span>', url: '#rev1' },
+            { date: '2026-02-01', short_commit: '222bbbb', kinds: ['changed'], html: '<span data-t="32">Defense +20</span>', url: '#rev2' },
+          ],
+        }),
+      };
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(I18N_JS, context);
+  vm.runInContext(SITE_JS, context);
+  vm.runInContext(HISTORY_JS, context);
+  await vm.runInContext('wireItemIndex()', context);
+
+  // Activate search filter and open history dialog selecting revision index 0
+  searchInput.value = 'shako';
+  searchInput.listeners.input[0]();
+  assert.equal(shakoCard.hidden, false);
+  assert.equal(setCard.hidden, true);
+
+  const trigger = { dataset: { revisionsPath: 'assets/item-revisions/shako123.json' } };
+  for (const fn of docListeners.click || []) {
+    await fn({ button: 0, target: { closest: (s) => (s === '[data-revisions-path]' ? trigger : null) }, preventDefault() {} });
+  }
+  assert.equal(dialog.open, true);
+  select.value = '0';
+  select.listeners.change[0]();
+  assert.equal(revSpan.textContent, 'Unique Cap');
+
+  // Switch enUS -> koKR
+  await context.window.WikiI18n.setLocale('koKR');
+  assert.equal(doc.activeElement, searchInput);
+  assert.equal(shakoCard.getAttribute('id'), 'unique-shako');
+  assert.equal(shakoCard.hidden, false);
+  assert.equal(setCard.hidden, true);
+  assert.equal(select.value, '0');
+  assert.equal(heading.textContent, '할리퀸 관모');
+  assert.equal(revSpan.textContent, '유니크 모자');
+  assert.equal(doc.documentElement.lang, 'ko');
+  assert.equal(searchInput.getAttribute('aria-label'), '아이템 검색');
+  assert.equal(closeBtn.getAttribute('aria-label'), '닫기');
+  assert.equal(optKo.getAttribute('aria-current'), 'true');
+  assert.equal(new URL(compareBtLink.href).searchParams.get('lang'), 'koKR');
+  assert.equal(new URL(compareBtLink.href).searchParams.get('q'), 'shako');
+  assert.equal(new URL(compareBtLink.href).hash, '#unique-shako');
+
+  // Switch koKR -> deDE
+  await context.window.WikiI18n.setLocale('deDE');
+  assert.equal(doc.activeElement, searchInput);
+  assert.equal(shakoCard.hidden, false);
+  assert.equal(setCard.hidden, true);
+  assert.equal(select.value, '0');
+  assert.equal(heading.textContent, 'Harlekinskrone');
+  assert.equal(revSpan.textContent, 'Einzigartige Kappe');
+  assert.equal(doc.documentElement.lang, 'de');
+  assert.equal(searchInput.getAttribute('aria-label'), 'Gegenstände suchen');
+  assert.equal(closeBtn.getAttribute('aria-label'), 'Schließen');
+  assert.equal(new URL(compareBtLink.href).searchParams.get('lang'), 'deDE');
+
+  // Switch deDE -> enUS
+  await context.window.WikiI18n.setLocale('enUS');
+  assert.equal(doc.activeElement, searchInput);
+  assert.equal(shakoCard.hidden, false);
+  assert.equal(setCard.hidden, true);
+  assert.equal(select.value, '0');
+  assert.equal(heading.textContent, 'Shako');
+  assert.equal(revSpan.textContent, 'Unique Cap');
+  assert.equal(doc.documentElement.lang, 'en');
+  assert.equal(searchInput.getAttribute('aria-label'), 'Search items');
+  assert.equal(closeBtn.getAttribute('aria-label'), 'Close');
+  assert.equal(new URL(compareBtLink.href).searchParams.has('lang'), false);
+  assert.equal(new URL(compareBtLink.href).searchParams.get('q'), 'shako');
+});
+
+test('WikiI18n reuses version-matched sessionStorage packs, rejects mismatched schema/version, and recovers on failed fetches', async () => {
+  const headingEl = makeElement('h1', { attrs: { 'data-t': '1' }, textContent: 'Items' });
+  const optEn = makeElement('a', { attrs: { 'data-locale-option': 'enUS', lang: 'en' }, dataset: { localeOption: 'enUS' } });
+  const optKo = makeElement('a', { attrs: { 'data-locale-option': 'koKR', lang: 'ko' }, dataset: { localeOption: 'koKR' } });
+  const optDe = makeElement('a', { attrs: { 'data-locale-option': 'deDE', lang: 'de' }, dataset: { localeOption: 'deDE' } });
+
+  const { doc } = makeMockDocument({
+    headingEl,
+    optionLinks: [optEn, optKo, optDe],
+    i18nEl: makeElement('script', { textContent: '{}' }),
+    bodyDataset: { localeV: 'v22222222222', localeSchema: '1' },
+  });
+  doc.documentElement.classList.add('i18n-pending');
+
+  const sessionMap = {
+    // Version-matched cached pack for koKR
+    'wiki.pack:1:v22222222222:koKR': JSON.stringify({ schema: 1, version: 'v22222222222', locale: 'koKR', html_lang: 'ko', ui: {}, s: { '1': '캐시 아이템' } }),
+    // Stale version cached pack for deDE (must be ignored)
+    'wiki.pack:1:v22222222222:deDE': JSON.stringify({ schema: 1, version: 'old000000000', locale: 'deDE', html_lang: 'de', ui: {}, s: { '1': 'Veraltet' } }),
+  };
+  let fetchMode = 'fail_de';
+  let fetches = [];
+  const context = {
+    document: doc,
+    window: {},
+    location: { href: 'https://example.test/wiki/items/', search: '' },
+    URL,
+    URLSearchParams,
+    console: { error() {} },
+    sessionStorage: {
+      getItem: (k) => (k in sessionMap ? sessionMap[k] : null),
+      setItem: (k, v) => { sessionMap[k] = String(v); },
+      removeItem: (k) => { delete sessionMap[k]; },
+    },
+    fetch: async (url) => {
+      fetches.push(url);
+      if (fetchMode === 'fail_de') {
+        return { ok: false, status: 503 };
+      }
+      if (fetchMode === 'wrong_schema') {
+        return { ok: true, json: async () => ({ schema: 99, version: 'v22222222222', locale: 'deDE', html_lang: 'de', ui: {}, s: { '1': 'BadSchema' } }) };
+      }
+      if (fetchMode === 'wrong_version') {
+        return { ok: true, json: async () => ({ schema: 1, version: 'mismatch9999', locale: 'deDE', html_lang: 'de', ui: {}, s: { '1': 'BadVersion' } }) };
+      }
+      return { ok: true, json: async () => ({ schema: 1, version: 'v22222222222', locale: 'deDE', html_lang: 'de', ui: {}, s: { '1': 'Gegenstände' } }) };
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(I18N_JS, context);
+
+  // Version-matched koKR pack comes from sessionStorage with 0 fetches
+  assert.equal(await context.window.WikiI18n.setLocale('koKR'), true);
+  assert.equal(fetches.length, 0);
+  assert.equal(headingEl.textContent, '캐시 아이템');
+  assert.equal(context.window.WikiI18n.getPackSchema(), 1);
+  assert.equal(context.window.WikiI18n.getPackVersion(), 'v22222222222');
+
+  // Failing deDE fetch preserves existing koKR state and returns false
+  assert.equal(await context.window.WikiI18n.setLocale('deDE'), false);
+  assert.equal(fetches.length, 1);
+  assert.equal(context.window.WikiI18n.getLocale(), 'koKR');
+  assert.equal(headingEl.textContent, '캐시 아이템');
+  assert.equal(doc.documentElement.lang, 'ko');
+  assert.equal(doc.documentElement.classList.contains('i18n-pending'), false);
+
+  // Schema mismatch & version mismatch are rejected cleanly
+  fetchMode = 'wrong_schema';
+  assert.equal(await context.window.WikiI18n.setLocale('deDE'), false);
+  assert.equal(context.window.WikiI18n.getLocale(), 'koKR');
+
+  fetchMode = 'wrong_version';
+  assert.equal(await context.window.WikiI18n.setLocale('deDE'), false);
+  assert.equal(context.window.WikiI18n.getLocale(), 'koKR');
+
+  // Once recovered, retry succeeds and caches the compatible pack in sessionStorage
+  fetchMode = 'ok';
+  assert.equal(await context.window.WikiI18n.setLocale('deDE'), true);
+  assert.equal(headingEl.textContent, 'Gegenstände');
+  assert.ok(sessionMap['wiki.pack:1:v22222222222:deDE'].includes('Gegenstände'));
+});
+
+test('WikiI18n renders text safely, strips on* attr slots, falls back on missing keys, and dedupes concurrent fetches', async () => {
+  const safeEl = makeElement('p', { attrs: { 'data-t': '1' }, textContent: 'Original text' });
+  const missingEl = makeElement('p', { attrs: { 'data-t': '999' }, textContent: 'Keep fallback' });
+  const attrEl = makeElement('button', { attrs: { 'data-ta': 'title:2,onclick:1', title: 'Open' } });
+  const optEn = makeElement('a', { attrs: { 'data-locale-option': 'enUS', lang: 'en' }, dataset: { localeOption: 'enUS' } });
+  const optKo = makeElement('a', { attrs: { 'data-locale-option': 'koKR', lang: 'ko' }, dataset: { localeOption: 'koKR' } });
+  const { doc } = makeMockDocument({
+    headingEl: safeEl,
+    attrEl,
+    optionLinks: [optEn, optKo],
+    i18nEl: makeElement('script', { textContent: '{}' }),
+    extra: { all: { '[data-t]': [safeEl, missingEl], '[data-th]': [], '[data-ta]': [attrEl], '[data-search]': [] } },
+  });
+
+  let fetchCount = 0;
+  let releaseKo;
+  const koGate = new Promise((resolve) => { releaseKo = resolve; });
+  const context = {
+    document: doc,
+    window: {},
+    location: { href: 'https://example.test/wiki/', search: '' },
+    URL,
+    URLSearchParams,
+    fetch: async () => {
+      fetchCount += 1;
+      await koGate;
+      return {
+        ok: true,
+        json: async () => ({
+          schema: 1,
+          locale: 'koKR',
+          html_lang: 'ko',
+          ui: { bad: { nested: true } },
+          s: { '1': '<img src=x onerror=alert(1)>', '2': '열기', '999': 12345 },
+        }),
+      };
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(I18N_JS, context);
+
+  const p1 = context.window.WikiI18n.setLocale('koKR');
+  const p2 = context.window.WikiI18n.setLocale('koKR');
+  releaseKo();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(fetchCount, 1);
+  assert.equal(r1, false);
+  assert.equal(r2, true);
+  assert.equal(safeEl.textContent, '<img src=x onerror=alert(1)>');
+  assert.equal(safeEl.innerHTML, '');
+  assert.equal(missingEl.textContent, 'Keep fallback');
+  assert.equal(attrEl.getAttribute('title'), '열기');
+  assert.equal(attrEl.getAttribute('onclick'), null);
+  assert.equal(context.window.WikiI18n.tUi('bad', 'fallback'), 'fallback');
+});

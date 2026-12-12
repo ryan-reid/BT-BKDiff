@@ -1,50 +1,50 @@
 {% extends "base.html" %}
-{% block title %}{{ t("areas.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("areas.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_areas %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("areas.eyebrow") }}</span>
-  <h1>{{ t("areas.heading") }}</h1>
-  <p class="hero-copy">{{ t("areas.subtitle", count=area_count) }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("areas.eyebrow"), "areas.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("areas.heading"), "areas.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("areas.subtitle", count=area_count), "areas.subtitle") }}</p>
 </section>
 
 <section class="content-section">
   <div class="toolbar" data-area-index-url="{{ site_root }}data/areas-index.json" data-immunity-meta="{{ area_immunity_meta_json|default('{}')|e }}">
-    <input id="area-search" class="search-input" type="search" placeholder="{{ t('areas.search_placeholder') }}" />
+    <input id="area-search" class="search-input" type="search" placeholder="{{ locale_slot(t('areas.search_placeholder'), 'areas.search_placeholder') }}" />
 
     <div class="area-toolbar">
       <label>
-        <span class="filter-label">{{ t("areas.act") }}</span>
+        <span class="filter-label">{{ locale_slot(t("areas.act"), "areas.act") }}</span>
         <select id="area-act-filter" class="filter-select">
-          <option value="all">{{ t("areas.all_acts") }}</option>
+          <option value="all">{{ locale_slot(t("areas.all_acts"), "areas.all_acts") }}</option>
           {% for act in area_act_options %}
-          <option value="{{ act.id }}">{{ act.label }}</option>
+          <option value="{{ act.id }}">{{ locale_slot(act.label, 'areas.act', act.id) }}</option>
           {% endfor %}
         </select>
       </label>
       <label>
-        <span class="filter-label">{{ t("areas.min_level") }}</span>
+        <span class="filter-label">{{ locale_slot(t("areas.min_level"), "areas.min_level") }}</span>
         <select id="area-min-level-filter" class="filter-select">
-          <option value="0">{{ t("areas.any_level") }}</option>
+          <option value="0">{{ locale_slot(t("areas.any_level"), "areas.any_level") }}</option>
           {% for level in area_level_breakpoints %}
           <option value="{{ level }}">{{ level }}+</option>
           {% endfor %}
         </select>
       </label>
       <label>
-        <span class="filter-label">{{ t("areas.sort") }}</span>
+        <span class="filter-label">{{ locale_slot(t("areas.sort"), "areas.sort") }}</span>
         <select id="area-sort-filter" class="filter-select">
-          <option value="density">{{ t("areas.sort_density") }}</option>
-          <option value="level">{{ t("areas.sort_level") }}</option>
-          <option value="elite">{{ t("areas.sort_elite") }}</option>
+          <option value="density">{{ locale_slot(t("areas.sort_density"), "areas.sort_density") }}</option>
+          <option value="level">{{ locale_slot(t("areas.sort_level"), "areas.sort_level") }}</option>
+          <option value="elite">{{ locale_slot(t("areas.sort_elite"), "areas.sort_elite") }}</option>
         </select>
       </label>
       <div class="dmg-filter-group">
-        <span class="filter-label">{{ t("areas.hide_immunities") }}</span>
+        <span class="filter-label">{{ locale_slot(t("areas.hide_immunities"), "areas.hide_immunities") }}</span>
         <div class="dmg-toggles">
           {% for immunity in area_immunity_options %}
-          <label class="dmg-toggle {{ immunity.toggle_class }}" title="{{ immunity.immunity_label }}">
-            <input type="checkbox" data-avoid-immunity="{{ immunity.code }}"><span class="dot"></span>{{ immunity.label }}
+          <label class="dmg-toggle {{ immunity.toggle_class }}" title="{{ locale_slot(immunity.immunity_label, 'areas.immunity', immunity.code, 'title') }}">
+            <input type="checkbox" data-avoid-immunity="{{ immunity.code }}"><span class="dot"></span>{{ locale_slot(immunity.label, 'areas.immunity', immunity.code, 'label') }}
           </label>
           {% endfor %}
         </div>
@@ -53,34 +53,34 @@
   </div>
 
   <div class="section-head area-results-head">
-    <h2>{{ t("areas.guide_heading") }}</h2>
-    <p><span id="area-result-count">{{ area_count }}</span> {{ t("areas.areas_word") }}</p>
+    <h2>{{ locale_slot(t("areas.guide_heading"), "areas.guide_heading") }}</h2>
+    <p><span id="area-result-count">{{ area_count }}</span> {{ locale_slot(t("areas.areas_word"), "areas.areas_word") }}</p>
   </div>
   <div class="table-wrap area-table-wrap">
     <table class="area-table">
       <thead>
         <tr>
-          <th>{{ t("areas.th_area") }}</th>
-          <th>{{ t("areas.density") }}</th>
-          <th title="{{ t('areas.th_map_size_title') }}">{{ t("areas.th_map_size") }}</th>
-          <th>{{ t("areas.elite_packs") }}</th>
-          <th>{{ t("areas.special_chest") }}</th>
-          <th>{{ t("areas.th_immunities") }}</th>
-          <th>{{ t("areas.monster_pool") }}</th>
+          <th>{{ locale_slot(t("areas.th_area"), 'areas.th_area') }}</th>
+          <th>{{ locale_slot(t("areas.density"), 'areas.density') }}</th>
+          <th title="{{ locale_slot(t('areas.th_map_size_title'), 'areas.th_map_size_title') }}">{{ locale_slot(t("areas.th_map_size"), 'areas.th_map_size') }}</th>
+          <th>{{ locale_slot(t("areas.elite_packs"), 'areas.elite_packs') }}</th>
+          <th>{{ locale_slot(t("areas.special_chest"), 'areas.special_chest') }}</th>
+          <th>{{ locale_slot(t("areas.th_immunities"), 'areas.th_immunities') }}</th>
+          <th>{{ locale_slot(t("areas.monster_pool"), 'areas.monster_pool') }}</th>
         </tr>
       </thead>
       <tbody id="area-index-root">
-        <tr><td colspan="7" class="muted">{{ t("areas.loading") }}</td></tr>
+        <tr><td colspan="7" class="muted">{{ locale_slot(t("areas.loading"), 'areas.loading', 'table') }}</td></tr>
       </tbody>
     </table>
   </div>
   <div id="area-card-root" class="area-card-list">
-    <p class="muted">{{ t("areas.loading") }}</p>
+    <p class="muted">{{ locale_slot(t("areas.loading"), 'areas.loading', 'cards') }}</p>
   </div>
 </section>
 
 <section class="content-section">
-  <h2>{{ t("areas.how_calculated") }}</h2>
-  <p class="muted">{{ t("areas.how_calculated_body") }}</p>
+  <h2>{{ locale_slot(t("areas.how_calculated"), "areas.how_calculated") }}</h2>
+  <p class="muted">{{ locale_slot(t("areas.how_calculated_body"), "areas.how_calculated_body") }}</p>
 </section>
 {% endblock %}

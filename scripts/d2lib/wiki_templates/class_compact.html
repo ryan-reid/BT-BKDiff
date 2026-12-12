@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% block title %}{{ page.class_name }} | {{ new_label }} Wiki{% endblock %}
+{% block title %}{{ locale_slot(page.class_name ~ " | " ~ new_label ~ " Wiki", "page.title") }}{% endblock %}
 {% block nav_classes %} class="is-active"{% endblock %}
 {% block content %}
 <p class="breadcrumb">
-  <a href="{{ site_root }}">{{ t("nav.home") }}</a><span class="sep">/</span>
-  <a href="{{ site_root }}classes/">{{ t("nav.skills") }}</a><span class="sep">/</span>
-  <span>{{ page.class_name }}</span>
+  <a href="{{ site_root }}">{{ locale_slot(t("nav.home"), "nav.home") }}</a><span class="sep">/</span>
+  <a href="{{ site_root }}classes/">{{ locale_slot(t("nav.skills"), "nav.skills") }}</a><span class="sep">/</span>
+  <span>{{ locale_slot(page.class_name, 'class.breadcrumb') }}</span>
 </p>
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("skills.eyebrow") }}</span>
-  <h1>{{ page.class_name }}</h1>
+  <span class="hero-eyebrow">{{ locale_slot(t("skills.eyebrow"), "skills.eyebrow") }}</span>
+  <h1>{{ locale_slot(page.class_name, 'class.hero') }}</h1>
   {% if class_nav or page.class_slug %}
   <div class="hero-controls">
     {% if class_nav %}
-    <nav class="comparison-toggle class-switcher" aria-label="{{ t('classes.heading') }}">
+    <nav class="comparison-toggle class-switcher" aria-label="{{ locale_slot(t('classes.heading'), 'classes.heading') }}">
       {% for cls in class_nav %}
-      <a href="{{ site_root }}{{ cls.compact_href }}"{% if cls.slug == page.class_slug %} class="is-active" aria-current="page"{% endif %}>{{ cls.name }}</a>
+      <a href="{{ site_root }}{{ cls.compact_href }}"{% if cls.slug == page.class_slug %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(cls.name, 'class.switcher', cls.slug) }}</a>
       {% endfor %}
     </nav>
     {% endif %}
     {% if page.class_slug %}
-    <nav class="comparison-toggle affix-view-toggle" aria-label="{{ t('skills.view_aria') }}">
-      <a href="{{ site_root }}classes/{{ page.class_slug }}/" class="is-active" aria-current="page">{{ t("skills.view_compact") }}</a>
-      <a href="{{ site_root }}classes/{{ page.class_slug }}/cards/">{{ t("skills.view_cards") }}</a>
+    <nav class="comparison-toggle affix-view-toggle" aria-label="{{ locale_slot(t('skills.view_aria'), 'skills.view_aria') }}">
+      <a href="{{ site_root }}classes/{{ page.class_slug }}/" class="is-active" aria-current="page">{{ locale_slot(t("skills.view_compact"), "skills.view_compact") }}</a>
+      <a href="{{ site_root }}classes/{{ page.class_slug }}/cards/">{{ locale_slot(t("skills.view_cards"), "skills.view_cards") }}</a>
     </nav>
     {% endif %}
   </div>
@@ -30,18 +30,18 @@
 </section>
 
 <div data-skill-explorer>
-  <section class="skill-inline-bar" aria-label="{{ t('skills.search_aria') }}">
-    <input id="skill-search" class="search-input skill-inline-search" type="search" aria-label="{{ t('skills.search_aria') }}" placeholder="{{ t('skills.search_placeholder') }}" />
-    <div class="skill-inline-procs" role="group" aria-label="{{ t('skills.proc_filter_heading') }}">
+  <section class="skill-inline-bar" aria-label="{{ locale_slot(t('skills.search_aria'), 'skills.search_aria', 'section') }}">
+    <input id="skill-search" class="search-input skill-inline-search" type="search" aria-label="{{ locale_slot(t('skills.search_aria'), 'skills.search_aria') }}" placeholder="{{ locale_slot(t('skills.search_placeholder'), 'skills.search_placeholder') }}" />
+    <div class="skill-inline-procs" role="group" aria-label="{{ locale_slot(t('skills.proc_filter_heading'), 'skills.proc_filter_heading') }}">
       <label class="proc-filter-pill"><input id="skill-proc-splash" type="checkbox"> <span>Splash</span></label>
       <label class="proc-filter-pill"><input id="skill-proc-striking" type="checkbox"> <span>On Strike</span></label>
       <label class="proc-filter-pill"><input id="skill-proc-attack" type="checkbox"> <span>On Attack</span></label>
       <label class="proc-filter-pill"><input id="skill-proc-kill" type="checkbox"> <span>On Kill</span></label>
     </div>
     <div class="skill-inline-actions">
-      <span class="count" id="skill-results" role="status" aria-live="polite">{{ t("skills.visible_count", visible=classic_skills|length, total=classic_skills|length) }}</span>
-      <button type="button" class="filter-button" id="skill-toggle-all" data-expand-label="{{ t('skills.expand_all') }}" data-collapse-label="{{ t('skills.collapse_all') }}">{{ t("skills.collapse_all") }}</button>
-      <button type="button" class="filter-button" id="skill-reset-filters">{{ t("common.reset_filters") }}</button>
+      <span class="count" id="skill-results" role="status" aria-live="polite">{{ locale_slot(t("skills.visible_count", visible=classic_skills|length, total=classic_skills|length), "skills.visible_count") }}</span>
+      <button type="button" class="filter-button" id="skill-toggle-all" data-expand-label="{{ locale_slot(t('skills.expand_all'), 'skills.expand_all') }}" data-collapse-label="{{ locale_slot(t('skills.collapse_all'), 'skills.collapse_all', 'label') }}">{{ locale_slot(t("skills.collapse_all"), "skills.collapse_all") }}</button>
+      <button type="button" class="filter-button" id="skill-reset-filters">{{ locale_slot(t("common.reset_filters"), "common.reset_filters") }}</button>
     </div>
   </section>
 
@@ -50,29 +50,29 @@
     <summary class="jump-panel-summary">Jump to skill <span class="skill-tree-count" id="skill-jump-count">{{ classic_skills|length }}</span></summary>
     <div class="jump-grid" aria-label="Jump to skill">
       {% for skill in classic_skills %}
-      <a class="jump-link" href="#{{ skill.slug }}" data-jump-target="{{ skill.slug }}">{{ skill.name }}</a>
+      <a class="jump-link" href="#{{ skill.slug }}" data-jump-target="{{ skill.slug }}">{{ locale_slot(skill.name, 'skills', skill.slug, 'jump') }}</a>
       {% endfor %}
     </div>
   </details>
   {% endif %}
 
-  <p id="skill-empty" class="muted" hidden>{{ t("skills.empty") }}</p>
+  <p id="skill-empty" class="muted" hidden>{{ locale_slot(t("skills.empty"), "skills.empty") }}</p>
 
   {% for group in classic_groups %}
   <details class="skill-tree-section" data-skill-group open>
     <summary class="skill-tree-summary section-head">
-      <h2>{{ group.title }}</h2>
+      <h2>{{ locale_slot(group.title, 'skills.group', loop.index0, 'title') }}</h2>
       <span class="skill-tree-count">{{ group.skills|length }}</span>
     </summary>
     <div class="skill-list">
       {% for skill in group.skills %}
-      <details class="skill-card-outer" id="{{ skill.slug }}" data-skill-card data-status="all" data-search="{{ skill.search_text }}" data-proc-splash="{{ skill.proc_flags.melee_splash }}" data-proc-striking="{{ skill.proc_flags.on_striking }}" data-proc-attack="{{ skill.proc_flags.on_attack }}" data-proc-kill="{{ skill.proc_flags.on_kill }}" open>
+      <details class="skill-card-outer" id="{{ skill.slug }}" data-skill-card data-status="all" data-search="{{ locale_slot(skill.search_text, 'skills', skill.slug, 'search') }}" data-proc-splash="{{ skill.proc_flags.melee_splash }}" data-proc-striking="{{ skill.proc_flags.on_striking }}" data-proc-attack="{{ skill.proc_flags.on_attack }}" data-proc-kill="{{ skill.proc_flags.on_kill }}" open>
         <summary class="skill-head">
           <span class="skill-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
           <span class="skill-head-text">
-            <span class="skill-name">{{ skill.name }}</span>
+            <span class="skill-name">{{ locale_slot(skill.name, 'skills', skill.slug, 'name') }}</span>
             {% if skill.oneliner %}
-            <span class="skill-oneliner">{{ skill.oneliner }}</span>
+            <span class="skill-oneliner">{{ locale_slot(skill.oneliner, 'skills', skill.slug, 'oneliner') }}</span>
             {% elif skill.work_in_progress %}
             <span class="skill-oneliner" style="color:var(--faint)">Scaling data pending</span>
             {% elif skill.effects %}
@@ -93,7 +93,7 @@
         </summary>
         <div class="skill-body">
           {% if skill.description %}
-          <p class="skill-desc">{{ skill.description }}</p>
+          <p class="skill-desc">{{ locale_slot(skill.description, 'skills', skill.slug, 'description') }}</p>
           {% endif %}
           {% if skill.work_in_progress %}
           <p class="wip-note">Scaling data for this skill is still being compiled and may be incomplete.</p>
@@ -107,8 +107,8 @@
               <tbody>
                 {% for effect in skill.effects %}
                 <tr>
-                  <td>{{ effect.effect }}</td>
-                  <td class="scale-note">{{ effect.scaling }}</td>
+                  <td>{{ locale_slot(effect.effect, 'skills', skill.slug, 'effect', loop.index0, 'effect') }}</td>
+                  <td class="scale-note">{{ locale_slot(effect.scaling, 'skills', skill.slug, 'effect', loop.index0, 'scaling') }}</td>
                   <td>{{ effect.l1 }}</td>
                   <td>{{ effect.l10 }}</td>
                   <td>{{ effect.l20 }}</td>
@@ -123,13 +123,13 @@
           {% endif %}
           {% if skill.proc_rows %}
           <div>
-            <p class="section-kicker">{{ t("skills.section.procs") }}</p>
+            <p class="section-kicker">{{ locale_slot(t("skills.section.procs"), 'skills', skill.slug, 'section_procs') }}</p>
             <div class="synergy-row">
               {% for proc in skill.proc_rows %}
               <div class="synergy-chip{% if proc.triggers == true %} is-proc-yes{% elif proc.triggers is none %} is-proc-warn{% endif %}">
-                <span class="syn-name">{{ proc.label }}</span>
+                <span class="syn-name">{{ locale_slot(proc.label, 'skills', skill.slug, 'proc', loop.index0, 'label') }}</span>
                 <span class="syn-divider">&middot;</span>
-                <span class="syn-effect">{{ proc.value }}</span>
+                <span class="syn-effect">{{ locale_slot(proc.value, 'skills', skill.slug, 'proc', loop.index0, 'value') }}</span>
               </div>
               {% endfor %}
             </div>
@@ -141,8 +141,8 @@
             <dl class="mech-list">
               {% for mech in skill.mechanic_rows %}
               <div class="mech-row is-cat-{{ mech.category|default('delivery') }}">
-                <dt class="mech-label">{{ mech.label }}</dt>
-                <dd class="mech-value">{{ mech.value }}</dd>
+                <dt class="mech-label">{{ locale_slot(mech.label, 'skills', skill.slug, 'mech', loop.index0, 'label') }}</dt>
+                <dd class="mech-value">{{ locale_slot(mech.value, 'skills', skill.slug, 'mech', loop.index0, 'value') }}</dd>
               </div>
               {% endfor %}
             </dl>
@@ -150,13 +150,13 @@
           {% endif %}
           {% if skill.synergies %}
           <div>
-            <p class="section-kicker">{{ t("skills.section.synergies") }}</p>
+            <p class="section-kicker">{{ locale_slot(t("skills.section.synergies"), 'skills', skill.slug, 'section_synergies') }}</p>
             <div class="synergy-row">
               {% for syn in skill.synergies %}
               <div class="synergy-chip">
-                <span class="syn-name">{{ syn.name }}</span>
+                <span class="syn-name">{{ locale_slot(syn.name, 'skills', skill.slug, 'syn', loop.index0, 'name') }}</span>
                 <span class="syn-divider">&middot;</span>
-                <span class="syn-effect">{{ syn.effect }}</span>
+                <span class="syn-effect">{{ locale_slot(syn.effect, 'skills', skill.slug, 'syn', loop.index0, 'effect') }}</span>
               </div>
               {% endfor %}
             </div>

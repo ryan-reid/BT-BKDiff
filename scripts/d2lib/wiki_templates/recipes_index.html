@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% block title %}{{ t("recipes.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("recipes.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_recipes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("recipes.eyebrow") }}</span>
-  <h1>{{ t("recipes.heading") }}</h1>
-  <p class="hero-copy">{{ t("recipes.subtitle") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("recipes.eyebrow"), "recipes.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("recipes.heading"), "recipes.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("recipes.subtitle"), "recipes.subtitle") }}</p>
 </section>
 
 <div class="stat-grid">
-  <div class="stat-cell"><strong>{{ overview.counts.raw_enabled_rows }}</strong><span>{{ t("recipes.metric_total") }}</span></div>
-  <div class="stat-cell"><strong>{{ overview.counts.craft_rows }}</strong><span>{{ t("recipes.metric_craft") }}</span></div>
-  <div class="stat-cell"><strong>{{ overview.counts.corruption_cards }}</strong><span>{{ t("recipes.metric_corruption") }}</span></div>
-  <div class="stat-cell"><strong>{{ overview.counts.display_groups }}</strong><span>{{ t("recipes.metric_groups") }}</span></div>
+  <div class="stat-cell"><strong>{{ overview.counts.raw_enabled_rows }}</strong><span>{{ locale_slot(t("recipes.metric_total"), "recipes.metric_total") }}</span></div>
+  <div class="stat-cell"><strong>{{ overview.counts.craft_rows }}</strong><span>{{ locale_slot(t("recipes.metric_craft"), "recipes.metric_craft") }}</span></div>
+  <div class="stat-cell"><strong>{{ overview.counts.corruption_cards }}</strong><span>{{ locale_slot(t("recipes.metric_corruption"), "recipes.metric_corruption") }}</span></div>
+  <div class="stat-cell"><strong>{{ overview.counts.display_groups }}</strong><span>{{ locale_slot(t("recipes.metric_groups"), "recipes.metric_groups") }}</span></div>
 </div>
 
 <div class="guide-card-grid">
   {% for card in overview.cards %}
   {% set ck = "recipes.card." ~ card.id|replace("-", "_") %}
-  <a class="guide-card" href="{{ card.href }}" data-search="{{ card.title }} {{ card.summary }} {{ card.action }}">
-    <span class="guide-card-kicker">{{ t_or(ck ~ ".action", card.action) }}</span>
-    <h2>{{ t_or(ck ~ ".title", card.title) }}</h2>
-    <p>{{ t_or(ck ~ ".summary", card.summary) }}</p>
-    <span class="guide-card-action">{{ t("common.entries_count", count=card.count) }}</span>
+  <a class="guide-card" href="{{ card.href }}" data-search="{{ locale_slot(card.title ~ ' ' ~ card.summary ~ ' ' ~ card.action, 'recipes', card.id, 'search') }}">
+    <span class="guide-card-kicker">{{ locale_slot(t_or(ck ~ ".action", card.action), 'recipes', card.id, 'action') }}</span>
+    <h2>{{ locale_slot(t_or(ck ~ ".title", card.title), 'recipes', card.id, 'title') }}</h2>
+    <p>{{ locale_slot(t_or(ck ~ ".summary", card.summary), 'recipes', card.id, 'summary') }}</p>
+    <span class="guide-card-action">{{ locale_slot(t("common.entries_count", count=card.count), 'recipes', card.id, 'count') }}</span>
   </a>
   {% endfor %}
 </div>

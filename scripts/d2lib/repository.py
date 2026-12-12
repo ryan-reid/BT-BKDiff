@@ -5,7 +5,9 @@ import sys
 import re
 from typing import List, Dict, Tuple, Optional, Any
 from typing import Protocol, runtime_checkable
-from d2lib.utils import slugify, strip_d2_formatting
+from d2lib.snapshot import TableSnapshot, get_source_snapshot, parse_tsv_bytes
+from d2lib.strings import GameStringCatalog
+from d2lib.utils import slugify, strip_d2_formatting, strip_json_comments
 
 # Increase CSV field size limit for large D2 fields
 csv.field_size_limit(1000000)
@@ -153,12 +155,6 @@ def normalize_d2_value(val: Any) -> str:
         v = v[1:-1]
     return v.strip()
 
-def strip_json_comments(text: str) -> str:
-    """Removes C-style block (/* */) and single-line (//) comments from JSON text."""
-    text = re.sub(r'/\*.*?\*/', '', text, flags=re.DOTALL)
-    text = re.sub(r'(?m)^\s*//.*$', '', text)
-    return text
-
 class D2Repository:
     def __init__(self, mpq_path: str, locale: str = "enUS"):
         self.mpq_path: str = os.path.abspath(mpq_path)
@@ -166,215 +162,105 @@ class D2Repository:
         self.repo_root: str = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         # Supplemental files should be placed in data/retail/ within the repo
         self.supplemental_path: str = os.path.join(self.repo_root, "data", "retail")
-        self.strings: Dict[str, str] = {}
-        self.exact_strings: Dict[str, str] = {}
-        self.canonical_strings: Dict[str, str] = {}
-        self.exact_canonical_strings: Dict[str, str] = {}
-        self.fallback_to_en_keys: set[str] = set()
-        self.excel_cache: Dict[str, List[Dict[str, str]]] = {}
+        # String catalog is loaded independently of the (locale-neutral) table snapshots.
+        self.string_catalog = GameStringCatalog(self.mpq_path, self.supplemental_path, self.locale)
+        self.strings: Dict[str, str] = self.string_catalog.strings
+        self.exact_strings: Dict[str, str] = self.string_catalog.exact_strings
+        self.canonical_strings: Dict[str, str] = self.string_catalog.canonical_strings
+        self.exact_canonical_strings: Dict[str, str] = self.string_catalog.exact_canonical_strings
+        self.fallback_to_en_keys: set[str] = self.string_catalog.fallback_to_en_keys
         self.excel_sources: Dict[str, str] = {}
-        self._load_strings()
+        self._snapshot_cache = None
 
-    def _candidate_string_dirs(self) -> List[str]:
-        return [
-            os.path.join(self.mpq_path, "data", "local", "lng", "strings"),
-            os.path.join(self.mpq_path, "local", "lng", "strings"),
-            os.path.join(self.mpq_path, "strings"),
-        ]
-
-    def _candidate_excel_paths(self, table_name: str) -> List[str]:
-        filename = f"{table_name}.txt"
-        return [
-            os.path.join(self.mpq_path, "data", "global", "excel", filename),
-            os.path.join(self.mpq_path, "global", "excel", filename),
-            os.path.join(self.mpq_path, "excel", filename),
-        ]
-
-    @staticmethod
-    def _is_short_ascii_shorthand(text: str) -> bool:
-        cleaned = strip_d2_formatting(str(text or "")).strip()
-        return bool(cleaned) and cleaned.isascii() and len(cleaned) <= 2
+    def with_locale(self, locale: str) -> "D2Repository":
+        """Return a lightweight locale view sharing this repo's TSV snapshot cache."""
+        clean_locale = str(locale or "enUS").strip() or "enUS"
+        if clean_locale == self.locale:
+            return self
+        views = getattr(self, "_locale_views", None)
+        if views is None:
+            views = {self.locale: self}
+            self._locale_views = views
+        cached = views.get(clean_locale)
+        if cached is not None:
+            return cached
+        view = D2Repository.__new__(D2Repository)
+        view.mpq_path = self.mpq_path
+        view.locale = clean_locale
+        view.repo_root = self.repo_root
+        view.supplemental_path = self.supplemental_path
+        view.string_catalog = GameStringCatalog(self.mpq_path, self.supplemental_path, clean_locale)
+        view.strings = view.string_catalog.strings
+        view.exact_strings = view.string_catalog.exact_strings
+        view.canonical_strings = view.string_catalog.canonical_strings
+        view.exact_canonical_strings = view.string_catalog.exact_canonical_strings
+        view.fallback_to_en_keys = view.string_catalog.fallback_to_en_keys
+        view.excel_sources = dict(self.excel_sources)
+        view._snapshot_cache = self._snapshot()
+        view._locale_views = views
+        views[clean_locale] = view
+        return view
 
     def _load_strings(self) -> None:
-        """Loads string JSON files with Mod > Retail precedence, last-wins within a file, and exact-case tracking."""
-        if not hasattr(self, "exact_strings"):
-            self.exact_strings = {}
-        if not hasattr(self, "canonical_strings"):
-            self.canonical_strings = {}
-        if not hasattr(self, "exact_canonical_strings"):
-            self.exact_canonical_strings = {}
-        if not hasattr(self, "fallback_to_en_keys"):
-            self.fallback_to_en_keys = set()
-        ordered_dirs = []
+        """(Re)load the game-string catalog and refresh the dict views.
 
-        # 1. Highest Priority: Mod strings (from MPQ path)
-        for mod_string_dir in self._candidate_string_dirs():
-            if os.path.exists(mod_string_dir):
-                ordered_dirs.append(mod_string_dir)
-
-        # 2. Supplemental Fallback: Retail strings
-        retail_string_dirs = [
-            os.path.join(self.supplemental_path, "local", "lng", "strings"),
-            os.path.join(self.supplemental_path, "strings"),
-        ]
-        for retail_string_dir in retail_string_dirs:
-            if os.path.exists(retail_string_dir):
-                ordered_dirs.append(retail_string_dir)
-
-        committed_lower_from_prev_dirs: set[str] = set()
-        committed_exact_from_prev_dirs: set[str] = set()
-
-        for string_dir in ordered_dirs:
-            dir_seen_lower: set[str] = set()
-            dir_seen_exact: set[str] = set()
-            filenames = sorted(
-                os.listdir(string_dir),
-                key=lambda fn: (0 if fn == "item-names.json" else 1, fn),
-            )
-            for filename in filenames:
-                if not filename.endswith(".json"):
-                    continue
-                # Exclude localization overlays (e.g. chinese-overlay.json censorship overrides)
-                if "overlay" in filename.lower():
-                    continue
-                filepath = os.path.join(string_dir, filename)
-                try:
-                    with open(filepath, 'r', encoding='utf-8-sig') as f:
-                        content = f.read()
-                        clean_content = strip_json_comments(content)
-                        data = json.loads(clean_content)
-                        # Within a single JSON file, later entries override earlier duplicates (last-wins).
-                        file_canonical_exact: Dict[str, str] = {}
-                        file_canonical_lower: Dict[str, str] = {}
-                        file_strings_exact: Dict[str, Tuple[str, bool]] = {}
-                        file_strings_lower: Dict[str, Tuple[str, bool]] = {}
-                        for entry in data:
-                            if not isinstance(entry, dict) or "Key" not in entry:
-                                continue
-                            raw_key = str(entry["Key"])
-                            key_lower = raw_key.lower()
-                            locale_val = entry.get(self.locale)
-                            en_val = entry.get("enUS")
-                            if isinstance(en_val, str) and en_val.strip():
-                                file_canonical_exact[raw_key] = en_val
-                                file_canonical_lower[key_lower] = en_val
-                            if isinstance(locale_val, str) and locale_val.strip():
-                                file_strings_exact[raw_key] = (locale_val, False)
-                                file_strings_lower[key_lower] = (locale_val, False)
-                            elif isinstance(en_val, str):
-                                is_en_fallback = self.locale != "enUS"
-                                file_strings_exact[raw_key] = (en_val, is_en_fallback)
-                                file_strings_lower[key_lower] = (en_val, is_en_fallback)
-
-                        for raw_key, en_val in file_canonical_exact.items():
-                            if raw_key in committed_exact_from_prev_dirs:
-                                continue
-                            existing = self.exact_canonical_strings.get(raw_key, "")
-                            if (
-                                raw_key not in self.exact_canonical_strings
-                                or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
-                            ):
-                                self.exact_canonical_strings[raw_key] = en_val
-
-                        for key_lower, en_val in file_canonical_lower.items():
-                            if key_lower in committed_lower_from_prev_dirs:
-                                continue
-                            existing = self.canonical_strings.get(key_lower, "")
-                            if (
-                                key_lower not in self.canonical_strings
-                                or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
-                            ):
-                                self.canonical_strings[key_lower] = en_val
-
-                        for raw_key, (val, _) in file_strings_exact.items():
-                            if raw_key in committed_exact_from_prev_dirs:
-                                continue
-                            can_replace_shorthand = (
-                                raw_key in dir_seen_exact
-                                and self._is_short_ascii_shorthand(self.exact_strings.get(raw_key, ""))
-                                and not self._is_short_ascii_shorthand(val)
-                            )
-                            if raw_key not in self.exact_strings or can_replace_shorthand:
-                                self.exact_strings[raw_key] = val
-                                dir_seen_exact.add(raw_key)
-
-                        for key_lower, (val, is_en_fallback) in file_strings_lower.items():
-                            if key_lower in committed_lower_from_prev_dirs:
-                                continue
-                            can_replace_shorthand = (
-                                key_lower in dir_seen_lower
-                                and self._is_short_ascii_shorthand(self.strings.get(key_lower, ""))
-                                and not self._is_short_ascii_shorthand(val)
-                            )
-                            if key_lower not in self.strings or can_replace_shorthand:
-                                self.strings[key_lower] = val
-                                dir_seen_lower.add(key_lower)
-                                if is_en_fallback:
-                                    self.fallback_to_en_keys.add(key_lower)
-                                else:
-                                    self.fallback_to_en_keys.discard(key_lower)
-                except Exception as e:
-                    print(f"Error loading strings from {filename}: {e}", file=sys.stderr)
-
-            committed_lower_from_prev_dirs.update(self.strings.keys())
-            committed_exact_from_prev_dirs.update(self.exact_strings.keys())
+        Retained for the ``D2Repository.__new__`` construction used by tests;
+        normal construction loads the catalog in ``__init__``.
+        """
+        self.string_catalog = GameStringCatalog(self.mpq_path, self.supplemental_path, self.locale)
+        self.strings = self.string_catalog.strings
+        self.exact_strings = self.string_catalog.exact_strings
+        self.canonical_strings = self.string_catalog.canonical_strings
+        self.exact_canonical_strings = self.string_catalog.exact_canonical_strings
+        self.fallback_to_en_keys = self.string_catalog.fallback_to_en_keys
 
     def load_tsv(self, file_path: str) -> List[Dict[str, str]]:
-        """Loads a D2 TSV file and returns data rows."""
+        """Loads a D2 TSV file and returns plain (mutable) dict rows."""
         if not os.path.exists(file_path):
             return []
         
         try:
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                lines = [line.strip('\n\r') for line in f if line.strip('\n\r')]
-                if not lines:
-                    return []
-                
-                if lines[0].startswith('\ufeff'):
-                    lines[0] = lines[0][1:]
-                    
-                reader = csv.DictReader(lines, delimiter='\t', quoting=csv.QUOTE_NONE)
-                data: List[Dict[str, str]] = []
-                for row in reader:
-                    clean_row = {
-                        (str(k).strip() if k else str(k)): (str(v).strip() if v else "") 
-                        for k, v in row.items()
-                    }
-                    data.append(clean_row)
-                return data
+            with open(file_path, 'rb') as f:
+                content = f.read()
+            _, rows, _ = parse_tsv_bytes(content)
+            return [dict(row) for row in rows]
         except Exception as e:
             print(f"Error reading {file_path}: {e}", file=sys.stderr)
             return []
 
+    def _snapshot(self) -> Any:
+        """Return the shared, locale-neutral SourceSnapshot for this repo's root."""
+        snap = getattr(self, "_snapshot_cache", None)
+        if snap is None:
+            snap = get_source_snapshot(self.mpq_path, self.supplemental_path)
+            self._snapshot_cache = snap
+        return snap
+
+    def get_table_snapshot(self, table_name: str) -> TableSnapshot:
+        """Return the shared :class:`~d2lib.snapshot.TableSnapshot` for a table.
+
+        This exposes provenance, the content fingerprint, headers, and schema
+        version to builders, without going through the legacy row-dict adapter.
+        """
+        return self._snapshot().table(table_name)
+
     def get_excel_table(self, table_name: str) -> List[Dict[str, str]]:
-        """Retrieves data from a D2 Excel table with strict file-level precedence."""
-        if table_name in self.excel_cache:
-            return self.excel_cache[table_name]
-        
-        data = []
-        source_path = ""
-        for filepath in self._candidate_excel_paths(table_name):
-            if not os.path.exists(filepath):
-                continue
-            data = self.load_tsv(filepath)
-            if data:
-                source_path = filepath
-                break
-        
-        # 2. Try Supplemental Fallback ONLY if file is missing from mod
-        if not data:
-            supp_file = os.path.join(self.supplemental_path, "global", "excel", f"{table_name}.txt")
-            if os.path.exists(supp_file):
-                data = self.load_tsv(supp_file)
-                if data:
-                    source_path = supp_file
-        
-        self.excel_cache[table_name] = data
-        self.excel_sources[table_name] = source_path
+        """Retrieves data from a D2 Excel table with strict file-level precedence.
+
+        Delegates to the shared, locale-neutral snapshot (which caches by source
+        + content fingerprint), so an ``invalidate()`` or an on-disk change is
+        honored on the next call rather than a stale per-repo memo.
+        """
+        snapshot = self.get_table_snapshot(table_name)
+        data: List[Dict[str, str]] = list(snapshot.rows)
+        self.excel_sources[table_name] = snapshot.source_path
         return data
 
     def get_string(self, key: str) -> str:
         """Resolves a D2 string key to its localized value and strips formatting codes."""
+        catalog = getattr(self, "string_catalog", None)
+        if catalog is not None:
+            return catalog.get(key)
         if not key:
             return ""
         exact = getattr(self, "exact_strings", {})
@@ -385,6 +271,9 @@ class D2Repository:
 
     def get_canonical_string(self, key: str) -> str:
         """Resolves a D2 string key to its canonical enUS text with formatting stripped."""
+        catalog = getattr(self, "string_catalog", None)
+        if catalog is not None:
+            return catalog.get_canonical(key)
         if not key:
             return ""
         exact_canon = getattr(self, "exact_canonical_strings", {})
