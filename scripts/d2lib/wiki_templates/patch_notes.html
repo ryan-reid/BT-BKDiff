@@ -1,46 +1,46 @@
 {% extends "base.html" %}
 {% from "components.html" import hero with context %}
-{% block title %}{{ t("patch_notes.title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("patch_notes.title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block content %}
 {{ hero(
-  t("patch_notes.eyebrow"),
-  t("patch_notes.title"),
-  t("patch_notes.subtitle", new_label=new_label, old_label=old_label),
+  locale_slot(t("patch_notes.eyebrow"), "patch_notes.eyebrow"),
+  locale_slot(t("patch_notes.title"), "patch_notes.title"),
+  locale_slot(t("patch_notes.subtitle", new_label=new_label, old_label=old_label), "patch_notes.subtitle"),
   [{"label": new_label, "tone": "accent"}]
 ) }}
 <section class="content-section">
-  <h2>{{ t("patch_notes.what_changed") }}</h2>
-  <p>{{ t("patch_notes.intro", total_items=total_items, class_count=class_count) }}</p>
+  <h2>{{ locale_slot(t("patch_notes.what_changed"), "patch_notes.what_changed") }}</h2>
+  <p>{{ locale_slot(t("patch_notes.intro", total_items=total_items, class_count=class_count), "patch_notes.intro") }}</p>
   <div class="card-grid three-up" style="margin-top:20px">
     <a class="link-card" href="{{ site_root }}items/">
-      <h3>{{ t("nav.items") }}</h3>
-      <p>{{ t("patch_notes.items_desc", old_label=old_label) }}</p>
-      <span class="link-card-cta">{{ t("patch_notes.view_items") }}</span>
+      <h3>{{ locale_slot(t("nav.items"), "nav.items") }}</h3>
+      <p>{{ locale_slot(t("patch_notes.items_desc", old_label=old_label), "patch_notes.items_desc") }}</p>
+      <span class="link-card-cta">{{ locale_slot(t("patch_notes.view_items"), "patch_notes.view_items") }}</span>
     </a>
     <a class="link-card" href="{{ site_root }}recipes/">
-      <h3>{{ t("recipes.heading") }}</h3>
-      <p>{{ t("patch_notes.recipes_desc") }}</p>
-      <span class="link-card-cta">{{ t("patch_notes.view_recipes") }}</span>
+      <h3>{{ locale_slot(t("recipes.heading"), "recipes.heading") }}</h3>
+      <p>{{ locale_slot(t("patch_notes.recipes_desc"), "patch_notes.recipes_desc") }}</p>
+      <span class="link-card-cta">{{ locale_slot(t("patch_notes.view_recipes"), "patch_notes.view_recipes") }}</span>
     </a>
     <a class="link-card" href="{{ site_root }}mechanics/">
-      <h3>{{ t("nav.mechanics") }}</h3>
-      <p>{{ t("patch_notes.mechanics_desc") }}</p>
-      <span class="link-card-cta">{{ t("patch_notes.view_mechanics") }}</span>
+      <h3>{{ locale_slot(t("nav.mechanics"), "nav.mechanics") }}</h3>
+      <p>{{ locale_slot(t("patch_notes.mechanics_desc"), "patch_notes.mechanics_desc") }}</p>
+      <span class="link-card-cta">{{ locale_slot(t("patch_notes.view_mechanics"), "patch_notes.view_mechanics") }}</span>
     </a>
     <a class="link-card" href="{{ site_root }}classes/">
-      <h3>{{ t("patch_notes.classes_heading") }}</h3>
-      <p>{{ t("patch_notes.classes_desc") }}</p>
-      <span class="link-card-cta">{{ t("patch_notes.view_classes") }}</span>
+      <h3>{{ locale_slot(t("patch_notes.classes_heading"), "patch_notes.classes_heading") }}</h3>
+      <p>{{ locale_slot(t("patch_notes.classes_desc"), "patch_notes.classes_desc") }}</p>
+      <span class="link-card-cta">{{ locale_slot(t("patch_notes.view_classes"), "patch_notes.view_classes") }}</span>
     </a>
     <a class="link-card" href="{{ site_root }}bestiary/">
-      <h3>{{ t("patch_notes.bestiary_heading") }}</h3>
-      <p>{{ t("patch_notes.bestiary_desc") }}</p>
-      <span class="link-card-cta">{{ t("patch_notes.view_bestiary") }}</span>
+      <h3>{{ locale_slot(t("patch_notes.bestiary_heading"), "patch_notes.bestiary_heading") }}</h3>
+      <p>{{ locale_slot(t("patch_notes.bestiary_desc"), "patch_notes.bestiary_desc") }}</p>
+      <span class="link-card-cta">{{ locale_slot(t("patch_notes.view_bestiary"), "patch_notes.view_bestiary") }}</span>
     </a>
     <a class="link-card" href="{{ site_root }}reports/">
-      <h3>{{ t("patch_notes.reports_heading") }}</h3>
-      <p>{{ t("patch_notes.reports_desc") }}</p>
-      <span class="link-card-cta">{{ t("patch_notes.view_reports") }}</span>
+      <h3>{{ locale_slot(t("patch_notes.reports_heading"), "patch_notes.reports_heading") }}</h3>
+      <p>{{ locale_slot(t("patch_notes.reports_desc"), "patch_notes.reports_desc") }}</p>
+      <span class="link-card-cta">{{ locale_slot(t("patch_notes.view_reports"), "patch_notes.view_reports") }}</span>
     </a>
   </div>
 </section>

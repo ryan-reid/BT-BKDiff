@@ -1,26 +1,26 @@
 {% extends "base.html" %}
 {% from "history.html" import item_history with context %}
 
-{% block title %}{{ t("gems.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("gems.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_gems %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
-  <p class="hero-eyebrow">{{ t("gems.eyebrow") }}</p>
-  <h1>{{ t("gems.heading") }}</h1>
-  <p class="hero-copy">{{ t("gems.subtitle", old_label=old_label) }}</p>
+  <p class="hero-eyebrow">{{ locale_slot(t("gems.eyebrow"), "gems.eyebrow") }}</p>
+  <h1>{{ locale_slot(t("gems.heading"), "gems.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("gems.subtitle", old_label=old_label), "gems.subtitle") }}</p>
 </section>
 
 <section class="content-section">
-  <input id="page-search" class="search-input" type="search" placeholder="{{ t('gems.search_placeholder') }}" />
+  <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('gems.search_placeholder'), 'gems.search_placeholder') }}" />
 
   <div class="guide-card-grid">
     {% for group in groups %}
     {% set group_anchor = group.anchor|default((group.category_key|default(group.category))|slugify) %}
-    <a class="guide-card" href="#{{ group_anchor }}" data-search="{{ group.category }} {{ group.summary }}">
-      <span class="guide-card-kicker">{{ t("common.entries_count", count=group.members|length) }}</span>
-      <h2>{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
-      <p>{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
+    <a class="guide-card" href="#{{ group_anchor }}" data-search="{{ locale_slot(group.category ~ ' ' ~ group.summary, 'gems.group', group_anchor, 'card_search') }}">
+      <span class="guide-card-kicker">{{ locale_slot(t("common.entries_count", count=group.members|length), 'gems.group', group_anchor, 'card_count') }}</span>
+      <h2>{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.title', group.category), 'gems.group', group_anchor, 'card_title') }}</h2>
+      <p>{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary), 'gems.group', group_anchor, 'card_summary') }}</p>
     </a>
     {% endfor %}
   </div>
@@ -28,55 +28,60 @@
   <div class="misc-groups">
     {% for group in groups %}
     {% set group_anchor = group.anchor|default((group.category_key|default(group.category))|slugify) %}
-    <div id="{{ group_anchor }}" class="misc-group-section" data-search="{{ group.category }} {{ group.summary }}">
+    <div id="{{ group_anchor }}" class="misc-group-section" data-search="{{ locale_slot(group.category ~ ' ' ~ group.summary, 'gems.group', group_anchor, 'search') }}">
       <div class="group-heading">
         <div>
-          <p class="group-kicker">{{ t("common.items_count", count=group.members|length) }}</p>
-          <h2 class="group-title">{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
-          <p class="group-summary">{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
+          <p class="group-kicker">{{ locale_slot(t("common.items_count", count=group.members|length), 'gems.group', group_anchor, 'count') }}</p>
+          <h2 class="group-title">{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.title', group.category), 'gems.group', group_anchor, 'title') }}</h2>
+          <p class="group-summary">{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary), 'gems.group', group_anchor, 'summary') }}</p>
         </div>
         <div class="group-counts">
           <strong>{{ group.members|length }}</strong>
-          <span>{{ t("common.entries_word") }}</span>
+          <span>{{ locale_slot(t("common.entries_word"), 'gems.group', group_anchor, 'entries_word') }}</span>
         </div>
       </div>
 
       <div class="family-items-grid">
         {% for item in group.members %}
+        {% set mi = loop.index0 %}
         {% set comp = item.comparison %}
-        <div class="base-item-card" data-search="{{ item.name }} {{ item.code }} {{ item.description }} {{ item.status }} {% for row in comp.property_rows %}{{ row.label }} {{ row.old }} {{ row.new }} {% endfor %}">
+        {% set socket_search = [] %}
+        {% for slot, effects in (item.socket_effects or {}).items() %}{% set _ = socket_search.append(slot ~ ' ' ~ effects|join(' ')) %}{% endfor %}
+        {% set property_search = [] %}
+        {% for row in comp.property_rows %}{% set _ = property_search.append(row.label ~ ' ' ~ row.old ~ ' ' ~ row.new) %}{% endfor %}
+        <div class="base-item-card" data-search="{{ locale_slot(item.name ~ ' ' ~ item.code ~ ' ' ~ item.description ~ ' ' ~ item.status ~ ' ' ~ socket_search|join(' ') ~ ' ' ~ property_search|join(' '), 'gems', group_anchor, mi, 'search') }}">
           <div class="sp-head">
             {% if item.icon_src %}
-            <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.name }}" width="30" height="40" loading="lazy" decoding="async" />
+            <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.name, 'gems', group_anchor, mi, 'name_alt') }}" width="30" height="40" loading="lazy" decoding="async" />
             {% endif %}
             <div style="min-width:0;flex:1">
-              <span class="set-th-name">{{ item.name }}</span>
-              <span class="set-th-meta">{{ item.code }}</span>
+              <span class="set-th-name">{{ locale_slot(item.name, 'gems', group_anchor, mi, 'name') }}</span>
+              <span class="set-th-meta">{{ locale_slot(item.code, 'gems', group_anchor, mi, 'code') }}</span>
             </div>
           </div>
 
-          {{ item_history(item.history) }}
+          {{ item_history(item.history, (group_anchor, mi)) }}
           <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
 
           {% for row in comp.stat_rows %}
           {% set label = t_stat(row) %}
           <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.old | comparison_highlight(row.new, "old", row.status) }}</span>
-            <span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.new | comparison_highlight(row.old, "new", row.status) }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, "old", always_label=true, status=row.status), 'gems.stat', group_anchor, mi, loop.index0, 'old', kind="html") }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, "new", always_label=true, status=row.status), 'gems.stat', group_anchor, mi, loop.index0, 'new', kind="html") }}</span>
           </div>
           {% endfor %}
 
-          <div class="sp-sep">{{ t("gems.socket_effects") }}</div>
+          <div class="sp-sep">{{ locale_slot(t("gems.socket_effects"), 'gems.socket_effects', group_anchor, mi) }}</div>
           {% for row in comp.property_rows %}
           <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}"><strong>{{ row.label }}:</strong> {{ row.old | comparison_highlight(row.new, "old", row.status) }}</span>
-            <span class="sp-cell is-{{ row.status }}"><strong>{{ row.label }}:</strong> {{ row.new | comparison_highlight(row.old, "new", row.status) }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(row.label, row.old, row.new, "old", always_label=true, status=row.status), 'gems.property', group_anchor, mi, loop.index0, 'old', kind="html") }}</span>
+            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(row.label, row.new, row.old, "new", always_label=true, status=row.status), 'gems.property', group_anchor, mi, loop.index0, 'new', kind="html") }}</span>
           </div>
           {% endfor %}
 
           {% if item.description %}
           <div class="sp-note">
-            <p class="muted" style="margin: 0;">{{ item.description }}</p>
+            <p class="muted" style="margin: 0;">{{ locale_slot(item.description, 'gems', group_anchor, mi, 'description') }}</p>
           </div>
           {% endif %}
         </div>

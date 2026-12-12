@@ -5,6 +5,7 @@ import os
 from typing import Any, Dict, Optional, Tuple
 
 from d2lib.repository import D2RepositoryProtocol, resolve_localized_string
+from d2lib.wiki.catalog import TranslationCatalog
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 D2LIB_DIR = os.path.dirname(MODULE_DIR)
@@ -188,43 +189,58 @@ class WikiTranslator:
     ):
         self.locale = str(locale or "enUS").strip() or "enUS"
         self.locales_dir = locales_dir or DEFAULT_LOCALES_DIR
-        self.fallback_strings: Dict[str, str] = _load_locale_file(self.locales_dir, "enUS")
-        self.strings: Dict[str, str] = dict(self.fallback_strings)
+
+        enus = _load_locale_file(self.locales_dir, "enUS")
 
         if resolved_strings is not None:
+            # Cache path: enUS fallback + pre-resolved strings; no repo/locale lookup.
+            self.catalog = TranslationCatalog(self.locale, self.locales_dir, load_locale=False)
             for key, value in resolved_strings.items():
-                self.strings[str(key)] = str(value)
-            return
+                self.catalog.add_resolved(str(key), str(value))
+        else:
+            game_strings: Dict[str, Tuple[str, str]] = {}
+            if repo is not None:
+                for ui_key, (d2_key, strip_suffix) in D2_UI_STRING_KEYS.items():
+                    # Keep canonical enUS catalog overrides (e.g. compact "Def"/"Req Lvl") intact.
+                    if self.locale == "enUS" and ui_key in enus:
+                        continue
+                    localized = resolve_localized_string(repo, d2_key)
+                    if not localized:
+                        continue
+                    if strip_suffix:
+                        localized = _strip_stat_label(localized)
+                    if localized:
+                        game_strings[ui_key] = (localized, d2_key)
+            self.catalog = TranslationCatalog(self.locale, self.locales_dir, game_strings=game_strings)
 
-        if repo is not None:
-            for ui_key, (d2_key, strip_suffix) in D2_UI_STRING_KEYS.items():
-                # Keep canonical enUS catalog overrides (e.g. compact "Def"/"Req Lvl") intact.
-                if self.locale == "enUS" and ui_key in self.fallback_strings:
-                    continue
-                localized = resolve_localized_string(repo, d2_key)
-                if not localized:
-                    continue
-                if strip_suffix:
-                    localized = _strip_stat_label(localized)
-                if localized:
-                    self.strings[ui_key] = localized
-
-        if self.locale != "enUS":
-            locale_overrides = _load_locale_file(self.locales_dir, self.locale)
-            self.strings.update(locale_overrides)
+        self.fallback_strings: Dict[str, str] = enus
+        self.strings: Dict[str, str] = {
+            key: message.value for key, message in self.catalog.entries.items()
+        }
 
     def t(self, key: str, **kwargs: Any) -> str:
-        template = self.strings.get(key) or self.fallback_strings.get(key) or key
-        if not kwargs:
-            return template
-        return template.format_map(_SafeFormatDict(kwargs))
+        value = self.catalog.resolve(key, **kwargs)
+        # Preserve the legacy empty-value fallback to the enUS value/key.
+        if value:
+            return value
+        if self.locale != "enUS":
+            self.catalog.fallback_keys.add(key)
+        template = self.fallback_strings.get(key) or key
+        return template.format_map(_SafeFormatDict(kwargs)) if kwargs else template
 
     def t_or(self, key: str, fallback: str, **kwargs: Any) -> str:
         en_canonical = self.fallback_strings.get(key)
         if self.locale == "enUS" or (en_canonical is not None and fallback != en_canonical):
             template = fallback
         else:
-            template = self.strings.get(key) or en_canonical or fallback
+            entry = self.catalog.message(key)
+            if entry is None:
+                self.catalog.missing_keys.add(key)
+                template = en_canonical or fallback
+            else:
+                if self.locale != "enUS" and entry.source == "catalog:enUS.json":
+                    self.catalog.fallback_keys.add(key)
+                template = entry.value or en_canonical or fallback
         if not kwargs:
             return template
         return template.format_map(_SafeFormatDict(kwargs))
@@ -242,7 +258,7 @@ class WikiTranslator:
     def js_catalog(self, new_label: str = "BKDiablo", old_label: str = "Retail") -> Dict[str, str]:
         catalog: Dict[str, str] = {}
         for key in JS_UI_KEYS:
-            value = self.strings.get(key) or self.fallback_strings.get(key) or key
+            value = self.catalog.resolve(key)
             if key == "status.mod_only" and new_label:
                 value = value.format_map(_SafeFormatDict({"new_label": new_label, "old_label": old_label}))
             catalog[key] = value

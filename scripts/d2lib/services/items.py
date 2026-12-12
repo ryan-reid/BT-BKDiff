@@ -512,79 +512,14 @@ class BaseItemAnalyzerService:
             "durability": 0 if str(row.get('nodurability', '')).strip() == '1' else to_int(row.get('durability')),
             "tier_key": tier_key,
             "tier": tier_label,
+            "_raw_name_key": row.get('namestr') or row.get('name') or code,
+            "_raw_auto_prefix_mod_groups": auto_prefix_mod_groups,
+            "_raw_quality_bonus_mod_groups": quality_bonus_mod_groups,
         }
 
     def _collapse_structured_mods(self, mod_groups: List[List[Tuple[str, str, str, str]]]) -> List[str]:
         """Collapse multi-tier single-mod integer ranges using canonical (code, param) keys."""
-        groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
-        passthrough: List[str] = []
-
-        for mods in mod_groups:
-            if not mods:
-                continue
-            if len(mods) == 1:
-                raw_code, raw_param, raw_min, raw_max = mods[0]
-                code = str(raw_code or "").strip()
-                param = str(raw_param or "").strip()
-                min_s = str(raw_min or "").strip()
-                max_s = str(raw_max or "").strip()
-                if min_s or max_s:
-                    eff_min = min_s or max_s
-                    eff_max = max_s or min_s
-                    try:
-                        v_min = int(eff_min)
-                        v_max = int(eff_max)
-                    except ValueError:
-                        v_min = v_max = None
-                    if v_min is not None and v_max is not None:
-                        lo, hi = (v_min, v_max) if v_min <= v_max else (v_max, v_min)
-                        key = (code.casefold(), param.casefold())
-                        if key not in groups:
-                            groups[key] = {"code": code, "param": param, "min": lo, "max": hi}
-                        else:
-                            groups[key]["min"] = min(groups[key]["min"], lo)
-                            groups[key]["max"] = max(groups[key]["max"], hi)
-                        continue
-                text = str(self.resolver.resolve_property(code, param, min_s, max_s).get("resolved_text", "") or "").strip()
-                if text and text not in passthrough:
-                    passthrough.append(text)
-                continue
-
-            parts = []
-            for raw_code, raw_param, raw_min, raw_max in mods:
-                res = self.resolver.resolve_property(
-                    str(raw_code or "").strip(),
-                    str(raw_param or "").strip(),
-                    str(raw_min or "").strip(),
-                    str(raw_max or "").strip(),
-                )
-                stat_text = str(res.get("resolved_text", "") or "").strip()
-                if stat_text:
-                    parts.append(stat_text)
-            combined = " / ".join(parts)
-            if combined and combined not in passthrough:
-                passthrough.append(combined)
-
-        result: List[str] = []
-        seen: set[str] = set()
-        for group in groups.values():
-            resolved = str(
-                self.resolver.resolve_property(
-                    group["code"],
-                    group["param"],
-                    str(group["min"]),
-                    str(group["max"]),
-                ).get("resolved_text", "")
-                or ""
-            ).strip()
-            if resolved and resolved not in seen:
-                result.append(resolved)
-                seen.add(resolved)
-        for text in passthrough:
-            if text not in seen:
-                result.append(text)
-                seen.add(text)
-        return result
+        return _collapse_base_mod_groups(mod_groups, self.resolver)
 
     def _collapse_stat_ranges(self, stats: List[str]) -> List[str]:
         groups: Dict[str, Dict[str, Any]] = {}
@@ -897,3 +832,79 @@ class BaseItemAnalyzerService:
     def _staffmod_class_for_item_type(self, item_type_chain: List[str]) -> str:
         staffmod_code = self._staffmod_class_code_for_item_type(item_type_chain)
         return self.class_names.get(staffmod_code, staffmod_code) if staffmod_code else ""
+
+
+def _collapse_base_mod_groups(
+    mod_groups: List[List[Tuple[str, str, str, str]]],
+    resolver: PropertyResolverService,
+) -> List[str]:
+    """Collapse multi-tier single-mod integer ranges using canonical (code, param) keys."""
+    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    passthrough: List[str] = []
+
+    for mods in mod_groups:
+        if not mods:
+            continue
+        if len(mods) == 1:
+            raw_code, raw_param, raw_min, raw_max = mods[0]
+            code = str(raw_code or "").strip()
+            param = str(raw_param or "").strip()
+            min_s = str(raw_min or "").strip()
+            max_s = str(raw_max or "").strip()
+            if min_s or max_s:
+                eff_min = min_s or max_s
+                eff_max = max_s or min_s
+                try:
+                    v_min = int(eff_min)
+                    v_max = int(eff_max)
+                except ValueError:
+                    v_min = v_max = None
+                if v_min is not None and v_max is not None:
+                    lo, hi = (v_min, v_max) if v_min <= v_max else (v_max, v_min)
+                    key = (code.casefold(), param.casefold())
+                    if key not in groups:
+                        groups[key] = {"code": code, "param": param, "min": lo, "max": hi}
+                    else:
+                        groups[key]["min"] = min(groups[key]["min"], lo)
+                        groups[key]["max"] = max(groups[key]["max"], hi)
+                    continue
+            text = str(resolver.resolve_property(code, param, min_s, max_s).get("resolved_text", "") or "").strip()
+            if text and text not in passthrough:
+                passthrough.append(text)
+            continue
+
+        parts = []
+        for raw_code, raw_param, raw_min, raw_max in mods:
+            res = resolver.resolve_property(
+                str(raw_code or "").strip(),
+                str(raw_param or "").strip(),
+                str(raw_min or "").strip(),
+                str(raw_max or "").strip(),
+            )
+            stat_text = str(res.get("resolved_text", "") or "").strip()
+            if stat_text:
+                parts.append(stat_text)
+        combined = " / ".join(parts)
+        if combined and combined not in passthrough:
+            passthrough.append(combined)
+
+    result: List[str] = []
+    seen: set[str] = set()
+    for group in groups.values():
+        resolved = str(
+            resolver.resolve_property(
+                group["code"],
+                group["param"],
+                str(group["min"]),
+                str(group["max"]),
+            ).get("resolved_text", "")
+            or ""
+        ).strip()
+        if resolved and resolved not in seen:
+            result.append(resolved)
+            seen.add(resolved)
+    for text in passthrough:
+        if text not in seen:
+            result.append(text)
+            seen.add(text)
+    return result

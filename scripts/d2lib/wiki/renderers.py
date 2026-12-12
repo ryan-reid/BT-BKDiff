@@ -4,7 +4,7 @@ import difflib
 import re
 from markupsafe import Markup, escape
 import shutil
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import AbstractSet, Any, Dict, Iterator, List, Optional, Sequence
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -25,6 +25,7 @@ from d2lib.wiki.routes import WikiRoutes
 
 _TOKEN_RE = re.compile(r"\d+(?:[.\-]\d+)*%?|[^\W\d_]+|\s+|.", re.UNICODE)
 _HIGHLIGHT_CACHE: dict[tuple[str, str, str], Markup] = {}
+_EMPTY_MARKUP = Markup('<span class="diff-empty">&mdash;</span>')
 
 
 def clear_highlight_cache() -> None:
@@ -35,7 +36,7 @@ def clear_highlight_cache() -> None:
 def highlight_comparison(value: str, other: str, side: str, status: str = "") -> Markup:
     text, baseline = str(value or ""), str(other or "")
     if not text:
-        return Markup('<span class="diff-empty">&mdash;</span>')
+        return _EMPTY_MARKUP
     if text == baseline or status == "same":
         return escape(text)
     cache_key = (text, baseline, side)
@@ -46,12 +47,12 @@ def highlight_comparison(value: str, other: str, side: str, status: str = "") ->
     other_tokens = _TOKEN_RE.findall(baseline)
     parts = []
     for tag, i1, i2, _, _ in difflib.SequenceMatcher(None, tokens, other_tokens, autojunk=False).get_opcodes():
-        chunk = escape("".join(tokens[i1:i2]))
+        chunk = str(escape("".join(tokens[i1:i2])))
         if tag in {"replace", "delete"} and chunk.strip():
             kind = "old" if side == "old" else "new"
-            chunk = Markup('<mark class="diff-token diff-token-{}">{}</mark>').format(kind, chunk)
+            chunk = f'<mark class="diff-token diff-token-{kind}">{chunk}</mark>'
         parts.append(chunk)
-    result = Markup("").join(parts)
+    result = Markup("".join(parts))
     _HIGHLIGHT_CACHE[cache_key] = result
     return result
 
@@ -75,14 +76,16 @@ def format_history_value(value: Any) -> str:
 
 
 def comparison_cell_content(label, value, other, side, note="", other_note="", *, always_label=False, status=""):
+    if not label and not always_label and not note:
+        return highlight_comparison(value, other, side, status)
     content = highlight_comparison(value, other, side, status)
-    if label or always_label:
-        content = Markup("<strong>{}:</strong> ").format(escape(label)) + content
-    if note:
-        content += Markup('<small class="comparison-note">{}</small>').format(
-            highlight_comparison(note, other_note, side, status)
-        )
-    return content
+    prefix = f"<strong>{escape(label)}:</strong> " if (label or always_label) else ""
+    suffix = (
+        f'<small class="comparison-note">{highlight_comparison(note, other_note, side, status)}</small>'
+        if note
+        else ""
+    )
+    return Markup(f"{prefix}{content}{suffix}")
 
 
 class WikiRenderer:
@@ -131,11 +134,19 @@ class HtmlWikiRenderer:
         for page in site["pages"]:
             yield page["output_path"], self._render_page(page, site, translator, catalog)
 
-    def render_packed_pages(self, site: WikiSiteDTO, *, primary: bool) -> Iterator[tuple[str, str | SlottedPage]]:
+    def render_packed_pages(
+        self,
+        site: WikiSiteDTO,
+        *,
+        primary: bool,
+        skip_paths: Optional[AbstractSet[str]] = None,
+    ) -> Iterator[tuple[str, str | SlottedPage]]:
         translator = self._site_translator(site)
         catalog = translator.js_json(site["new_label"], site["old_label"])
         for page in site["pages"]:
             path = page["output_path"]
+            if skip_paths and path in skip_paths:
+                continue
             if page["template_name"] not in DIRECT_LOCALE_TEMPLATES:
                 yield path, self._render_page(page, site, translator, catalog)
                 continue

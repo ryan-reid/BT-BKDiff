@@ -1,111 +1,112 @@
 {% extends "base.html" %}
-{% block title %}{{ t("home.heading", new_label=new_label) }}{% endblock %}
+{% block title %}{{ locale_slot(t("home.heading", new_label=new_label), "page.title") }}{% endblock %}
 {% block nav_home %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("home.hero_eyebrow") }}</span>
-  <h1>{{ t("home.heading", new_label=new_label) }}</h1>
-  <p class="hero-copy">{{ t("home.subtitle", new_label=new_label) }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("home.hero_eyebrow"), "home.hero_eyebrow") }}</span>
+  <h1>{{ locale_slot(t("home.heading", new_label=new_label), "home.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("home.subtitle", new_label=new_label), "home.subtitle") }}</p>
 </section>
 
 <div class="stat-strip">
-  <div class="stat-cell"><strong>{{ item_counts.unique }}</strong><span>{{ t("home.stat.unique") }}</span></div>
-  <div class="stat-cell"><strong>{{ item_counts.set }}</strong><span>{{ t("home.stat.set") }}</span></div>
-  <div class="stat-cell"><strong>{{ item_counts.runeword }}</strong><span>{{ t("home.stat.runeword") }}</span></div>
-  <div class="stat-cell"><strong>{{ recipe_count }}</strong><span>{{ t("home.stat.recipes") }}</span></div>
-  <div class="stat-cell"><strong>{{ area_count }}</strong><span>{{ t("home.stat.areas") }}</span></div>
+  <div class="stat-cell"><strong>{{ item_counts.unique }}</strong><span>{{ locale_slot(t("home.stat.unique"), "home.stat.unique") }}</span></div>
+  <div class="stat-cell"><strong>{{ item_counts.set }}</strong><span>{{ locale_slot(t("home.stat.set"), "home.stat.set") }}</span></div>
+  <div class="stat-cell"><strong>{{ item_counts.runeword }}</strong><span>{{ locale_slot(t("home.stat.runeword"), "home.stat.runeword") }}</span></div>
+  <div class="stat-cell"><strong>{{ recipe_count }}</strong><span>{{ locale_slot(t("home.stat.recipes"), "home.stat.recipes") }}</span></div>
+  <div class="stat-cell"><strong>{{ area_count }}</strong><span>{{ locale_slot(t("home.stat.areas"), "home.stat.areas") }}</span></div>
 </div>
 
 <div class="portal-grid">
   <a class="portal" href="{{ site_root }}items/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-armor"/></svg></span>
-    <h3>{{ t("nav.items") }}</h3>
-    <p>{{ t("home.portal.items_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.items_count", count=item_counts.unique + item_counts.set) }}</span>
+    <h3>{{ locale_slot(t("nav.items"), "nav.items") }}</h3>
+    <p>{{ locale_slot(t("home.portal.items_desc"), "home.portal.items_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.items_count", count=item_counts.unique + item_counts.set), "home.portal.items_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}runewords/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-rune"/></svg></span>
-    <h3>{{ t("nav.runewords") }}</h3>
-    <p>{{ t("home.portal.runewords_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.runewords_count", count=item_counts.runeword) }}</span>
+    <h3>{{ locale_slot(t("nav.runewords"), "nav.runewords") }}</h3>
+    <p>{{ locale_slot(t("home.portal.runewords_desc"), "home.portal.runewords_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.runewords_count", count=item_counts.runeword), "home.portal.runewords_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}sets/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-ring"/></svg></span>
-    <h3>{{ t("nav.sets") }}</h3>
-    <p>{{ t("home.portal.sets_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.sets_count", count=item_counts.set) }}</span>
+    <h3>{{ locale_slot(t("nav.sets"), "nav.sets") }}</h3>
+    <p>{{ locale_slot(t("home.portal.sets_desc"), "home.portal.sets_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.sets_count", count=item_counts.set), "home.portal.sets_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}bases/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-helm"/></svg></span>
-    <h3>{{ t("bases.heading") }}</h3>
-    <p>{{ t("home.portal.bases_desc", old_label=old_label) }}</p>
-    <span class="portal-count">{{ t("home.portal.bases_count", count=base_family_count) }}</span>
+    <h3>{{ locale_slot(t("bases.heading"), "bases.heading") }}</h3>
+    <p>{{ locale_slot(t("home.portal.bases_desc", old_label=old_label), "home.portal.bases_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.bases_count", count=base_family_count), "home.portal.bases_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}recipes/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-cube"/></svg></span>
-    <h3>{{ t("recipes.heading") }}</h3>
-    <p>{{ t("home.portal.recipes_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.recipes_count", count=recipe_count) }}</span>
+    <h3>{{ locale_slot(t("recipes.heading"), "recipes.heading") }}</h3>
+    <p>{{ locale_slot(t("home.portal.recipes_desc"), "home.portal.recipes_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.recipes_count", count=recipe_count), "home.portal.recipes_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}areas/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-map"/></svg></span>
-    <h3>{{ t("areas.page_title") }}</h3>
-    <p>{{ t("home.portal.areas_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.areas_count", count=area_count) }}</span>
+    <h3>{{ locale_slot(t("areas.page_title"), "areas.page_title") }}</h3>
+    <p>{{ locale_slot(t("home.portal.areas_desc"), "home.portal.areas_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.areas_count", count=area_count), "home.portal.areas_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}classes/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-class"/></svg></span>
-    <h3>{{ t("nav.skills") }}</h3>
-    <p>{{ t("home.portal.skills_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.skills_cta") }}</span>
+    <h3>{{ locale_slot(t("nav.skills"), "nav.skills") }}</h3>
+    <p>{{ locale_slot(t("home.portal.skills_desc"), "home.portal.skills_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.skills_cta"), "home.portal.skills_cta") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}gems-runes/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-gem"/></svg></span>
-    <h3>{{ t("nav.gems_runes") }}</h3>
-    <p>{{ t("home.portal.gems_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.gems_count", count=gem_rune_count) }}</span>
+    <h3>{{ locale_slot(t("nav.gems_runes"), "nav.gems_runes") }}</h3>
+    <p>{{ locale_slot(t("home.portal.gems_desc"), "home.portal.gems_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.gems_count", count=gem_rune_count), "home.portal.gems_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}misc/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-book"/></svg></span>
-    <h3>{{ t("nav.misc") }}</h3>
-    <p>{{ t("home.portal.misc_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.misc_count", count=misc_count) }}</span>
+    <h3>{{ locale_slot(t("nav.misc"), "nav.misc") }}</h3>
+    <p>{{ locale_slot(t("home.portal.misc_desc"), "home.portal.misc_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.misc_count", count=misc_count), "home.portal.misc_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}mechanics/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-bolt"/></svg></span>
-    <h3>{{ t("nav.mechanics") }}</h3>
-    <p>{{ t("home.portal.mechanics_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.mechanics_cta") }}</span>
+    <h3>{{ locale_slot(t("nav.mechanics"), "nav.mechanics") }}</h3>
+    <p>{{ locale_slot(t("home.portal.mechanics_desc"), "home.portal.mechanics_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.mechanics_cta"), "home.portal.mechanics_cta") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}mercenaries/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-sword"/></svg></span>
-    <h3>{{ t("nav.mercenaries") }}</h3>
-    <p>{{ t("home.portal.mercenaries_desc", old_label=old_label) }}</p>
-    <span class="portal-count">{{ t("home.portal.mercenaries_cta") }}</span>
+    <h3>{{ locale_slot(t("nav.mercenaries"), "nav.mercenaries") }}</h3>
+    <p>{{ locale_slot(t("home.portal.mercenaries_desc", old_label=old_label), "home.portal.mercenaries_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.mercenaries_cta"), "home.portal.mercenaries_cta") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}drops/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-drop"/></svg></span>
-    <h3>{{ t("nav.drops") }}</h3>
-    <p>{{ t("home.portal.drops_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.drops_count", count=drop_weight_count) }}</span>
+    <h3>{{ locale_slot(t("nav.drops"), "nav.drops") }}</h3>
+    <p>{{ locale_slot(t("home.portal.drops_desc"), "home.portal.drops_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.drops_count", count=drop_weight_count), "home.portal.drops_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}references/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-info"/></svg></span>
-    <h3>{{ t("references.heading") }}</h3>
-    <p>{{ t("home.portal.references_desc") }}</p>
-    <span class="portal-count">{{ t("home.portal.references_count", count=reference_count) }}</span>
+    <h3>{{ locale_slot(t("references.heading"), "references.heading") }}</h3>
+    <p>{{ locale_slot(t("home.portal.references_desc"), "home.portal.references_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.references_count", count=reference_count), "home.portal.references_count") }}</span>
   </a>
 </div>
 
 {% if reports %}
+{% set open_report = locale_slot(t("home.open_report"), "home.open_report") %}
 <section class="content-section">
-  <div class="section-head"><h2>{{ t("home.reports_heading") }}</h2></div>
+  <div class="section-head"><h2>{{ locale_slot(t("home.reports_heading"), "home.reports_heading") }}</h2></div>
   <div class="card-grid two-up">
     {% for report in reports %}
     <a class="link-card" href="{{ report.href }}">
-      <h3>{{ t_or("reports.source." ~ report.source_dir ~ ".title", report.title) }}</h3>
-      <p>{{ t_or("reports.source." ~ report.source_dir ~ ".summary", report.summary) }}</p>
-      <span class="link-card-cta">{{ t("home.open_report") }}</span>
+      <h3>{{ locale_slot(t_or("reports.source." ~ report.source_dir ~ ".title", report.title), 'home.reports', report.source_dir, 'title') }}</h3>
+      <p>{{ locale_slot(t_or("reports.source." ~ report.source_dir ~ ".summary", report.summary), 'home.reports', report.source_dir, 'summary') }}</p>
+      <span class="link-card-cta">{{ open_report }}</span>
     </a>
     {% endfor %}
   </div>

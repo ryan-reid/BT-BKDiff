@@ -1,75 +1,76 @@
 {% extends "base.html" %}
 {% from "history.html" import item_history with context %}
 
-{% block title %}{{ t("sets.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("sets.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_sets %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("sets.eyebrow") }}</span>
-  <h1>{{ t("sets.heading") }}</h1>
-  <p class="hero-copy">{{ t("sets.subtitle") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("sets.eyebrow"), "sets.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("sets.heading"), "sets.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("sets.subtitle"), "sets.subtitle") }}</p>
 </section>
 
-<input id="page-search" class="search-input" type="search" placeholder="{{ t('sets.search_placeholder') }}" style="margin-bottom:22px" />
+<input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('sets.search_placeholder'), 'sets.search_placeholder') }}" style="margin-bottom:22px" />
 
 <div class="set-list">
   {% for set in sets %}
   {% set set_slug = set.anchor|default((set.id|default(set.name))|slugify) %}
 
   <div id="{{ set_slug }}" class="set-block"
-       data-search="{{ set.search_text }}" data-status="{{ set.status }}">
+       data-search="{{ locale_slot(set.search_text, 'set', set_slug, 'search') }}" data-status="{{ set.status }}">
 
     <div class="set-header">
-      <h2 class="set-name">{{ set.name }}</h2>
-      <p class="set-summary muted">{{ set.summary }}</p>
+      <h2 class="set-name">{{ locale_slot(set.name, 'set', set_slug, 'name') }}</h2>
+      <p class="set-summary muted">{{ locale_slot(set.summary, 'set', set_slug, 'summary') }}</p>
     </div>
 
     <div class="family-items-grid">
       {% for item in set.members %}
+      {% set mi = loop.index0 %}
       {% set comp = item.comparison %}
       <div id="{{ item.set_anchor }}" class="base-item-card item-index-card"
-           data-search="{{ set.name }} {{ item.display_name }} {{ item.item_type }} {{ item.base_item }}">
+           data-search="{{ locale_slot(set.name ~ ' ' ~ item.display_name ~ ' ' ~ item.item_type ~ ' ' ~ item.base_item, 'set', set_slug, mi, 'search') }}">
 
         <div class="sp-head">
           {% if item.icon_src %}
-          <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.display_name }}" width="30" height="40" loading="lazy" decoding="async" />
+          <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.display_name, 'set', set_slug, mi, 'display_alt') }}" width="30" height="40" loading="lazy" decoding="async" />
           {% endif %}
           <div style="min-width:0;flex:1">
-            <span class="set-th-name">{{ item.display_name }}</span>
-            <span class="set-th-meta">{{ item.summary }}</span>
-            {% if item.drop_info and item.drop_info.label %}<span class="item-drop-level">{{ t("items.drop_label", label=item.drop_info.label) }}</span>{% endif %}
+            <span class="set-th-name">{{ locale_slot(item.display_name, 'set', set_slug, mi, 'display_name') }}</span>
+            <span class="set-th-meta">{{ locale_slot(item.summary, 'set', set_slug, mi, 'summary') }}</span>
+            {% if item.drop_info and item.drop_info.label %}<span class="item-drop-level">{{ locale_slot(t("items.drop_label", label=item.drop_info.label), 'set', set_slug, mi, 'drop_label') }}</span>{% endif %}
           </div>
         </div>
 
-        {{ item_history(item.history) }}
+        {{ item_history(item.history, (set_slug, mi)) }}
         <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
 
         {% for r in comp.stat_rows %}
         {% set label = t_stat(r) %}
         <div class="sp-row">
-          <span class="sp-cell is-{{ r.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
-          <span class="sp-cell is-{{ r.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
+          <span class="sp-cell is-{{ r.status }}">{{ locale_slot(comparison_cell_content(label, r.old, r.new, "old", status=r.status), 'set.stat', set_slug, mi, loop.index0, 'old', kind="html") }}</span>
+          <span class="sp-cell is-{{ r.status }}">{{ locale_slot(comparison_cell_content(label, r.new, r.old, "new", status=r.status), 'set.stat', set_slug, mi, loop.index0, 'new', kind="html") }}</span>
         </div>
         {% endfor %}
 
         {% if item.base_stats %}
-        <div class="sp-sep">{{ t("common.base_stats") }}</div>
+        <div class="sp-sep">{{ locale_slot(t("common.base_stats"), 'set', set_slug, mi, 'base_stats_sep') }}</div>
         {% for r in item.base_stats %}
         {% set label = t_stat(r) %}
         <div class="sp-row">
-          <span class="sp-cell is-{{ r.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
-          <span class="sp-cell is-{{ r.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
+          <span class="sp-cell is-{{ r.status }}">{{ locale_slot(comparison_cell_content(label, r.old, r.new, "old", status=r.status), 'set.base', set_slug, mi, loop.index0, 'old', kind="html") }}</span>
+          <span class="sp-cell is-{{ r.status }}">{{ locale_slot(comparison_cell_content(label, r.new, r.old, "new", status=r.status), 'set.base', set_slug, mi, loop.index0, 'new', kind="html") }}</span>
         </div>
         {% endfor %}
         {% endif %}
 
         {% if comp.property_rows %}
-        <div class="sp-sep">{{ t("common.properties") }}</div>
+        <div class="sp-sep">{{ locale_slot(t("common.properties"), 'set', set_slug, mi, 'properties_sep') }}</div>
         {% for r in comp.property_rows %}
         <div class="sp-row">
-          <span class="sp-cell is-{{ r.status }}">{{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
-          <span class="sp-cell is-{{ r.status }}">{{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
+          <span class="sp-cell is-{{ r.status }}">{{ locale_slot(comparison_cell_content("", r.old, r.new, "old", status=r.status), 'set.property', set_slug, mi, loop.index0, 'old', kind="html") }}</span>
+          <span class="sp-cell is-{{ r.status }}">{{ locale_slot(comparison_cell_content("", r.new, r.old, "new", status=r.status), 'set.property', set_slug, mi, loop.index0, 'new', kind="html") }}</span>
         </div>
         {% endfor %}
         {% endif %}
@@ -80,7 +81,7 @@
 
     {% if set.set_bonuses %}
     <div class="set-bonuses">
-      <span class="set-bonuses-label">{{ t("sets.bonuses") }}</span>
+      <span class="set-bonuses-label">{{ locale_slot(t("sets.bonuses"), 'set', set_slug, 'bonuses_label') }}</span>
       <div class="table-wrap">
         <table class="set-bonus-table">
           <thead>
@@ -90,16 +91,16 @@
             {% for row in set.set_bonuses %}
             {% if row.is_separator %}
             {% if row.is_full_set %}
-            <tr class="set-sep-row"><td colspan="2">{{ t("sets.full_set") }}</td></tr>
+            <tr class="set-sep-row"><td colspan="2">{{ locale_slot(t("sets.full_set"), 'set.bonus', set_slug, loop.index0, 'sep') }}</td></tr>
             {% elif row.bonus_count %}
-            <tr class="set-sep-row"><td colspan="2">{{ t("sets.n_pieces", count=row.bonus_count) }}</td></tr>
+            <tr class="set-sep-row"><td colspan="2">{{ locale_slot(t("sets.n_pieces", count=row.bonus_count), 'set.bonus', set_slug, loop.index0, 'sep') }}</td></tr>
             {% else %}
-            <tr class="set-sep-row"><td colspan="2">{{ row.label }}</td></tr>
+            <tr class="set-sep-row"><td colspan="2">{{ locale_slot(row.label, 'set.bonus', set_slug, loop.index0, 'sep') }}</td></tr>
             {% endif %}
             {% else %}
             <tr>
-              <td class="set-cell is-{{ row.status }}">{{ row.old | comparison_highlight(row.new, "old", row.status) }}</td>
-              <td class="set-cell is-{{ row.status }}">{{ row.new | comparison_highlight(row.old, "new", row.status) }}</td>
+              <td class="set-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content("", row.old, row.new, "old", status=row.status), 'set.bonus', set_slug, loop.index0, 'old', kind="html") }}</td>
+              <td class="set-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content("", row.new, row.old, "new", status=row.status), 'set.bonus', set_slug, loop.index0, 'new', kind="html") }}</td>
             </tr>
             {% endif %}
             {% endfor %}

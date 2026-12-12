@@ -1,60 +1,61 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t("drops.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("drops.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_drops %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
-  <p class="hero-eyebrow">{{ t("drops.eyebrow") }}</p>
-  <h1>{{ t("drops.heading") }}</h1>
-  <p class="hero-copy">{{ t("drops.subtitle") }}</p>
+  <p class="hero-eyebrow">{{ locale_slot(t("drops.eyebrow"), "drops.eyebrow") }}</p>
+  <h1>{{ locale_slot(t("drops.heading"), "drops.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("drops.subtitle"), "drops.subtitle") }}</p>
 </section>
 
 <section class="metric-grid">
-  <article class="metric-card"><span>{{ t("drops.metric_set_pools") }}</span><strong>{{ set_group_count }}</strong></article>
-  <article class="metric-card"><span>{{ t("drops.metric_unique_pools") }}</span><strong>{{ unique_group_count }}</strong></article>
-  <article class="metric-card"><span>{{ t("drops.metric_total_pools") }}</span><strong>{{ groups|length }}</strong></article>
+  <article class="metric-card"><span>{{ locale_slot(t("drops.metric_set_pools"), "drops.metric_set_pools") }}</span><strong>{{ set_group_count }}</strong></article>
+  <article class="metric-card"><span>{{ locale_slot(t("drops.metric_unique_pools"), "drops.metric_unique_pools") }}</span><strong>{{ unique_group_count }}</strong></article>
+  <article class="metric-card"><span>{{ locale_slot(t("drops.metric_total_pools"), "drops.metric_total_pools") }}</span><strong>{{ groups|length }}</strong></article>
 </section>
 
 <section class="content-section">
-  <input id="page-search" class="search-input" type="search" placeholder="{{ t('drops.search_placeholder') }}" />
-  <div class="filter-row" role="group" aria-label="{{ t('drops.quality_aria') }}">
-    <button class="filter-button is-active" type="button" data-search-filter="all" aria-pressed="true">{{ t("common.all") }}</button>
-    <button class="filter-button" type="button" data-search-filter="set" aria-pressed="false">{{ t("drops.sets") }}</button>
-    <button class="filter-button" type="button" data-search-filter="unique" aria-pressed="false">{{ t("drops.uniques") }}</button>
+  <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('drops.search_placeholder'), 'drops.search_placeholder') }}" />
+  <div class="filter-row" role="group" aria-label="{{ locale_slot(t('drops.quality_aria'), 'drops.quality_aria') }}">
+    <button class="filter-button is-active" type="button" data-search-filter="all" aria-pressed="true">{{ locale_slot(t("common.all"), "common.all") }}</button>
+    <button class="filter-button" type="button" data-search-filter="set" aria-pressed="false">{{ locale_slot(t("drops.sets"), "drops.sets") }}</button>
+    <button class="filter-button" type="button" data-search-filter="unique" aria-pressed="false">{{ locale_slot(t("drops.uniques"), "drops.uniques") }}</button>
   </div>
-  <p class="muted">{{ t("drops.note") }}</p>
+  <p class="muted">{{ locale_slot(t("drops.note"), "drops.note") }}</p>
 
   <div class="family-list">
     {% for group in groups %}
     {% set quality_text = t("quality." ~ group.quality) %}
-    <div class="family-container" id="{{ group.id }}" data-search="{{ group.search_text }}" data-filter-tags="{{ group.quality }}">
+    <div class="family-container" id="{{ group.id }}" data-search="{{ locale_slot(group.search_text, 'drops', group.id, 'search') }}" data-filter-tags="{{ group.quality }}">
       <div class="family-header-bar">
         <div>
-          <h2>{{ group.base_name }}</h2>
-          <p class="muted">{{ t("drops.candidates_summary", quality=quality_text) }} <code>{{ group.base_code }}</code>. {{ t("drops.total_weight", weight=group.total_weight) }}</p>
+          <h2>{{ locale_slot(group.base_name, 'drops', group.id, 'base_name') }}</h2>
+          <p class="muted">{{ locale_slot(t("drops.candidates_summary", quality=quality_text), 'drops', group.id, 'summary') }} <code>{{ group.base_code }}</code>. {{ locale_slot(t("drops.total_weight", weight=group.total_weight), 'drops', group.id, 'total_weight') }}</p>
         </div>
-        <span class="item-card-status is-{{ 'added' if group.quality == 'set' else 'modified' }}">{{ quality_text }}</span>
+        <span class="item-card-status is-{{ 'added' if group.quality == 'set' else 'modified' }}">{{ locale_slot(quality_text, 'drops', group.id, 'quality') }}</span>
       </div>
       <div class="table-wrap">
         <table class="monster-table">
           <thead>
             <tr>
-              <th>{{ t("drops.th_candidate") }}</th>
-              <th>{{ t("drops.th_weight") }}</th>
-              <th>{{ t("drops.th_odds") }}</th>
-              <th>{{ t("drops.th_levels") }}</th>
+              <th>{{ locale_slot(t("drops.th_candidate"), 'drops.th_candidate', group.id, 'header') }}</th>
+              <th>{{ locale_slot(t("drops.th_weight"), 'drops.th_weight', group.id, 'header') }}</th>
+              <th>{{ locale_slot(t("drops.th_odds"), 'drops.th_odds', group.id, 'header') }}</th>
+              <th>{{ locale_slot(t("drops.th_levels"), 'drops.th_levels', group.id, 'header') }}</th>
             </tr>
           </thead>
           <tbody>
             {% for candidate in group.candidates %}
-            <tr data-search="{{ group.search_text }} {{ candidate.name }}">
-              <td><strong>{{ candidate.name }}</strong></td>
-              <td>{{ candidate.weight }}</td>
-              <td>{{ candidate.chance_display }}</td>
+            {% set ci = loop.index0 %}
+            <tr data-search="{{ locale_slot(group.search_text ~ ' ' ~ candidate.name, 'drops', group.id, ci, 'search') }}">
+              <td><strong>{{ locale_slot(candidate.name, 'drops', group.id, ci, 'name') }}</strong></td>
+              <td>{{ locale_slot(candidate.weight, 'drops', group.id, ci, 'weight') }}</td>
+              <td>{{ locale_slot(candidate.chance_display, 'drops', group.id, ci, 'chance') }}</td>
               <td>
-                {% if candidate.level %}{{ t("drops.lvl_prefix", level=candidate.level) }}{% endif %}
-                {% if candidate.level_req %}<br/><small>{{ t("drops.req_prefix", level=candidate.level_req) }}</small>{% endif %}
+                {% if candidate.level %}{{ locale_slot(t("drops.lvl_prefix", level=candidate.level), 'drops', group.id, ci, 'lvl') }}{% endif %}
+                {% if candidate.level_req %}<br/><small>{{ locale_slot(t("drops.req_prefix", level=candidate.level_req), 'drops', group.id, ci, 'req') }}</small>{% endif %}
               </td>
             </tr>
             {% endfor %}
