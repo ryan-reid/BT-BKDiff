@@ -1,74 +1,64 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t("mechanics.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("mechanics.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_mechanics %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
-  <p class="hero-eyebrow">{{ t("mechanics.eyebrow") }}</p>
-  <h1>{{ t("mechanics.heading") }}</h1>
-  <p class="hero-copy">{{ t("mechanics.subtitle") }}</p>
+  <p class="hero-eyebrow">{{ locale_slot(t("mechanics.eyebrow"), "mechanics.eyebrow") }}</p>
+  <h1>{{ locale_slot(t("mechanics.heading"), "mechanics.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("mechanics.subtitle"), "mechanics.subtitle") }}</p>
 </section>
 
-<section class="content-section">
-  <h2>{{ t("mechanics.difficulty_heading") }}</h2>
-  <p class="muted">{{ t("mechanics.difficulty_desc") }}</p>
+<div
+  id="mechanics-root"
+  data-mechanics-url="{{ site_root }}data/mechanics.json"
+  data-mechanics-strings-root="{{ asset_root|default(site_root) }}assets/locales/mechanics/"
+  data-old-label="{{ old_label|e }}"
+  data-new-label="{{ new_label|e }}"
+>
+  <section class="content-section">
+    <h2>{{ locale_slot(t("mechanics.difficulty_heading"), "mechanics.difficulty_heading") }}</h2>
+    <p class="muted">{{ locale_slot(t("mechanics.difficulty_desc"), "mechanics.difficulty_desc") }}</p>
 
-  <div class="table-wrap">
-    <table class="mechanics-table">
-      <thead>
-        <tr>
-          <th>{{ t("mechanics.th_difficulty") }}</th>
-          <th>{{ t("mechanics.th_property") }}</th>
-          <th>{{ t("mechanics.th_value_col", label=old_label) }}</th>
-          <th>{{ t("mechanics.th_value_col", label=new_label) }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for change in summary.difficulty_changes %}
-        <tr>
-          <td><strong>{{ change.difficulty }}</strong></td>
-          <td>{{ change.property }}</td>
-          <td><span class="comparison-value is-old">{{ change.retail }}</span></td>
-          <td><span class="comparison-value is-new">{{ change.bk }}</span></td>
-        </tr>
-        {% endfor %}
-        {% if not summary.difficulty_changes %}
-        <tr><td colspan="4" class="text-center text-muted">{{ t("mechanics.no_difficulty_changes") }}</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
-  </div>
-</section>
+    <div class="table-wrap">
+      <table class="mechanics-table">
+        <thead>
+          <tr>
+            <th>{{ locale_slot(t("mechanics.th_difficulty"), "mechanics.th_difficulty") }}</th>
+            <th>{{ locale_slot(t("mechanics.th_property"), "mechanics.diff.th_property") }}</th>
+            <th>{{ locale_slot(t("mechanics.th_value_col", label=old_label), "mechanics.diff.th_old") }}</th>
+            <th>{{ locale_slot(t("mechanics.th_value_col", label=new_label), "mechanics.diff.th_new") }}</th>
+          </tr>
+        </thead>
+        <tbody id="mechanics-difficulty-root">
+          <tr><td colspan="4" class="text-center text-muted">{{ locale_slot(t_or("mechanics.loading", "Loading mechanics data..."), "mechanics.diff.loading") }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-<section class="content-section">
-  <h2>{{ t("mechanics.experience_heading") }}</h2>
-  <p class="muted">{{ t("mechanics.experience_desc", old_label=old_label) }}</p>
+  <section class="content-section">
+    <h2>{{ locale_slot(t("mechanics.experience_heading"), "mechanics.experience_heading") }}</h2>
+    <p class="muted">{{ locale_slot(t("mechanics.experience_desc", old_label=old_label), "mechanics.experience_desc") }}</p>
 
-  <div class="table-wrap">
-    <table class="mechanics-table">
-      <thead>
-        <tr>
-          <th>{{ t("common.level") }}</th>
-          <th>{{ t("mechanics.th_property") }}</th>
-          <th>{{ t("mechanics.th_value_col", label=old_label) }}</th>
-          <th>{{ t("mechanics.th_value_col", label=new_label) }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for change in summary.experience_changes %}
-        <tr>
-          <td><strong>{{ t("mechanics.level_row", level=change.level) }}</strong></td>
-          <td>{{ change.property }}</td>
-          <td><span class="comparison-value is-old">{{ change.retail }}</span></td>
-          <td><span class="comparison-value is-new">{{ change.bk }}</span></td>
-        </tr>
-        {% endfor %}
-        {% if not summary.experience_changes %}
-        <tr><td colspan="4" class="text-center text-muted">{{ t("mechanics.no_experience_changes") }}</td></tr>
-        {% endif %}
-      </tbody>
-    </table>
-  </div>
-</section>
+    <div class="table-wrap">
+      <table class="mechanics-table">
+        <thead>
+          <tr>
+            <th>{{ locale_slot(t("common.level"), "mechanics.exp.th_level") }}</th>
+            <th>{{ locale_slot(t("mechanics.th_property"), "mechanics.exp.th_property") }}</th>
+            <th>{{ locale_slot(t("mechanics.th_value_col", label=old_label), "mechanics.exp.th_old") }}</th>
+            <th>{{ locale_slot(t("mechanics.th_value_col", label=new_label), "mechanics.exp.th_new") }}</th>
+          </tr>
+        </thead>
+        <tbody id="mechanics-experience-root">
+          <tr><td colspan="4" class="text-center text-muted">{{ locale_slot(t_or("mechanics.loading", "Loading mechanics data..."), "mechanics.exp.loading") }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script id="mechanics-strings" type="application/json">{{ mechanics_strings_json|default('{}')|safe }}</script>
 {% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/mechanics.js?v=20261212-mech1" defer></script>{% endblock %}

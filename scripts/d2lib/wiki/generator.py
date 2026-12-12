@@ -20,7 +20,6 @@ from d2lib.services import (
     CubeAnalyzerService,
     MonsterAnalyzerService,
     MiscAnalyzerService,
-    MechanicsAnalyzerService,
     DropSourceAnalyzerService,
     ReferenceAnalyzerService,
 )
@@ -35,7 +34,6 @@ from d2lib.models import (
     CubeRecipeGroupDTO,
     MonsterActGroupDTO,
     MiscGroupDTO,
-    MechanicsSummaryDTO,
     SetFamilyDTO,
     MiscItemDTO,
 )
@@ -214,7 +212,6 @@ class WikiContentBuilder:
         recipe_pages_data = RecipePresentationBuilder(recipe_service, raw_recipes, recipe_groups).build()
 
         monster_groups = self._load_monster_groups()
-        mechanics_summary = self._load_mechanics_summary()
         drop_weight_groups = self._load_drop_weight_groups()
         drop_source_data = self._load_drop_source_data()
         reference_pages, reference_coverage = self._load_reference_pages()
@@ -229,7 +226,7 @@ class WikiContentBuilder:
         self._write_bestiary_pages(monster_groups)
         self._write_misc_pages(misc_groups)
         self._write_gems_runes_pages(gem_rune_groups, retail_misc_items)
-        self._write_mechanics_pages(mechanics_summary)
+        self._write_mechanics_pages()
         self._write_mercenary_pages()
         self._write_drop_weight_pages(drop_weight_groups)
         self._write_drop_source_pages(drop_source_data)
@@ -267,9 +264,6 @@ class WikiContentBuilder:
         material_groups = [g for g in groups if g.get("category_key") not in gem_rune_keys]
         return material_groups, gem_rune_groups
 
-    def _load_mechanics_summary(self) -> MechanicsSummaryDTO:
-        return MechanicsAnalyzerService(self._repo, self._retail_repo).analyze_mechanics()
-
     def _write_mercenary_pages(self) -> None:
         from d2lib.data.mercenaries import load_hireling_records, resolve_mercenary_strings
         from d2lib.domain.mercenaries import compare_mercenaries
@@ -284,7 +278,7 @@ class WikiContentBuilder:
             report.string_keys,
             fallback_repos=(self._retail_repo,),
         )
-        self.site["mercenary_strings"] = merc_strings
+        self.site.setdefault("domain_strings", {})["mercenaries"] = merc_strings
         merc_strings_json = json.dumps(merc_strings, ensure_ascii=False).replace("</", "<\\/")
 
         self.writer.write_text("data/mercenaries.json", json.dumps(payload, indent=2))
@@ -716,7 +710,30 @@ class WikiContentBuilder:
             groups=groups,
         )
 
-    def _write_mechanics_pages(self, summary: MechanicsSummaryDTO) -> None:
+    def _write_mechanics_pages(self) -> None:
+        from d2lib.data.mechanics import load_mechanics_tables, resolve_mechanics_strings
+        from d2lib.domain.mechanics import compare_mechanics
+
+        current_tables = load_mechanics_tables(self._repo)
+        baseline_tables = load_mechanics_tables(self._retail_repo)
+        report = compare_mechanics(current_tables, baseline_tables)
+        payload = report.to_dict()
+
+        mech_strings = resolve_mechanics_strings(
+            self._repo,
+            report.string_keys,
+            fallback_repos=(self._retail_repo,),
+        )
+        self.site.setdefault("domain_strings", {})["mechanics"] = mech_strings
+        mechanics_strings_json = json.dumps(mech_strings, ensure_ascii=False).replace("</", "<\\/")
+
+        self.writer.write_text("data/mechanics.json", json.dumps(payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/mechanics/{self.locale}.json",
+                json.dumps(mech_strings, ensure_ascii=False),
+            )
+
         self._write_page(
             title=f"Mechanics & Progression | {self.new_label} Wiki",
             output_path=WikiRoutes.mechanics_output_path(),
@@ -727,7 +744,7 @@ class WikiContentBuilder:
                 for fname in ("experience.txt", "difficultylevels.txt", "skills.txt", "missiles.txt",
                               "charstats.txt", "properties.txt", "itemstatcost.txt", "gamble.txt")
             ],
-            summary=summary,
+            mechanics_strings_json=mechanics_strings_json,
         )
 
     def _write_drop_weight_pages(self, groups: List[Dict[str, Any]]) -> None:
