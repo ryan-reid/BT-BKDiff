@@ -18,7 +18,6 @@ from d2lib.services import (
     PropertyResolverService,
     BaseItemAnalyzerService,
     CubeAnalyzerService,
-    MonsterAnalyzerService,
     MiscAnalyzerService,
     DropSourceAnalyzerService,
     ReferenceAnalyzerService,
@@ -32,7 +31,6 @@ from d2lib.services.recipes import RecipePresentationBuilder
 from d2lib.models import (
     BaseItemFamilyDTO,
     CubeRecipeGroupDTO,
-    MonsterActGroupDTO,
     MiscGroupDTO,
     SetFamilyDTO,
     MiscItemDTO,
@@ -211,7 +209,6 @@ class WikiContentBuilder:
         raw_recipes = recipe_service.analyze_raw_recipes(include_removed=False)
         recipe_pages_data = RecipePresentationBuilder(recipe_service, raw_recipes, recipe_groups).build()
 
-        monster_groups = self._load_monster_groups()
         drop_weight_groups = self._load_drop_weight_groups()
         drop_source_data = self._load_drop_source_data()
         reference_pages, reference_coverage = self._load_reference_pages()
@@ -223,7 +220,7 @@ class WikiContentBuilder:
         self._write_set_index_page(items["set"], old_item_index["set"], base_item_lookup, retail_base_items)
         self._write_base_item_pages(base_item_families, retail_base_items)
         self._write_recipe_pages(recipe_groups, recipe_pages_data)
-        self._write_bestiary_pages(monster_groups)
+        monster_count = self._write_bestiary_pages()
         self._write_misc_pages(misc_groups)
         self._write_gems_runes_pages(gem_rune_groups, retail_misc_items)
         self._write_mechanics_pages()
@@ -232,7 +229,7 @@ class WikiContentBuilder:
         self._write_drop_source_pages(drop_source_data)
         self._write_reference_pages(reference_pages, reference_coverage)
         report_entries = self._publish_reports()
-        self._write_indexes(item_entries, class_entries, report_entries, area_entries, base_item_families, recipe_groups, monster_groups, misc_groups, gem_rune_groups, drop_weight_groups, reference_pages)
+        self._write_indexes(item_entries, class_entries, report_entries, area_entries, base_item_families, recipe_groups, monster_count, misc_groups, gem_rune_groups, drop_weight_groups, reference_pages)
         self._write_patch_notes_draft(item_entries, class_entries)
         self._write_item_index_data(item_entries, items)
         self._write_area_index_data(area_entries)
@@ -247,9 +244,6 @@ class WikiContentBuilder:
     def _load_retail_base_items(self) -> Dict[str, Any]:
         retail_families = BaseItemAnalyzerService(self._retail_repo, self._retail_item_data.resolver).analyze_base_items()
         return {item["code"]: item for f in retail_families for item in f["members"]}
-
-    def _load_monster_groups(self) -> List[MonsterActGroupDTO]:
-        return MonsterAnalyzerService(self._repo, self._retail_repo).analyze_monsters()
 
     def _load_retail_misc_items(self) -> Dict[str, Any]:
         return {item["code"]: item for g in MiscAnalyzerService(self._retail_repo).analyze_misc_items() for item in g["members"]}
@@ -665,7 +659,31 @@ class WikiContentBuilder:
         self._write_page(title=f"All Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_all_output_path(), template_name="recipes_all.html", category="index", source_files=cubemain_src, page=recipe_pages["all"])
         self._write_page(title=f"Raw Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_raw_output_path(), template_name="recipes_raw.html", category="index", source_files=cubemain_src, page=recipe_pages["raw"])
 
-    def _write_bestiary_pages(self, groups: List[MonsterActGroupDTO]) -> None:
+    def _write_bestiary_pages(self) -> int:
+        from d2lib.data.monsters import load_monsters_tables, resolve_monster_strings
+        from d2lib.domain.monsters import compare_monsters
+
+        current_tables = load_monsters_tables(self._repo)
+        baseline_tables = load_monsters_tables(self._retail_repo)
+        report = compare_monsters(current_tables, baseline_tables)
+        payload = report.to_dict()
+
+        bestiary_strings = resolve_monster_strings(
+            self._repo,
+            report.string_keys,
+            report.immunity_codes,
+            fallback_repos=(self._retail_repo,),
+        )
+        self.site.setdefault("domain_strings", {})["bestiary"] = bestiary_strings
+        bestiary_strings_json = json.dumps(bestiary_strings, ensure_ascii=False).replace("</", "<\\/")
+
+        self.writer.write_text("data/bestiary.json", json.dumps(payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/bestiary/{self.locale}.json",
+                json.dumps(bestiary_strings, ensure_ascii=False),
+            )
+
         self._write_page(
             title=f"Bestiary | {self.new_label} Wiki",
             output_path=WikiRoutes.bestiary_index_output_path(),
@@ -675,8 +693,11 @@ class WikiContentBuilder:
                 os.path.join(self.game_data_dir, "data", "global", "excel", "monstats.txt"),
                 os.path.join(self.game_data_dir, "data", "global", "excel", "levels.txt"),
             ],
-            groups=groups,
+            bestiary_strings_json=bestiary_strings_json,
+            bestiary_data=payload,
+            bestiary_strings=bestiary_strings,
         )
+        return report.summary["total"]
 
     def _write_misc_pages(self, groups: List[MiscGroupDTO]) -> None:
         self._get_icon_exporter().attach_misc_item_icons(groups)
@@ -1314,7 +1335,7 @@ class WikiContentBuilder:
         area_entries: List[Dict[str, Any]],
         base_item_families: List[BaseItemFamilyDTO],
         recipe_groups: List[CubeRecipeGroupDTO],
-        monster_groups: List[MonsterActGroupDTO],
+        monster_count: int,
         misc_groups: List[MiscGroupDTO],
         gem_rune_groups: List[MiscGroupDTO],
         drop_weight_groups: List[Dict[str, Any]],
@@ -1331,7 +1352,7 @@ class WikiContentBuilder:
             area_count=len(area_entries),
             base_family_count=len(base_item_families),
             recipe_count=sum(len(g["recipes"]) for g in recipe_groups),
-            monster_count=sum(len(g["monsters"]) for g in monster_groups),
+            monster_count=monster_count,
             misc_count=sum(len(g["members"]) for g in misc_groups),
             gem_rune_count=sum(len(g["members"]) for g in gem_rune_groups),
             drop_weight_count=len(drop_weight_groups),
