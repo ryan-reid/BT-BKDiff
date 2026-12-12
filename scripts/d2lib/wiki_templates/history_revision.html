@@ -1,29 +1,29 @@
-{% if reason %}<p class="history-revision-notice">{{ reason }} {{ t("history.no_current_substituted", new_label=new_label) }}</p>{% endif %}
+{% if reason %}<p class="history-revision-notice">{{ locale_slot(reason ~ " " ~ t("history.no_current_substituted", new_label=new_label), "rev.reason") }}</p>{% endif %}
 {% if comparison %}
-<div class="sp-sub"><span>{% if not is_first %}{{ t("history.previous_revision", date=prev_date) }}{% endif %}</span><span>{{ t("history.at_date", new_label=new_label, date=this_date) }}</span></div>
+<div class="sp-sub"><span>{% if not is_first %}{{ locale_slot(t("history.previous_revision", date=prev_date), "rev.prev_date") }}{% endif %}</span><span>{{ locale_slot(t("history.at_date", new_label=new_label, date=this_date), "rev.this_date") }}</span></div>
 {% for group in ['stat_rows', 'property_rows'] %}
-{% if group == 'property_rows' and comparison[group] %}<div class="sp-sep">{{ t("common.properties") }}</div>{% endif %}
+{% if group == 'property_rows' and comparison[group] %}<div class="sp-sep">{{ locale_slot(t("common.properties"), "rev.sep", group) }}</div>{% endif %}
 {% for row in comparison[group] %}
-{% if row.status == 'separator' %}<div class="sp-sep">{{ t("runewords.properties_from_runes") }}</div>{% else %}
+{% if row.status == 'separator' %}<div class="sp-sep">{{ locale_slot(t("runewords.properties_from_runes"), "rev.row", group, loop.index0, "sep") }}</div>{% else %}
 {% set label = t_stat(row) %}
-<div class="sp-row"><span class="sp-cell is-{{ row.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ row.old|comparison_highlight(row.new, 'old', row.status) }}</span><span class="sp-cell is-{{ row.status }}">{% if label %}<strong>{{ label }}:</strong> {% endif %}{{ row.new|comparison_highlight(row.old, 'new', row.status) }}</span></div>
+<div class="sp-row"><span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, 'old', status=row.status), "rev.row", group, loop.index0, "old", kind="html") }}</span><span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, 'new', status=row.status), "rev.row", group, loop.index0, "new", kind="html") }}</span></div>
 {% endif %}
 {% endfor %}
 {% endfor %}
 {% endif %}
 {% if base_comparison %}
-<div class="sp-sep">{{ t("common.base_stats_lower") }}</div>
-<p class="history-help">{{ t("history.base_stats_help") }}</p>
+<div class="sp-sep">{{ locale_slot(t("common.base_stats_lower"), "rev.base.sep") }}</div>
+<p class="history-help">{{ locale_slot(t("history.base_stats_help"), "rev.base.help") }}</p>
 {% for row in base_comparison.stat_rows %}
 {% set label = t_stat(row) %}
-<div class="sp-row"><span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.old|comparison_highlight(row.new, 'old', row.status) }}</span><span class="sp-cell is-{{ row.status }}"><strong>{{ label }}:</strong> {{ row.new|comparison_highlight(row.old, 'new', row.status) }}</span></div>
+<div class="sp-row"><span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, 'old', always_label=True, status=row.status), "rev.base.row", loop.index0, "old", kind="html") }}</span><span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, 'new', always_label=True, status=row.status), "rev.base.row", loop.index0, "new", kind="html") }}</span></div>
 {% endfor %}
 {% endif %}
 {% if availability %}
-<div class="sp-sep">{{ t("history.availability") }}</div>
-<p class="history-help">{{ t("history.availability_help") }}</p>
-<div class="sp-sub"><span>{{ t("history.previous_revision", date=prev_date) }}</span><span>{{ t("history.at_date", new_label=new_label, date=this_date) }}</span></div>
+<div class="sp-sep">{{ locale_slot(t("history.availability"), "rev.avail.sep") }}</div>
+<p class="history-help">{{ locale_slot(t("history.availability_help"), "rev.avail.help") }}</p>
+<div class="sp-sub"><span>{{ locale_slot(t("history.previous_revision", date=prev_date), "rev.avail.prev") }}</span><span>{{ locale_slot(t("history.at_date", new_label=new_label, date=this_date), "rev.avail.this") }}</span></div>
 {% for row in availability %}
-<div class="sp-row"><span class="sp-cell is-{{ row.status }}"><strong>{{ row.label }}:</strong> {{ row.old|comparison_highlight(row.new, 'old', row.status) }}</span><span class="sp-cell is-{{ row.status }}"><strong>{{ row.label }}:</strong> {{ row.new|comparison_highlight(row.old, 'new', row.status) }}</span></div>
+<div class="sp-row"><span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(row.label, row.old, row.new, 'old', always_label=True, status=row.status), "rev.avail.row", loop.index0, "old", kind="html") }}</span><span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(row.label, row.new, row.old, 'new', always_label=True, status=row.status), "rev.avail.row", loop.index0, "new", kind="html") }}</span></div>
 {% endfor %}
 {% endif %}

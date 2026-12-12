@@ -482,10 +482,11 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             self.assertIn("테스트 고유", outputs["koKR"]["content"])
             self.assertIn("받는 물리 피해 20% 감소", outputs["koKR"]["content"])
 
-            cache_files = sorted(p.name for p in cache_dir.glob("presentation-*.json"))
-            self.assertEqual(2, len(cache_files), f"Expected separate locale presentation caches, got {cache_files}")
-            self.assertTrue(any(name.startswith("presentation-enus-") for name in cache_files))
-            self.assertTrue(any(name.startswith("presentation-kokr-") for name in cache_files))
+            # Single-pass analysis stores canonical structural history once and projects locales in memory.
+            structural_files = sorted(p.name for p in cache_dir.glob("structural-*.json"))
+            presentation_files = sorted(p.name for p in cache_dir.glob("presentation-*.json"))
+            self.assertEqual(1, len(structural_files), f"Expected shared structural cache, got {structural_files}")
+            self.assertEqual([], presentation_files)
 
 
 if __name__ == "__main__":

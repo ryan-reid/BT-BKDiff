@@ -1,52 +1,53 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t_or("references.group.affixes_cards.title" if page.title == "Affix Cards" else ("references.group." ~ page.slug|replace("-", "_") ~ ".title"), page.title) }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t_or("references.group.affixes_cards.title" if page.title == "Affix Cards" else ("references.group." ~ page.slug|replace("-", "_") ~ ".title"), page.title) ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_references %} class="is-active"{% endblock %}
 {% block nav_affixes %}{% if page.slug == "affixes" %} class="is-active" aria-current="page"{% endif %}{% endblock %}
 {% block nav_automagic %}{% if page.slug == "automagic" %} class="is-active" aria-current="page"{% endif %}{% endblock %}
 
-{% macro reference_section(section) %}
-  <div class="family-container" data-search="{{ section.title }} {{ section.table }}">
+{% macro reference_section(section, scope) %}
+  <div class="family-container" data-search="{{ locale_slot(section.title ~ ' ' ~ section.table, 'reference.section', scope, 'search') }}">
     <div class="family-header-bar">
       <div>
-        <h2>{{ t_or("references.table." ~ section.table, section.title) }}</h2>
-        <p class="muted"><code>{{ section.table }}.txt</code> &middot; {{ t("common.rows_count", count=section.row_count) }}</p>
+        <h2>{{ locale_slot(t_or("references.table." ~ section.table, section.title), 'reference.section', scope, 'title') }}</h2>
+        <p class="muted"><code>{{ section.table }}.txt</code> &middot; {{ locale_slot(t("common.rows_count", count=section.row_count), 'reference.section', scope, 'count') }}</p>
       </div>
     </div>
     <div class="table-wrap">
       <table class="monster-table">
         <thead>
           <tr>
-            <th>{{ t("references.th_name") }}</th>
-            <th>{{ t("references.th_fields") }}</th>
-            <th>{{ t("references.th_resolved_properties") }}</th>
+            <th>{{ locale_slot(t("references.th_name"), 'references.th_name', scope) }}</th>
+            <th>{{ locale_slot(t("references.th_fields"), 'references.th_fields', scope) }}</th>
+            <th>{{ locale_slot(t("references.th_resolved_properties"), 'references.th_resolved_properties', scope) }}</th>
           </tr>
         </thead>
         <tbody>
           {% for row in section.rows %}
-          <tr data-search="{{ row.search_text }}">
-            <td><strong>{{ row.label }}</strong></td>
+          {% set rowi = loop.index0 %}
+          <tr data-search="{{ locale_slot(row.search_text, 'reference', scope, rowi, 'search') }}">
+            <td><strong>{{ locale_slot(row.label, 'reference', scope, rowi, 'label') }}</strong></td>
             <td>
               {% if row.fields %}
               <ul class="compact-list">
                 {% for field in row.fields[:10] %}
-                <li><strong>{{ field.label }}</strong><small>{{ field.value }}</small></li>
+                <li><strong>{{ locale_slot(field.label, 'reference', scope, rowi, 'field', loop.index0, 'label') }}</strong><small>{{ locale_slot(field.value, 'reference', scope, rowi, 'field', loop.index0, 'value') }}</small></li>
                 {% endfor %}
               </ul>
-              {% if row.fields|length > 10 %}<small class="muted">{{ t("references.more_fields", count=row.fields|length - 10) }}</small>{% endif %}
+              {% if row.fields|length > 10 %}<small class="muted">{{ locale_slot(t("references.more_fields", count=row.fields|length - 10), 'reference', scope, rowi, 'more_fields') }}</small>{% endif %}
               {% else %}
-              <span class="muted">{{ t("references.no_fields") }}</span>
+              <span class="muted">{{ locale_slot(t("references.no_fields"), 'reference', scope, rowi, 'no_fields') }}</span>
               {% endif %}
             </td>
             <td>
               {% if row.properties %}
               <ul class="compact-list">
                 {% for prop in row.properties %}
-                <li><strong>{{ prop.code }}</strong><small>{{ prop.text }}</small></li>
+                <li><strong>{{ locale_slot(prop.code, 'reference', scope, rowi, 'prop', loop.index0, 'code') }}</strong><small>{{ locale_slot(prop.text, 'reference', scope, rowi, 'prop', loop.index0, 'text') }}</small></li>
                 {% endfor %}
               </ul>
               {% else %}
-              <span class="muted">{{ t("references.no_properties") }}</span>
+              <span class="muted">{{ locale_slot(t("references.no_properties"), 'reference', scope, rowi, 'no_properties') }}</span>
               {% endif %}
             </td>
           </tr>
@@ -63,22 +64,22 @@
 {% else %}
 {% set gk = "references.group." ~ page.slug|replace("-", "_") %}
 <section class="hero">
-  <p class="hero-eyebrow">{{ t("references.detail_eyebrow") }}</p>
-  <h1>{{ t_or(gk ~ ".title", page.title) }}</h1>
-  <p class="hero-copy">{{ t_or(gk ~ ".desc", page.description) }}</p>
+  <p class="hero-eyebrow">{{ locale_slot(t("references.detail_eyebrow"), "references.detail_eyebrow") }}</p>
+  <h1>{{ locale_slot(t_or(gk ~ ".title", page.title), 'references.hero', 'title') }}</h1>
+  <p class="hero-copy">{{ locale_slot(t_or(gk ~ ".desc", page.description), 'references.hero', 'desc') }}</p>
 </section>
 
 <section class="content-section">
   <div class="section-head">
     <div>
-      <h2>{{ t("references.detail_heading") }}</h2>
-      <p class="muted">{{ t("references.detail_subtitle") }}</p>
+      <h2>{{ locale_slot(t("references.detail_heading"), "references.detail_heading") }}</h2>
+      <p class="muted">{{ locale_slot(t("references.detail_subtitle"), "references.detail_subtitle") }}</p>
     </div>
-    <a class="link-card-cta" href="{{ site_root }}references/">{{ t("references.back_cta") }}</a>
+    <a class="link-card-cta" href="{{ site_root }}references/">{{ locale_slot(t("references.back_cta"), "references.back_cta") }}</a>
   </div>
-  <input id="page-search" class="search-input" type="search" aria-label="{{ t('references.search_aria') }}" placeholder="{{ t('references.detail_search_placeholder') }}" />
+  <input id="page-search" class="search-input" type="search" aria-label="{{ locale_slot(t('references.search_aria'), 'references.search_aria') }}" placeholder="{{ locale_slot(t('references.detail_search_placeholder'), 'references.detail_search_placeholder') }}" />
   {% for section in page.sections %}
-    {{ reference_section(section) }}
+    {{ reference_section(section, section.table) }}
   {% endfor %}
 </section>
 {% endif %}

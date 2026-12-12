@@ -1,22 +1,22 @@
-{% macro comparison(row, old_label, new_label, full=false) %}
+{% macro comparison(row, old_label, new_label, full=false, scope=none) %}
 <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
 {% set sections = [(t('merc.section.stats'), [('HP', t('merc.stat.life')), ('Defense', t('merc.stat.defense')), ('AR', t('merc.stat.ar')), ('Str', t('merc.stat.strength')), ('Dex', t('merc.stat.dexterity')), ('Dmg-Min', t('merc.stat.min_damage')), ('Dmg-Max', t('merc.stat.max_damage')), ('DefaultChance', t('merc.stat.basic_attack_weight'))])] %}
 {% if full %}
   {% set sections = sections + [(t('merc.section.resistances'), [('ResistFire', t('merc.stat.fire')), ('ResistCold', t('merc.stat.cold')), ('ResistLightning', t('merc.stat.lightning')), ('ResistPoison', t('merc.stat.poison'))])] %}
 {% endif %}
 {% for heading, fields in sections %}
-<div class="sp-sep">{{ heading }}</div>
+<div class="sp-sep">{{ locale_slot(heading, 'merc.section', scope, loop.index0) }}</div>
 {% for field, label in fields %}
   {% set old = row.retail.get(field, '') %}
   {% set new = row.current.get(field, '') %}
   {% set status = 'same' if old == new else 'changed' if old and new else 'added' if new else 'removed' %}
 <div class="sp-row">
-  <span class="sp-cell is-{{ status }}"><strong>{{ label }}:</strong> {{ old | comparison_highlight(new, 'old', status) }}</span>
-  <span class="sp-cell is-{{ status }}"><strong>{{ label }}:</strong> {{ new | comparison_highlight(old, 'new', status) }}</span>
+  <span class="sp-cell is-{{ status }}">{{ locale_slot(comparison_cell_content(label, old, new, 'old', always_label=true, status=status), 'merc.cell', scope, (loop.index0, field), 'old', kind="html") }}</span>
+  <span class="sp-cell is-{{ status }}">{{ locale_slot(comparison_cell_content(label, new, old, 'new', always_label=true, status=status), 'merc.cell', scope, (loop.index0, field), 'new', kind="html") }}</span>
 </div>
 {% endfor %}
 {% endfor %}
-<div class="sp-sep">{{ t("merc.section.skills") }}</div>
+<div class="sp-sep">{{ locale_slot(t("merc.section.skills"), 'merc.section', scope, 'skills') }}</div>
 {% for i in range(1, 7) %}
   {% set old_raw = row.retail.get('Skill' ~ i, '') %}
   {% set new_raw = row.current.get('Skill' ~ i, '') %}
@@ -25,8 +25,8 @@
   {% set status = 'same' if old == new else 'changed' if old and new else 'added' if new else 'removed' %}
   {% if old or new %}
 <div class="sp-row">
-  <span class="sp-cell is-{{ status }}">{{ old | comparison_highlight(new, 'old', status) }}</span>
-  <span class="sp-cell is-{{ status }}">{{ new | comparison_highlight(old, 'new', status) }}</span>
+  <span class="sp-cell is-{{ status }}">{{ locale_slot(comparison_cell_content('', old, new, 'old', status=status), 'merc.skill', scope, (i,), 'old', kind="html") }}</span>
+  <span class="sp-cell is-{{ status }}">{{ locale_slot(comparison_cell_content('', new, old, 'new', status=status), 'merc.skill', scope, (i,), 'new', kind="html") }}</span>
 </div>
 {% for field, label in [('Level', t('merc.skill_setting.level')), ('Chance', t('merc.skill_setting.chance')), ('ChancePerLvl', t('merc.skill_setting.chance_per_lvl')), ('LvlPerLvl', t('merc.skill_setting.lvl_per_lvl')), ('Mode', t('merc.skill_setting.mode'))] %}
   {% set old_setting = row.retail.get(field ~ i, '') if old else '' %}
@@ -34,8 +34,8 @@
   {% if (full or old_setting != new_setting) and (old_setting or new_setting) %}
   {% set setting_status = 'same' if old_setting == new_setting else 'changed' if old_setting and new_setting else 'added' if new_setting else 'removed' %}
 <div class="sp-row">
-  <span class="sp-cell is-{{ setting_status }}"><strong>{{ label }}:</strong> {{ old_setting | comparison_highlight(new_setting, 'old', setting_status) }}</span>
-  <span class="sp-cell is-{{ setting_status }}"><strong>{{ label }}:</strong> {{ new_setting | comparison_highlight(old_setting, 'new', setting_status) }}</span>
+  <span class="sp-cell is-{{ setting_status }}">{{ locale_slot(comparison_cell_content(label, old_setting, new_setting, 'old', always_label=true, status=setting_status), 'merc.setting', scope, (i, field), 'old', kind="html") }}</span>
+  <span class="sp-cell is-{{ setting_status }}">{{ locale_slot(comparison_cell_content(label, new_setting, old_setting, 'new', always_label=true, status=setting_status), 'merc.setting', scope, (i, field), 'new', kind="html") }}</span>
 </div>
   {% endif %}
 {% endfor %}

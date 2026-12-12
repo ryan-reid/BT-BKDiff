@@ -1,4 +1,5 @@
 from __future__ import annotations
+from functools import lru_cache
 import re
 from typing import Any
 
@@ -51,11 +52,9 @@ _GRAMMAR_TAG_RE = re.compile(r"\[(?:ms|fs|ns|mp|fp|pl|nl|p)\]")
 _COLOR_CODE_RE = re.compile(r"ÿc.")
 
 
-def strip_d2_formatting(text: Any) -> str:
-    """Strips D2 color codes and gender/plurality grammar tags without concatenating inflected forms."""
-    if text is None or text == "":
-        return ""
-    cleaned = _COLOR_CODE_RE.sub("", str(text))
+@lru_cache(maxsize=8192)
+def _strip_d2_formatting_cached(text: str) -> str:
+    cleaned = _COLOR_CODE_RE.sub("", text)
     if "[" not in cleaned:
         return cleaned
     lines: list[str] = []
@@ -74,6 +73,13 @@ def strip_d2_formatting(text: Any) -> str:
     return result
 
 
+def strip_d2_formatting(text: Any) -> str:
+    """Strips D2 color codes and gender/plurality grammar tags without concatenating inflected forms."""
+    if text is None or text == "":
+        return ""
+    return _strip_d2_formatting_cached(str(text))
+
+
 def normalize_d2_text(s: str) -> str:
     """Normalizes Diablo II specific characters and encoding artifacts."""
     if not s:
@@ -85,3 +91,10 @@ def normalize_d2_text(s: str) -> str:
     # Collapse whitespace
     s = re.sub(r'\s+', ' ', s)
     return s.strip()
+
+
+def strip_json_comments(text: str) -> str:
+    """Removes C-style block (/* */) and single-line (//) comments from JSON text."""
+    text = re.sub(r'/\*.*?\*/', '', text, flags=re.DOTALL)
+    text = re.sub(r'(?m)^\s*//.*$', '', text)
+    return text

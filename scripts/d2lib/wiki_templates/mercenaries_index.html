@@ -1,47 +1,51 @@
 {% extends "base.html" %}
 {% from "mercenary_comparison.html" import comparison with context %}
-{% block title %}{{ t("merc.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("merc.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_mercenaries %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("merc.eyebrow") }}</span>
-  <h1>{{ t("merc.heading") }}</h1>
-  <p class="hero-copy">{{ t("merc.subtitle", old_label=old_label, new_label=new_label) }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("merc.eyebrow"), "merc.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("merc.heading"), "merc.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("merc.subtitle", old_label=old_label, new_label=new_label), "merc.subtitle") }}</p>
 </section>
 <div class="toolbar">
-  <input id="page-search" class="search-input" type="search" aria-label="{{ t('merc.search_aria') }}" placeholder="{{ t('merc.search_placeholder') }}" />
+  <input id="page-search" class="search-input" type="search" aria-label="{{ locale_slot(t('merc.search_aria'), 'merc.search_aria') }}" placeholder="{{ locale_slot(t('merc.search_placeholder'), 'merc.search_placeholder') }}" />
 </div>
-<div class="results-bar"><span class="count"><b>{{ entries|length }}</b> {{ t("merc.types_word") }} &middot; {{ t("merc.results_summary", changed=data.summary.changed, total=data.summary.total) }}</span></div>
+<div class="results-bar"><span class="count"><b>{{ entries|length }}</b> {{ locale_slot(t("merc.types_word"), "merc.types_word") }} &middot; {{ locale_slot(t("merc.results_summary", changed=data.summary.changed, total=data.summary.total), "merc.results_summary") }}</span></div>
 <div class="set-list">
   {% for group in groups %}
-  <section class="set-block" data-search="{{ group.name }}">
+  {% set gi = loop.index0 %}
+  <section class="set-block" data-search="{{ locale_slot(group.name, 'merc.group', gi, 'search') }}">
     <div class="set-header">
-      <h2 class="set-name mercenary-name">{{ group.name }}</h2>
-      <p class="set-summary muted">{% if group.act and group.act < 99 %}{{ t("merc.act_summary", act=group.act) }}{% endif %}{{ t("merc.types_level80", count=group.entries|length) }}</p>
+      <h2 class="set-name mercenary-name">{{ locale_slot(group.name, 'merc.group', gi, 'name') }}</h2>
+      <p class="set-summary muted">{% if group.act and group.act < 99 %}{{ locale_slot(t("merc.act_summary", act=group.act), 'merc.group', gi, 'act_summary') }}{% endif %}{{ locale_slot(t("merc.types_level80", count=group.entries|length), 'merc.group', gi, 'count') }}</p>
     </div>
     <div class="family-items-grid">
       {% for entry in group.entries %}
       {% set row = entry.preview %}
       {% set status_label = t("status." ~ entry.status) %}
-      <a class="base-item-card item-index-card mercenary-card" href="{{ entry.slug }}/" data-search="{{ entry.name }} {{ entry.variant }} {% for offer in entry.offers %}{{ offer.difficulty }} {{ offer.skills|join(' ') }} {{ offer.raw_skills|join(' ') }} {% endfor %}{% for level in entry.rows %}{% for i in range(1, 7) %}{{ level.current.get('Skill' ~ i, '') }} {{ (level.current_skills or {}).get('Skill' ~ i, '') }} {{ level.retail.get('Skill' ~ i, '') }} {{ (level.retail_skills or {}).get('Skill' ~ i, '') }} {% endfor %}{% endfor %}">
+      {% set search_parts = [entry.name, entry.variant] %}
+      {% for offer in entry.offers %}{% set _ = search_parts.append(offer.difficulty ~ ' ' ~ offer.skills|join(' ') ~ ' ' ~ offer.raw_skills|join(' ')) %}{% endfor %}
+      {% for level in entry.rows %}{% for i in range(1, 7) %}{% set _ = search_parts.append(level.current.get('Skill' ~ i, '') ~ ' ' ~ (level.current_skills or {}).get('Skill' ~ i, '') ~ ' ' ~ level.retail.get('Skill' ~ i, '') ~ ' ' ~ (level.retail_skills or {}).get('Skill' ~ i, '')) %}{% endfor %}{% endfor %}
+      <a class="base-item-card item-index-card mercenary-card" href="{{ entry.slug }}/" data-search="{{ locale_slot(search_parts|join(' '), 'merc', entry.slug, 'search') }}">
         <div class="sp-head">
           <div class="sp-head-text">
-            <span class="set-th-name mercenary-name">{{ entry.variant }}</span>
-            <span class="set-th-meta">{{ row.difficulty }} &middot; {{ t("merc.level_short", level=row.level) }}</span>
+            <span class="set-th-name mercenary-name">{{ locale_slot(entry.variant, 'merc', entry.slug, 'variant') }}</span>
+            <span class="set-th-meta">{{ locale_slot(row.difficulty, 'merc', entry.slug, 'difficulty') }} &middot; {{ locale_slot(t("merc.level_short", level=row.level), 'merc', entry.slug, 'level') }}</span>
           </div>
         </div>
-        <div class="sp-sep">{{ t("merc.hire_in", new_label=new_label) }}</div>
+        <div class="sp-sep">{{ locale_slot(t("merc.hire_in", new_label=new_label), 'merc', entry.slug, 'hire_in') }}</div>
         {% for offer in entry.offers %}
-        <div class="sp-row sp-row-single"><span class="sp-cell"><strong>{{ offer.difficulty }}:</strong> {% if offer.available %}{{ offer.skills|join(', ') }}{% else %}{{ t("merc.not_available") }}{% endif %}</span></div>
+        <div class="sp-row sp-row-single"><span class="sp-cell"><strong>{{ locale_slot(offer.difficulty, 'merc', entry.slug, 'offer', loop.index0, 'difficulty') }}:</strong> {% if offer.available %}{{ locale_slot(offer.skills|join(', '), 'merc', entry.slug, 'offer', loop.index0, 'skills') }}{% else %}{{ locale_slot(t("merc.not_available"), 'merc', entry.slug, 'offer', loop.index0, 'not_available') }}{% endif %}</span></div>
         {% endfor %}
-        {{ comparison(row, old_label, new_label, full=true) }}
-        <div class="mercenary-card-footer"><span class="item-card-status is-{{ 'modified' if entry.status == 'changed' else 'unchanged' }}">{{ entry.status|title if status_label == "status." ~ entry.status else status_label }}</span><span>{{ t("merc.full_comparison") }} &rarr;</span></div>
+        {{ comparison(row, old_label, new_label, full=true, scope=entry.slug) }}
+        <div class="mercenary-card-footer"><span class="item-card-status is-{{ 'modified' if entry.status == 'changed' else 'unchanged' }}">{{ locale_slot(entry.status|title if status_label == "status." ~ entry.status else status_label, 'merc', entry.slug, 'status') }}</span><span>{{ locale_slot(t("merc.full_comparison"), 'merc', entry.slug, 'full_comparison') }} &rarr;</span></div>
       </a>
       {% endfor %}
     </div>
   </section>
   {% else %}
-  <p class="muted">{{ t("merc.none_available") }}</p>
+  <p class="muted">{{ locale_slot(t("merc.none_available"), "merc.none_available") }}</p>
   {% endfor %}
 </div>
 {% endblock %}
