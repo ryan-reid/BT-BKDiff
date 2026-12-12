@@ -448,6 +448,25 @@ class MediaWikiRenderer:
         return "same"
 
     def _render_bestiary_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("bestiary_data"):
+            data = payload["bestiary_data"]
+            strings = payload.get("bestiary_strings") or {}
+            lines = ["== All Monsters ==", ""]
+            rows = [
+                [
+                    strings.get(monster.get("name_key", ""), monster.get("name_key", monster.get("id", ""))),
+                    monster.get("level_hell", ""),
+                    ", ".join(
+                        strings.get(f"immunity.label.{code}", code)
+                        for code in monster.get("immunities_hell", [])
+                    ),
+                    monster.get("status", ""),
+                ]
+                for monster in data.get("monsters", [])
+            ]
+            lines.extend(self._table(["Monster", "Hell Level", "Hell Immunities", "Status"], rows))
+            lines.append("")
+            return lines
         lines = []
         for group in payload.get("groups", []):
             lines.extend([f"== {self._text(group.get('act'))} ==", ""])

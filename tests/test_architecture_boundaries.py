@@ -156,9 +156,11 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "_mercenary_row_meta",
             "_mercenary_repo_context",
             "_load_mechanics_summary",
+            "_load_monster_groups",
         ):
             self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
         self.assertNotIn("MechanicsAnalyzerService", text)
+        self.assertNotIn("MonsterAnalyzerService", text)
         self.assertNotIn('get_excel_table, "hireling"', text)
         self.assertNotIn('get_excel_table("hireling")', text)
 

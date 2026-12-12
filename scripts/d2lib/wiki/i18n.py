@@ -164,6 +164,7 @@ JS_UI_KEYS: Tuple[str, ...] = (
     "mechanics.level_row",
     "mechanics.no_difficulty_changes",
     "mechanics.no_experience_changes",
+    "bestiary.boss",
     "search.no_matching_entries",
     "runewords.no_matches",
     "skills.visible_count",
