@@ -13,6 +13,31 @@ from d2lib.repository import locale_to_html_lang
 from d2lib.wiki.i18n import locale_display_name
 from d2lib.wiki.locale_slots import SlotKey, SlotValues
 
+#: Bump when the pack *contract* changes (binding semantics, not content).
+#: Older published HTML checks this before fetching a pack.
+PACK_SCHEMA_VERSION = 1
+
+
+def build_pack_manifest(
+    default_locale: str,
+    locales: Sequence[str],
+    pack_version: str,
+) -> Dict[str, Any]:
+    """Versioned pack metadata: schema (contract), content hash, and locales."""
+    return {
+        "schema": PACK_SCHEMA_VERSION,
+        "default": default_locale,
+        "version": pack_version,
+        "locales": [
+            {
+                "code": loc,
+                "html_lang": locale_to_html_lang(loc),
+                "label": locale_display_name(loc),
+            }
+            for loc in locales
+        ],
+    }
+
 VOID_TAGS: frozenset[str] = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img",
     "input", "link", "meta", "param", "source", "track", "wbr",
@@ -41,6 +66,10 @@ LOCALIZABLE_ATTRS: Tuple[str, ...] = (
     "data-rune-terms",
     "data-affix-index",
     "data-immunity-meta",
+    "data-search",
+    "data-runes",
+    "data-expand-label",
+    "data-collapse-label",
 )
 
 LOCALIZABLE_ATTR_SET: frozenset[str] = frozenset(LOCALIZABLE_ATTRS)
@@ -117,15 +146,11 @@ class _DomHtmlParser(HTMLParser):
     # parser still tokenizes the first occurrence and handles special modes.
     _MAX_CACHED_TAG_LENGTH = 256
     _MAX_CACHED_TAGS = 4096
-    _FRAGMENT_PREFIX_LENGTH = 80
-    _MAX_FRAGMENT_LENGTH = 8192
-    _MAX_FRAGMENT_PREFIXES = 16384
-    _MAX_FRAGMENTS_PER_PREFIX = 4
     _SPECIAL_TAGS = RAW_CONTAINER_TAGS | frozenset({
         "iframe", "noembed", "noframes", "noscript", "plaintext", "textarea", "title", "xmp",
     })
 
-    def __init__(self, *, capture_fragments=False, reuse_fragments=None) -> None:
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
         self.doc = _Doc()
         self.stack: List[Any] = [self.doc]
@@ -134,25 +159,9 @@ class _DomHtmlParser(HTMLParser):
         self.raw_container_tag: str = ""
         self.raw_parts: List[str] = []
         self.start_tags: Dict[str, Tuple[str, Tuple[Tuple[str, Optional[str]], ...], bool]] = {}
-        self._capture_fragments = capture_fragments
-        self._reuse_fragments = reuse_fragments
-        self._opening_marks: List[Tuple[int, int]] = []
-        self._opening_offset = 0
-        self._unbalanced_closures = 0
 
     def parse_starttag(self, index: int) -> int:
         if not self.raw_depth:
-            if self._capture_fragments:
-                self._opening_offset = index
-            if self._reuse_fragments:
-                prefix = self.rawdata[index:index + self._FRAGMENT_PREFIX_LENGTH]
-                for elem, lasttag in self._reuse_fragments.get(prefix, ()):
-                    markup = elem.source_markup
-                    if self.rawdata.startswith(markup, index):
-                        self.lasttag = lasttag
-                        self._append_child(elem)
-                        return index + len(markup)
-
             end = self.rawdata.find(">", index, index + self._MAX_CACHED_TAG_LENGTH)
             if end >= 0:
                 cached = self.start_tags.get(self.rawdata[index:end + 1])
@@ -162,44 +171,6 @@ class _DomHtmlParser(HTMLParser):
                     self._append_element(tag, list(attrs), self_closing)
                     return end + 1
         return super().parse_starttag(index)
-
-    def parse_endtag(self, index: int) -> int:
-        if not self._capture_fragments:
-            return super().parse_endtag(index)
-
-        depth = len(self.stack)
-        elem = self.stack[-1]
-        raw_depth = self.raw_depth
-        end = super().parse_endtag(index)
-        popped = depth - len(self.stack)
-        if popped == 1:
-            start, closure_count = self._opening_marks.pop()
-            if closure_count == self._unbalanced_closures and elem.tag not in self._SPECIAL_TAGS:
-                self._save_fragment(elem, start, end)
-        elif popped:
-            del self._opening_marks[-popped:]
-            self._unbalanced_closures += 1
-        elif end > index and not raw_depth:
-            self._unbalanced_closures += 1
-        return end
-
-    def _save_fragment(self, elem: _Elem, start: int, end: int) -> None:
-        # Index only bounded, balanced spans. The prefix narrows candidates,
-        # and reuse still requires an exact match of the entire source span.
-        if not self._FRAGMENT_PREFIX_LENGTH <= end - start <= self._MAX_FRAGMENT_LENGTH:
-            return
-        prefix = self.rawdata[start:start + self._FRAGMENT_PREFIX_LENGTH]
-        if prefix not in self.doc.fragments and len(self.doc.fragments) == self._MAX_FRAGMENT_PREFIXES:
-            return
-        candidates = self.doc.fragments.setdefault(prefix, [])
-        markup = self.rawdata[start:end]
-        for prior, _ in candidates:
-            if prior.source_markup == markup:
-                elem.source_markup = prior.source_markup
-                return
-        if len(candidates) < self._MAX_FRAGMENTS_PER_PREFIX:
-            elem.source_markup = markup
-            candidates.append((elem, self.lasttag))
 
     def _append_child(self, node: _Node) -> None:
         parent = self.stack[-1]
@@ -261,15 +232,12 @@ class _DomHtmlParser(HTMLParser):
 
     def _append_element(self, tag: str, attrs: List[Tuple[str, Optional[str]]], self_closing: bool) -> None:
         elem = _Elem(tag=tag, elem_id=self.next_elem_id, attrs=attrs)
-        if self._reuse_fragments is None:
-            self.next_elem_id += 1
-            self.doc.by_id[elem.elem_id] = elem
+        self.next_elem_id += 1
+        self.doc.by_id[elem.elem_id] = elem
         self._append_child(elem)
         if self_closing or tag in VOID_TAGS:
             return
         self.stack.append(elem)
-        if self._capture_fragments:
-            self._opening_marks.append((self._opening_offset, self._unbalanced_closures))
         if tag in RAW_CONTAINER_TAGS:
             self.raw_depth = 1
             self.raw_container_tag = tag
@@ -325,11 +293,9 @@ class _DomHtmlParser(HTMLParser):
             self._append_child(_Text(char))
 
 
-def parse_html(html_str: str, *, capture_fragments=False, reuse_fragments=None) -> _Doc:
-    parser = _DomHtmlParser(capture_fragments=capture_fragments, reuse_fragments=reuse_fragments)
+def parse_html(html_str: str) -> _Doc:
+    parser = _DomHtmlParser()
     parser.feed(html_str or "")
-    # HTMLParser may rebase its input buffer for incomplete trailing markup.
-    parser._capture_fragments = False
     parser.close()
     return parser.doc
 
@@ -384,70 +350,6 @@ def _direct_segments_and_elems(elem: _Elem) -> Tuple[List[_Elem], List[str]]:
     return child_elems, segments
 
 
-def _only_inline_plain_descendants(elem: _Elem) -> bool:
-    for child in elem.children:
-        if isinstance(child, _Raw):
-            return False
-        if isinstance(child, _Elem):
-            if child.tag not in INLINE_HTML_TAGS:
-                return False
-            if child.has_attr("id") or any(k.startswith("data-") for k, _ in child.attrs):
-                return False
-            if not _only_inline_plain_descendants(child):
-                return False
-    return True
-
-
-def _reconstruct_inner_from_diffs(
-    en_elem: _Elem,
-    loc: str,
-    text_diffs: Dict[int, Dict[str, str]],
-    seg_diffs: Dict[Tuple[int, int], Dict[str, str]],
-    html_diffs: Dict[int, Dict[str, str]],
-    attr_diffs: Dict[Tuple[int, str], Dict[str, str]],
-) -> str:
-    eid = en_elem.elem_id
-    if eid in html_diffs and loc in html_diffs[eid]:
-        return html_diffs[eid][loc]
-
-    child_elems, segments = _direct_segments_and_elems(en_elem)
-    if not child_elems:
-        if eid in text_diffs and loc in text_diffs[eid]:
-            return html.escape(text_diffs[eid][loc], quote=False)
-        return serialize_children(en_elem.children)
-
-    out: List[str] = []
-    for idx, child in enumerate(child_elems):
-        seg_txt = seg_diffs.get((eid, idx), {}).get(loc, segments[idx])
-        if seg_txt:
-            out.append(html.escape(seg_txt, quote=False))
-        child_attrs: List[Tuple[str, Optional[str]]] = []
-        for k, v in child.attrs:
-            if (child.elem_id, k) in attr_diffs and loc in attr_diffs[(child.elem_id, k)]:
-                child_attrs.append((k, attr_diffs[(child.elem_id, k)][loc]))
-            else:
-                child_attrs.append((k, v))
-        attrs_str = _format_attrs(child_attrs)
-        if child.tag in VOID_TAGS:
-            out.append(f"<{child.tag}{attrs_str}>")
-        else:
-            inner = _reconstruct_inner_from_diffs(child, loc, text_diffs, seg_diffs, html_diffs, attr_diffs)
-            out.append(f"<{child.tag}{attrs_str}>{inner}</{child.tag}>")
-    last_seg = seg_diffs.get((eid, len(child_elems)), {}).get(loc, segments[len(child_elems)])
-    if last_seg:
-        out.append(html.escape(last_seg, quote=False))
-    return "".join(out)
-
-
-def _subtree_elem_ids(elem: _Elem, include_self: bool = False) -> List[int]:
-    ids: List[int] = [elem.elem_id] if include_self else []
-    for child in elem.children:
-        if isinstance(child, _Elem):
-            ids.append(child.elem_id)
-            ids.extend(_subtree_elem_ids(child, include_self=False))
-    return ids
-
-
 class LocalePackBuilder:
     """Aligns multi-locale wiki artifacts into one canonical build + static locale packs."""
 
@@ -487,9 +389,6 @@ class LocalePackBuilder:
             return
         existing = self._ui_catalogs.setdefault(clean, {})
         existing.update({str(k): str(v) for k, v in ui_catalog.items()})
-
-    def set_primary_html(self, page_key: str, html_str: str) -> None:
-        self._primary_docs[page_key] = parse_html(html_str, capture_fragments=True)
 
     def set_primary_slots(self, page_key: str, html_str: str, values: SlotValues) -> None:
         doc = parse_html(html_str)
@@ -566,137 +465,6 @@ class LocalePackBuilder:
                 key = (binding.elem_id, binding.position) if binding.kind in {"attr", "segment"} else binding.elem_id
                 lookup[binding.kind].setdefault(key, {})[locale] = value
 
-    def align_locale_html(self, page_key: str, locale: str, html_str: str) -> None:
-        if page_key not in self._primary_docs:
-            raise ValueError(f"Unknown primary HTML page key '{page_key}' while aligning '{locale}'")
-        if locale != self.primary_locale and locale not in self._seen_locales:
-            self._seen_locales.append(locale)
-
-        en_doc = self._primary_docs[page_key]
-        loc_doc = parse_html(html_str, reuse_fragments=en_doc.fragments)
-
-        text_diffs = self._text_diffs.setdefault(page_key, {})
-        seg_diffs = self._seg_diffs.setdefault(page_key, {})
-        html_diffs = self._html_diffs.setdefault(page_key, {})
-        attr_diffs = self._attr_diffs.setdefault(page_key, {})
-
-        en_roots = [node for node in en_doc.children if isinstance(node, _Elem)]
-        loc_roots = [node for node in loc_doc.children if isinstance(node, _Elem)]
-        if [e.tag for e in en_roots] != [e.tag for e in loc_roots]:
-            raise ValueError(
-                f"Root element mismatch in '{page_key}' for locale '{locale}': "
-                f"{[e.tag for e in en_roots]} != {[e.tag for e in loc_roots]}"
-            )
-
-        for en_root, loc_root in zip(en_roots, loc_roots):
-            self._align_elems(
-                page_key, locale, en_root, loc_root,
-                text_diffs, seg_diffs, html_diffs, attr_diffs,
-            )
-
-    def _align_elems(
-        self,
-        page_key: str,
-        locale: str,
-        en_el: _Elem,
-        loc_el: _Elem,
-        text_diffs: Dict[int, Dict[str, str]],
-        seg_diffs: Dict[Tuple[int, int], Dict[str, str]],
-        html_diffs: Dict[int, Dict[str, str]],
-        attr_diffs: Dict[Tuple[int, str], Dict[str, str]],
-    ) -> None:
-        if en_el is loc_el or (en_el.source_markup is not None and en_el.source_markup is loc_el.source_markup):
-            return
-        if en_el.tag != loc_el.tag:
-            raise ValueError(
-                f"Tag mismatch in '{page_key}' for '{locale}' at elem {en_el.elem_id}: "
-                f"<{en_el.tag}> != <{loc_el.tag}>"
-            )
-
-        if en_el.attrs and loc_el.attrs and en_el.attrs != loc_el.attrs:
-            en_attrs = en_el.attr_dict()
-            loc_attrs = loc_el.attr_dict()
-            for attr in en_attrs.keys() & LOCALIZABLE_ATTR_SET:
-                lv = loc_attrs.get(attr)
-                if lv is not None and en_attrs[attr] != lv:
-                    attr_diffs.setdefault((en_el.elem_id, attr), {})[locale] = lv
-
-        if en_el.tag in RAW_CONTAINER_TAGS:
-            return
-
-        eid = en_el.elem_id
-        if eid in html_diffs or bool(en_el.classes() & ATOMIC_HTML_CLASSES):
-            en_inner = serialize_children(en_el.children)
-            loc_inner = serialize_children(loc_el.children)
-            if en_inner != loc_inner:
-                html_diffs.setdefault(eid, {})[locale] = loc_inner
-            return
-
-        if len(en_el.children) <= 1 and len(loc_el.children) <= 1:
-            en_child = next(iter(en_el.children), None)
-            loc_child = next(iter(loc_el.children), None)
-            if not isinstance(en_child, _Elem) and not isinstance(loc_child, _Elem):
-                en_txt = en_child.text if isinstance(en_child, _Text) else ""
-                loc_txt = loc_child.text if isinstance(loc_child, _Text) else ""
-                if en_txt != loc_txt:
-                    text_diffs.setdefault(eid, {})[locale] = loc_txt
-                return
-
-        en_children, en_segs = _direct_segments_and_elems(en_el)
-        loc_children, loc_segs = _direct_segments_and_elems(loc_el)
-
-        if not en_children and not loc_children:
-            en_txt = "".join(en_segs)
-            loc_txt = "".join(loc_segs)
-            if en_txt != loc_txt:
-                text_diffs.setdefault(eid, {})[locale] = loc_txt
-            return
-
-        if [c.tag for c in en_children] == [c.tag for c in loc_children]:
-            for seg_idx, (en_seg, loc_seg) in enumerate(zip(en_segs, loc_segs)):
-                if en_seg != loc_seg and (en_seg.strip() or loc_seg.strip()):
-                    seg_diffs.setdefault((eid, seg_idx), {})[locale] = loc_seg
-            for en_child, loc_child in zip(en_children, loc_children):
-                self._align_elems(
-                    page_key, locale, en_child, loc_child,
-                    text_diffs, seg_diffs, html_diffs, attr_diffs,
-                )
-            return
-
-        if _only_inline_plain_descendants(en_el) and _only_inline_plain_descendants(loc_el):
-            desc_ids = _subtree_elem_ids(en_el, include_self=False)
-            en_inner = serialize_children(en_el.children)
-            for prev_loc in self._seen_locales:
-                if prev_loc == locale:
-                    continue
-                if prev_loc not in html_diffs.get(eid, {}):
-                    reconstructed = _reconstruct_inner_from_diffs(
-                        en_el, prev_loc, text_diffs, seg_diffs, html_diffs, attr_diffs
-                    )
-                    if reconstructed != en_inner:
-                        html_diffs.setdefault(eid, {})[prev_loc] = reconstructed
-            # Clear child-level diffs subsumed by promoted HTML slot.
-            for did in desc_ids:
-                text_diffs.pop(did, None)
-                html_diffs.pop(did, None)
-                child = self._primary_docs[page_key].by_id[did]
-                for attr, _ in child.attrs:
-                    attr_diffs.pop((did, attr), None)
-                for slot in range(1 + sum(isinstance(node, _Elem) for node in child.children)):
-                    seg_diffs.pop((did, slot), None)
-            for slot in range(len(en_segs)):
-                seg_diffs.pop((eid, slot), None)
-
-            loc_inner = serialize_children(loc_el.children)
-            if en_inner != loc_inner:
-                html_diffs.setdefault(eid, {})[locale] = loc_inner
-            return
-
-        raise ValueError(
-            f"Structural DOM mismatch in '{page_key}' for '{locale}' inside <{en_el.tag}> (elem {eid}): "
-            f"{[c.tag for c in en_children]} != {[c.tag for c in loc_children]}"
-        )
-
     def set_primary_areas(self, variant_key: str, areas: List[Dict[str, Any]]) -> None:
         self._primary_areas[variant_key] = json.loads(json.dumps(areas))
         self._area_diffs.setdefault(variant_key, {})
@@ -739,16 +507,23 @@ class LocalePackBuilder:
             data = json.loads(content)
             self._primary_revisions[fn] = data
             for idx, rev in enumerate(data.get("revisions", [])):
-                self.set_primary_html(f"rev:{fn}:{idx}", rev.get("html", ""))
+                rev_key = f"rev:{fn}:{idx}"
+                if rev.get("slots") is None:
+                    raise ValueError(f"Primary revision entry {rev_key!r} is missing required slots")
+                slots = {tuple(k): v for k, v in rev["slots"]}
+                self.set_primary_slots(rev_key, rev.get("html", ""), slots)
 
-    def align_locale_revisions(self, locale: str, rev_files: Dict[str, str]) -> None:
+    def align_locale_revisions(self, locale: str, rev_files: Dict[str, str]) -> Tuple[int, int]:
         if set(rev_files) != set(self._primary_revisions):
             raise ValueError(
                 f"Revision file set mismatch for '{locale}': "
                 f"{len(rev_files)} != {len(self._primary_revisions)}"
             )
+        slot_calls = 0
+        html_calls = 0
         for fn, en_data in self._primary_revisions.items():
-            loc_data = json.loads(rev_files[fn])
+            raw_loc = rev_files[fn]
+            loc_data = raw_loc if isinstance(raw_loc, dict) else json.loads(raw_loc)
             en_title = str(en_data.get("title", ""))
             loc_title = str(loc_data.get("title", ""))
             if en_title != loc_title:
@@ -760,10 +535,12 @@ class LocalePackBuilder:
                     f"Revision count mismatch in '{fn}' for '{locale}': {len(en_revs)} != {len(loc_revs)}"
                 )
             for idx, (en_rev, loc_rev) in enumerate(zip(en_revs, loc_revs)):
-                en_html = en_rev.get("html", "")
-                loc_html = loc_rev.get("html", "")
-                if en_html != loc_html:
-                    self.align_locale_html(f"rev:{fn}:{idx}", locale, loc_html)
+                rev_key = f"rev:{fn}:{idx}"
+                if loc_rev.get("slots") is None or rev_key not in self._page_slots:
+                    raise ValueError(f"Locale revision entry {rev_key!r} for '{locale}' is missing required slots")
+                self.align_locale_slots(rev_key, locale, {tuple(k): v for k, v in loc_rev["slots"]})
+                slot_calls += 1
+        return slot_calls, 0
 
     def finalize(self) -> Dict[str, Any]:
         """Deduplicate all differing translations into sparse packs and stamp canonical artifacts."""
@@ -806,7 +583,7 @@ class LocalePackBuilder:
                 out_data["title_tid"] = int(title_tid)
             out_revs = []
             for idx, rev in enumerate(en_data.get("revisions", [])):
-                r_copy = dict(rev)
+                r_copy = {k: v for k, v in rev.items() if k != "slots"}
                 rev_key = f"rev:{fn}:{idx}"
                 if rev_key in self._primary_docs:
                     r_copy["html"] = serialize_doc(self._primary_docs[rev_key])
@@ -843,6 +620,7 @@ class LocalePackBuilder:
 
         # Build compact locale pack JSONs
         locale_packs: Dict[str, str] = {}
+        raw_packs: Dict[str, Dict[str, Any]] = {}
         primary_idx = self.target_locales.index(self.primary_locale)
         for loc_idx, loc in enumerate(self.target_locales):
             is_primary = loc == self.primary_locale
@@ -852,12 +630,14 @@ class LocalePackBuilder:
                 if is_primary or val != vec[primary_idx]:
                     strings_dict[str(sid)] = val
             pack = {
+                "schema": PACK_SCHEMA_VERSION,
                 "locale": loc,
                 "html_lang": locale_to_html_lang(loc),
                 "label": locale_display_name(loc),
                 "ui": self._ui_catalogs.get(loc, {}),
                 "s": strings_dict,
             }
+            raw_packs[loc] = pack
             locale_packs[f"{loc}.json"] = json.dumps(pack, ensure_ascii=False, separators=(",", ":"))
 
         hasher = hashlib.sha256()
@@ -868,18 +648,11 @@ class LocalePackBuilder:
             hasher.update(b"\0")
         pack_version = hasher.hexdigest()[:12]
 
-        manifest = {
-            "default": self.primary_locale,
-            "version": pack_version,
-            "locales": [
-                {
-                    "code": loc,
-                    "html_lang": locale_to_html_lang(loc),
-                    "label": locale_display_name(loc),
-                }
-                for loc in self.target_locales
-            ],
-        }
+        for loc, pack in raw_packs.items():
+            pack["version"] = pack_version
+            locale_packs[f"{loc}.json"] = json.dumps(pack, ensure_ascii=False, separators=(",", ":"))
+
+        manifest = build_pack_manifest(self.primary_locale, self.target_locales, pack_version)
         locale_packs["manifest.json"] = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))
 
         for page_key, doc in self._primary_docs.items():
@@ -888,6 +661,7 @@ class LocalePackBuilder:
             for elem in doc.by_id.values():
                 if elem.tag == "body":
                     elem.set_attr("data-locale-v", pack_version)
+                    elem.set_attr("data-locale-schema", str(PACK_SCHEMA_VERSION))
                     break
             stamped_pages[page_key] = serialize_doc(doc)
 

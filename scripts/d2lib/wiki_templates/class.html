@@ -1,65 +1,65 @@
 {% extends "base.html" %}
-{% block title %}{{ page.class_name }} {{ t("skills.page_title_suffix") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(page.class_name ~ " " ~ t("skills.page_title_suffix") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_classes %} class="is-active"{% endblock %}
 {% block content %}
-<p class="breadcrumb"><a href="{{ site_root }}">{{ t("nav.home") }}</a><span class="sep">/</span><a href="{{ site_root }}classes/">{{ t("nav.skills") }}</a><span class="sep">/</span>{{ page.class_name }}</p>
+<p class="breadcrumb"><a href="{{ site_root }}">{{ locale_slot(t("nav.home"), "nav.home") }}</a><span class="sep">/</span><a href="{{ site_root }}classes/">{{ locale_slot(t("nav.skills"), "nav.skills") }}</a><span class="sep">/</span>{{ locale_slot(page.class_name, 'class.breadcrumb') }}</p>
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("skills.eyebrow") }}</span>
-  <h1>{{ page.class_name }}</h1>
-  <p class="hero-copy">{{ t("skills.subtitle") }}</p>
-  <p class="skill-help">{{ t("skills.help") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("skills.eyebrow"), "skills.eyebrow") }}</span>
+  <h1>{{ locale_slot(page.class_name, 'class.hero') }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("skills.subtitle"), "skills.subtitle") }}</p>
+  <p class="skill-help">{{ locale_slot(t("skills.help"), "skills.help") }}</p>
   {% if page.class_slug %}
-  <nav class="comparison-toggle affix-view-toggle" aria-label="{{ t('skills.view_aria') }}">
-    <a href="{{ site_root }}classes/{{ page.class_slug }}/">{{ t("skills.view_compact") }}</a>
-    <a href="{{ site_root }}classes/{{ page.class_slug }}/cards/" class="is-active" aria-current="page">{{ t("skills.view_cards") }}</a>
+  <nav class="comparison-toggle affix-view-toggle" aria-label="{{ locale_slot(t('skills.view_aria'), 'skills.view_aria') }}">
+    <a href="{{ site_root }}classes/{{ page.class_slug }}/">{{ locale_slot(t("skills.view_compact"), "skills.view_compact") }}</a>
+    <a href="{{ site_root }}classes/{{ page.class_slug }}/cards/" class="is-active" aria-current="page">{{ locale_slot(t("skills.view_cards"), "skills.view_cards") }}</a>
   </nav>
   {% endif %}
 </section>
 <div data-skill-explorer>
-  <section class="item-index-toolbar" aria-label="{{ t('skills.search_aria') }}">
+  <section class="item-index-toolbar" aria-label="{{ locale_slot(t('skills.search_aria'), 'skills.search_aria', 'section') }}">
     <div class="toolbar">
-      <input id="skill-search" class="search-input" type="search" aria-label="{{ t('skills.search_aria') }}" placeholder="{{ t('skills.search_placeholder') }}" />
+      <input id="skill-search" class="search-input" type="search" aria-label="{{ locale_slot(t('skills.search_aria'), 'skills.search_aria', 'input') }}" placeholder="{{ locale_slot(t('skills.search_placeholder'), 'skills.search_placeholder') }}" />
     </div>
     <div class="results-bar">
-      <span class="count" id="skill-results" role="status" aria-live="polite">{{ t("skills.visible_count", visible=page.skills|length, total=page.skills|length) }}</span>
-      <button type="button" class="filter-button" id="skill-reset-filters">{{ t("common.reset_filters") }}</button>
+      <span class="count" id="skill-results" role="status" aria-live="polite">{{ locale_slot(t("skills.visible_count", visible=page.skills|length, total=page.skills|length), "skills.visible_count") }}</span>
+      <button type="button" class="filter-button" id="skill-reset-filters">{{ locale_slot(t("common.reset_filters"), "common.reset_filters") }}</button>
     </div>
   </section>
   <div class="index-layout">
-    <aside class="filters" aria-label="{{ t('skills.filters_aria') }}">
+    <aside class="filters" aria-label="{{ locale_slot(t('skills.filters_aria'), 'skills.filters_aria') }}">
       <details class="item-filter-panel" open>
-        <summary>{{ t("skills.filter_heading") }}</summary>
+        <summary>{{ locale_slot(t("skills.filter_heading"), "skills.filter_heading") }}</summary>
         <div class="item-filter-controls">
           <div class="filter-block">
-            <h2 class="filter-heading" id="skill-status-label">{{ t("affixes.comparison") }}</h2>
+            <h2 class="filter-heading" id="skill-status-label">{{ locale_slot(t("affixes.comparison"), "affixes.comparison") }}</h2>
             <select id="skill-status" class="filter-select" aria-labelledby="skill-status-label">
-              <option value="all">{{ t("skills.all_skills") }}</option>
-              <option value="modified">{{ t("status.modified") }}</option>
-              <option value="added">{{ t("status.added") }}</option>
-              <option value="removed">{{ t("status.removed") }}</option>
-              <option value="unchanged">{{ t("status.unchanged") }}</option>
+              <option value="all">{{ locale_slot(t("skills.all_skills"), "skills.all_skills") }}</option>
+              <option value="modified">{{ locale_slot(t("status.modified"), "status.modified") }}</option>
+              <option value="added">{{ locale_slot(t("status.added"), "status.added") }}</option>
+              <option value="removed">{{ locale_slot(t("status.removed"), "status.removed") }}</option>
+              <option value="unchanged">{{ locale_slot(t("status.unchanged"), "status.unchanged") }}</option>
             </select>
           </div>
           <div class="filter-block">
-            <h2 class="filter-heading">{{ t("skills.proc_filter_heading") }}</h2>
-            <label class="facet"><input id="skill-proc-splash" type="checkbox"> {{ t("skills.proc_filter_splash") }}</label>
-            <label class="facet"><input id="skill-proc-striking" type="checkbox"> {{ t("skills.proc_filter_striking") }}</label>
-            <label class="facet"><input id="skill-proc-attack" type="checkbox"> {{ t("skills.proc_filter_attack") }}</label>
-            <label class="facet"><input id="skill-proc-kill" type="checkbox"> {{ t("skills.proc_filter_kill") }}</label>
+            <h2 class="filter-heading">{{ locale_slot(t("skills.proc_filter_heading"), "skills.proc_filter_heading") }}</h2>
+            <label class="facet"><input id="skill-proc-splash" type="checkbox"> {{ locale_slot(t("skills.proc_filter_splash"), "skills.proc_filter_splash") }}</label>
+            <label class="facet"><input id="skill-proc-striking" type="checkbox"> {{ locale_slot(t("skills.proc_filter_striking"), "skills.proc_filter_striking") }}</label>
+            <label class="facet"><input id="skill-proc-attack" type="checkbox"> {{ locale_slot(t("skills.proc_filter_attack"), "skills.proc_filter_attack") }}</label>
+            <label class="facet"><input id="skill-proc-kill" type="checkbox"> {{ locale_slot(t("skills.proc_filter_kill"), "skills.proc_filter_kill") }}</label>
           </div>
           {% if page.skills|selectattr("damage")|list %}
           <div class="filter-block" data-damage-controls hidden>
-            <h2 class="filter-heading">{{ t("skills.damage_preview") }}</h2>
-            <label class="facet">{{ t("skills.damage_hard_points") }} <input id="skill-damage-points" type="number" min="1" max="99" placeholder="{{ t('skills.damage_points_placeholder') }}" style="width:6em;height:auto"></label>
-            <label class="facet"><input id="skill-max-synergies" type="checkbox" checked> {{ t("skills.damage_max_synergies") }}</label>
-            <p class="skill-help">{{ t("skills.damage_help") }}</p>
+            <h2 class="filter-heading">{{ locale_slot(t("skills.damage_preview"), "skills.damage_preview") }}</h2>
+            <label class="facet">{{ locale_slot(t("skills.damage_hard_points"), "skills.damage_hard_points") }} <input id="skill-damage-points" type="number" min="1" max="99" placeholder="{{ locale_slot(t('skills.damage_points_placeholder'), 'skills.damage_points_placeholder') }}" style="width:6em;height:auto"></label>
+            <label class="facet"><input id="skill-max-synergies" type="checkbox" checked> {{ locale_slot(t("skills.damage_max_synergies"), "skills.damage_max_synergies") }}</label>
+            <p class="skill-help">{{ locale_slot(t("skills.damage_help"), "skills.damage_help") }}</p>
           </div>
           {% endif %}
         </div>
       </details>
     </aside>
-    <section aria-label="{{ t('skills.results_aria') }}">
-      <p id="skill-empty" class="muted" hidden>{{ t("skills.empty") }}</p>
+    <section aria-label="{{ locale_slot(t('skills.results_aria'), 'skills.results_aria') }}">
+      <p id="skill-empty" class="muted" hidden>{{ locale_slot(t("skills.empty"), "skills.empty") }}</p>
       {% include "item_index_cards.html" %}
     </section>
   </div>

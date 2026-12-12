@@ -1,39 +1,40 @@
 {% extends "base.html" %}
-{% block title %}{{ t("recipes.pierce_page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("recipes.pierce_page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_recipes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow"><a href="../">{{ t("recipes.heading") }}</a></span>
-  <h1>{{ t("recipes.pierce_heading") }}</h1>
-  <p class="hero-copy">{{ t("recipes.pierce_subtitle") }}</p>
+  <span class="hero-eyebrow"><a href="../">{{ locale_slot(t("recipes.heading"), "recipes.heading") }}</a></span>
+  <h1>{{ locale_slot(t("recipes.pierce_heading"), "recipes.pierce_heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("recipes.pierce_subtitle"), "recipes.pierce_subtitle") }}</p>
 </section>
 
-<input id="page-search" class="search-input" type="search" placeholder="{{ t('recipes.pierce_search_placeholder') }}" style="margin-bottom:20px" />
-<div class="recipe-filter-bar" aria-label="{{ t('recipes.pierce_filters_aria') }}">
-  <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ t("common.all") }}</button>
+<input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('recipes.pierce_search_placeholder'), 'recipes.pierce_search_placeholder') }}" style="margin-bottom:20px" />
+<div class="recipe-filter-bar" aria-label="{{ locale_slot(t('recipes.pierce_filters_aria'), 'recipes.pierce_filters_aria') }}">
+  <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ locale_slot(t("common.all"), "common.all") }}</button>
   {% for filter in page.filters %}
-  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ filter.label }} <span class="filter-count">{{ filter.count }}</span></button>
+  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ locale_slot(filter.label, 'recipes.pierce.filter', filter.value) }} <span class="filter-count">{{ filter.count }}</span></button>
   {% endfor %}
 </div>
 <section class="recipe-group">
   <div class="recipe-group-head">
     <div>
-      <h2>{{ t("recipes.pierce_matrix_heading") }}</h2>
-      <p class="recipe-group-desc">{{ t("recipes.pierce_matrix_desc") }}</p>
+      <h2>{{ locale_slot(t("recipes.pierce_matrix_heading"), "recipes.pierce_matrix_heading") }}</h2>
+      <p class="recipe-group-desc">{{ locale_slot(t("recipes.pierce_matrix_desc"), "recipes.pierce_matrix_desc") }}</p>
     </div>
-    <span class="recipe-group-count">{{ t("common.rows_count", count=page.families|length) }}</span>
+    <span class="recipe-group-count">{{ locale_slot(t("common.rows_count", count=page.families|length), "recipes.pierce.count") }}</span>
   </div>
   <div class="table-wrap">
     <table class="recipe-table">
-      <thead><tr><th>{{ t("recipes.th_family") }}</th><th>{{ t("recipes.th_ingredients") }}</th><th>{{ t("recipes.th_eligible_types") }}</th><th>{{ t("recipes.th_result") }}</th><th>{{ t("mechanics.th_property") }}</th></tr></thead>
+      <thead><tr><th>{{ locale_slot(t("recipes.th_family"), 'recipes.th_family', 'header') }}</th><th>{{ locale_slot(t("recipes.th_ingredients"), 'recipes.th_ingredients', 'header') }}</th><th>{{ locale_slot(t("recipes.th_eligible_types"), 'recipes.th_eligible_types', 'header') }}</th><th>{{ locale_slot(t("recipes.th_result"), 'recipes.th_result', 'header') }}</th><th>{{ locale_slot(t("mechanics.th_property"), 'mechanics.th_property', 'header') }}</th></tr></thead>
       <tbody>
         {% for row in page.families %}
-        <tr data-filter-tags="{{ row.filter_tags }}" data-search="{{ row.search_text }}">
-          <td data-label="{{ t('recipes.th_family') }}"><strong>{{ row.family }}</strong></td>
-          <td data-label="{{ t('recipes.th_ingredients') }}"><ul class="input-list">{% for item in row.ingredients %}<li>{{ item }}</li>{% endfor %}</ul></td>
-          <td data-label="{{ t('recipes.th_eligible_types_short') }}">{{ row.item_types|join(", ") }}</td>
-          <td data-label="{{ t('recipes.th_result') }}">{{ row.result }}</td>
-          <td data-label="{{ t('mechanics.th_property') }}">{{ row.property }}</td>
+        {% set ri = loop.index0 %}
+        <tr data-filter-tags="{{ row.filter_tags }}" data-search="{{ locale_slot(row.search_text, 'recipes.pierce', ri, 'search') }}">
+          <td data-label="{{ locale_slot(t('recipes.th_family'), 'recipes.th_family', 'label', ri) }}"><strong>{{ locale_slot(row.family, 'recipes.pierce', ri, 'family') }}</strong></td>
+          <td data-label="{{ locale_slot(t('recipes.th_ingredients'), 'recipes.th_ingredients', 'label', ri) }}"><ul class="input-list">{% for item in row.ingredients %}<li>{{ locale_slot(item, 'recipes.pierce', ri, 'ingredient', loop.index0) }}</li>{% endfor %}</ul></td>
+          <td data-label="{{ locale_slot(t('recipes.th_eligible_types_short'), 'recipes.th_eligible_types_short', 'label', ri) }}">{{ locale_slot(row.item_types|join(", "), 'recipes.pierce', ri, 'item_types') }}</td>
+          <td data-label="{{ locale_slot(t('recipes.th_result'), 'recipes.th_result', 'label', ri) }}">{{ locale_slot(row.result, 'recipes.pierce', ri, 'result') }}</td>
+          <td data-label="{{ locale_slot(t('mechanics.th_property'), 'mechanics.th_property', 'label', ri) }}">{{ locale_slot(row.property, 'recipes.pierce', ri, 'property') }}</td>
         </tr>
         {% endfor %}
       </tbody>

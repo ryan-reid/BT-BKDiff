@@ -1,88 +1,91 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t("misc.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("misc.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_misc %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
-  <p class="hero-eyebrow">{{ t("misc.eyebrow") }}</p>
-  <h1>{{ t("misc.heading") }}</h1>
-  <p class="hero-copy">{{ t("misc.subtitle") }}</p>
+  <p class="hero-eyebrow">{{ locale_slot(t("misc.eyebrow"), "misc.eyebrow") }}</p>
+  <h1>{{ locale_slot(t("misc.heading"), "misc.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("misc.subtitle"), "misc.subtitle") }}</p>
 </section>
 
 <section class="content-section">
-  <input id="page-search" class="search-input" type="search" placeholder="{{ t('misc.search_placeholder') }}" />
+  <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('misc.search_placeholder'), 'misc.search_placeholder') }}" />
 
   <div class="guide-card-grid">
     {% for group in groups %}
     {% set group_anchor = group.anchor|default((group.category_key|default(group.category))|slugify) %}
-    <a class="guide-card" href="#{{ group_anchor }}" data-search="{{ group.category }} {{ group.summary }} {{ group.source_categories|join(' ') }}">
-      <span class="guide-card-kicker">{{ t("common.entries_count", count=group.members|length) }}</span>
-      <h2>{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
-      <p>{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
+    <a class="guide-card" href="#{{ group_anchor }}" data-search="{{ locale_slot(group.category ~ ' ' ~ group.summary ~ ' ' ~ group.source_categories|join(' '), 'misc.group', group_anchor, 'card_search') }}">
+      <span class="guide-card-kicker">{{ locale_slot(t("common.entries_count", count=group.members|length), 'misc.group', group_anchor, 'card_count') }}</span>
+      <h2>{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.title', group.category), 'misc.group', group_anchor, 'card_title') }}</h2>
+      <p>{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary), 'misc.group', group_anchor, 'card_summary') }}</p>
     </a>
     {% endfor %}
   </div>
-  
+
   <div class="misc-groups">
     {% for group in groups %}
     {% set group_anchor = group.anchor|default((group.category_key|default(group.category))|slugify) %}
-    <div id="{{ group_anchor }}" class="misc-group-section" data-search="{{ group.category }} {{ group.summary }} {{ group.source_categories|join(' ') }}">
+    <div id="{{ group_anchor }}" class="misc-group-section" data-search="{{ locale_slot(group.category ~ ' ' ~ group.summary ~ ' ' ~ group.source_categories|join(' '), 'misc.group', group_anchor, 'search') }}">
       <div class="group-heading">
         <div>
-          <p class="group-kicker">{{ t("common.items_count", count=group.members|length) }}</p>
-          <h2 class="group-title">{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
-          <p class="group-summary">{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
+          <p class="group-kicker">{{ locale_slot(t("common.items_count", count=group.members|length), 'misc.group', group_anchor, 'count') }}</p>
+          <h2 class="group-title">{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.title', group.category), 'misc.group', group_anchor, 'title') }}</h2>
+          <p class="group-summary">{{ locale_slot(t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary), 'misc.group', group_anchor, 'summary') }}</p>
         </div>
         <div class="group-counts">
           <strong>{{ group.members|length }}</strong>
-          <span>{{ t("common.entries_word") }}</span>
+          <span>{{ locale_slot(t("common.entries_word"), 'misc.group', group_anchor, 'entries_word') }}</span>
         </div>
       </div>
-      
+
       <div class="table-wrap">
         <table class="misc-table">
           <thead>
             <tr>
-              <th>{{ t("misc.th_item") }}</th>
-              <th>{{ t("misc.th_details") }}</th>
-              <th>{{ t("misc.th_stack") }}</th>
-              <th>{{ t("misc.th_description") }}</th>
+              <th>{{ locale_slot(t("misc.th_item"), 'misc.th_item', group_anchor, 'header') }}</th>
+              <th>{{ locale_slot(t("misc.th_details"), 'misc.th_details', group_anchor, 'header') }}</th>
+              <th>{{ locale_slot(t("misc.th_stack"), 'misc.th_stack', group_anchor, 'header') }}</th>
+              <th>{{ locale_slot(t("misc.th_description"), 'misc.th_description', group_anchor, 'header') }}</th>
             </tr>
           </thead>
           <tbody>
             {% for item in group.members %}
-            <tr data-search="{{ item.name }} {{ item.code }} {{ item.description }} {{ item.status }} {% for slot, effects in item.socket_effects.items() %}{{ slot }} {{ effects|join(' ') }} {% endfor %}">
+            {% set mi = loop.index0 %}
+            {% set socket_search = [] %}
+            {% for slot, effects in item.socket_effects.items() %}{% set _ = socket_search.append(slot ~ ' ' ~ effects|join(' ')) %}{% endfor %}
+            <tr data-search="{{ locale_slot(item.name ~ ' ' ~ item.code ~ ' ' ~ item.description ~ ' ' ~ item.status ~ ' ' ~ socket_search|join(' '), 'misc', group_anchor, mi, 'search') }}">
               <td class="misc-name-cell">
                 {% if item.icon_src %}
-                <img class="wiki-item-icon misc-item-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.name }}" width="38" height="50" loading="lazy" decoding="async" />
+                <img class="wiki-item-icon misc-item-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.name, 'misc', group_anchor, mi, 'name_alt') }}" width="38" height="50" loading="lazy" decoding="async" />
                 {% endif %}
-                <strong>{{ item.name }}</strong><br/>
-                <small class="code-text">{{ item.code }}</small>
+                <strong>{{ locale_slot(item.name, 'misc', group_anchor, mi, 'name') }}</strong><br/>
+                <small class="code-text">{{ locale_slot(item.code, 'misc', group_anchor, mi, 'code') }}</small>
                 {% if item.status == "added" %}
-                <span class="item-card-status is-added">{{ t("status.mod_only", new_label=new_label) }}</span>
+                <span class="item-card-status is-added">{{ locale_slot(t("status.mod_only", new_label=new_label), 'misc', group_anchor, mi, 'status') }}</span>
                 {% elif item.status == "modified" %}
-                <span class="item-card-status is-modified">{{ t("status.changed") }}</span>
+                <span class="item-card-status is-modified">{{ locale_slot(t("status.changed"), 'misc', group_anchor, mi, 'status') }}</span>
                 {% endif %}
               </td>
               <td>
-                {{ t("misc.level_line", level=item.level) }}<br/>
-                {{ t("misc.required_line", level=item.level_req) }}<br/>
-                {{ t("misc.gold_line", cost=item.cost) }}
+                {{ locale_slot(t("misc.level_line", level=item.level), 'misc', group_anchor, mi, 'level') }}<br/>
+                {{ locale_slot(t("misc.required_line", level=item.level_req), 'misc', group_anchor, mi, 'req') }}<br/>
+                {{ locale_slot(t("misc.gold_line", cost=item.cost), 'misc', group_anchor, mi, 'gold') }}
               </td>
               <td>
                 {% if item.stackable %}
-                  {{ t("misc.max_line", max_stack=item.max_stack) }}
+                  {{ locale_slot(t("misc.max_line", max_stack=item.max_stack), 'misc', group_anchor, mi, 'max') }}
                 {% else %}
                   <span class="text-muted">—</span>
                 {% endif %}
               </td>
               <td class="misc-desc-cell">
-                {{ item.description }}
+                {{ locale_slot(item.description, 'misc', group_anchor, mi, 'description') }}
                 {% if item.socket_effects %}
                 <div class="socket-effect-list">
                   {% for slot, effects in item.socket_effects.items() %}
-                  <div><strong>{{ slot }}</strong>: {{ effects|join('; ') }}</div>
+                  <div><strong>{{ locale_slot(slot, 'misc', group_anchor, mi, 'socket', loop.index0, 'slot') }}</strong>: {{ locale_slot(effects|join('; '), 'misc', group_anchor, mi, 'socket', loop.index0, 'effects') }}</div>
                   {% endfor %}
                 </div>
                 {% endif %}

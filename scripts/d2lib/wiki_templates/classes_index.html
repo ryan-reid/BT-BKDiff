@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% block title %}{{ t("classes.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("classes.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_classes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("classes.eyebrow") }}</span>
-  <h1>{{ t("classes.heading") }}</h1>
-  <p class="hero-copy">{{ t("classes.subtitle") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("classes.eyebrow"), "classes.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("classes.heading"), "classes.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("classes.subtitle"), "classes.subtitle") }}</p>
 </section>
 
-<input id="page-search" class="search-input" type="search" placeholder="{{ t('classes.search_placeholder') }}" style="margin-bottom:18px" />
+<input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('classes.search_placeholder'), 'classes.search_placeholder') }}" style="margin-bottom:18px" />
 
 <div class="portal-grid">
   {% for entry in classes %}
-  <a class="portal" href="{{ site_root }}{{ entry.href }}" data-skill-class data-search="{{ entry.search_text }}">
+  <a class="portal" href="{{ site_root }}{{ entry.href }}" data-skill-class data-search="{{ locale_slot(entry.search_text, 'class', entry.href, 'search') }}">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-class"/></svg></span>
-    <h3>{{ entry.title }}</h3>
-    <p>{{ entry.summary }}</p>
+    <h3>{{ locale_slot(entry.title, 'class', entry.href, 'title') }}</h3>
+    <p>{{ locale_slot(entry.summary, 'class', entry.href, 'summary') }}</p>
   </a>
   {% endfor %}
 </div>
