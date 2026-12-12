@@ -10,7 +10,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from d2lib.repository import D2RepositoryProtocol, resolve_localized_string
+from d2lib.data.strings import (
+    DIFFICULTY_META as _DIFFICULTY_META,
+    DIFFICULTY_NAME_FALLBACKS as _DIFFICULTY_NAME_FALLBACKS,
+    resolve_string_keys,
+    safe_excel_table as _safe_excel_table,
+)
+from d2lib.repository import D2RepositoryProtocol
 
 HIRELING_STAT_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("hp", "HP"),
@@ -36,16 +42,6 @@ HIRELING_STAT_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("resist_poison", "ResistPoison"),
     ("resist_poison_per_lvl", "ResistPoison/Lvl"),
 )
-
-_DIFFICULTY_META: Dict[str, Tuple[str, str, str]] = {
-    "1": ("normal", "strCreateGameNormalText", "Normal"),
-    "2": ("nightmare", "strCreateGameNightmareText", "Nightmare"),
-    "3": ("hell", "strCreateGameHellText", "Hell"),
-}
-
-_DIFFICULTY_NAME_FALLBACKS: Dict[str, str] = {
-    name_key: fallback for _, name_key, fallback in _DIFFICULTY_META.values()
-}
 
 _LEGACY_SUBTYPE_DIFFICULTY: Dict[str, str] = {
     "normal": "1",
@@ -89,17 +85,6 @@ class HirelingRecord:
     def stat_dict(self) -> Dict[str, Optional[int]]:
         """Return stat fields as a plain dict mapping canonical field -> int|None."""
         return dict(self.stats)
-
-
-def _safe_excel_table(repo: Any, table_name: str) -> List[Dict[str, str]]:
-    getter = getattr(repo, "get_excel_table", None)
-    if not callable(getter):
-        return []
-    try:
-        rows = getter(table_name)
-    except Exception:
-        return []
-    return rows if isinstance(rows, list) else []
 
 
 def _optional_int(value: Any) -> Optional[int]:
@@ -254,27 +239,9 @@ def resolve_mercenary_strings(
     fallback_repos: Sequence[Optional[D2RepositoryProtocol]] = (),
 ) -> Dict[str, str]:
     """Resolve raw string-table keys referenced by the mercenary domain JSON."""
-    repos = [r for r in (repo, *fallback_repos) if r is not None]
-    resolved: Dict[str, str] = {}
-
-    for raw_key in sorted({str(k).strip() for k in string_keys if str(k).strip()}):
-        default_fallback = _DIFFICULTY_NAME_FALLBACKS.get(raw_key, raw_key)
-        winner = ""
-        first_seen = ""
-        for candidate_repo in repos:
-            text = resolve_localized_string(candidate_repo, raw_key)
-            if not text:
-                continue
-            if not first_seen:
-                first_seen = text
-            if text != raw_key:
-                winner = text
-                break
-        if winner:
-            resolved[raw_key] = winner
-        elif raw_key in _DIFFICULTY_NAME_FALLBACKS:
-            resolved[raw_key] = default_fallback
-        else:
-            resolved[raw_key] = first_seen or default_fallback
-
-    return resolved
+    return resolve_string_keys(
+        repo,
+        string_keys,
+        fallbacks=_DIFFICULTY_NAME_FALLBACKS,
+        fallback_repos=fallback_repos,
+    )
