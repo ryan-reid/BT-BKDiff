@@ -152,98 +152,40 @@ class WikiContentBuilder:
         self._retail_repo: Optional[D2Repository] = retail_repo
 
     def build(self) -> WikiSiteDTO:
-        self.site = empty_wiki_site(
-            self.old_label,
-            self.new_label,
+        from d2lib.wiki.analysis import analyze_wiki_build
+        from d2lib.wiki.projector import project_wiki_site
+
+        if self._provided_repo is not None and not hasattr(self._provided_repo, "with_locale"):
+            primary_locale = getattr(self._provided_repo, "locale", self.locale) or self.locale
+        else:
+            primary_locale = "enUS"
+        analyzed = analyze_wiki_build(
+            item_db_dir=self.item_db_dir,
+            skill_tree_dir=self.skill_tree_dir,
+            output_dir=self.output_dir,
+            old_item_db_dir=self.old_item_db_dir,
+            old_label=self.old_label,
+            new_label=self.new_label,
+            game_data_dir=self.game_data_dir,
+            retail_data_dir=self.retail_data_dir,
+            layout_data_dir=self.layout_data_dir,
+            primary_locale=primary_locale,
+            repo=self._provided_repo,
+            retail_repo=self._provided_retail_repo,
+            emit_shared_assets=self.emit_shared_assets,
+        )
+        self.site = project_wiki_site(
+            analyzed,
+            baseline_key="retail",
             locale=self.locale,
+            output_dir=self.output_dir,
             asset_root_prefix=self.asset_root_prefix,
+            emit_shared_assets=self.emit_shared_assets,
+            shared_revisions=self._shared_revisions,
+            revision_slots=self._revision_slots,
         )
         self.writer = WikiSiteRecordingWriter(self.site)
         self.manifest = self.site["manifest"]
-        self._icon_exporter = None
-
-        # Cached repos — all _load_* and _write_* methods share these instances.
-        if self._provided_repo is not None and getattr(self._provided_repo, "locale", self.locale) == self.locale:
-            self._repo = self._provided_repo
-        else:
-            self._repo = D2Repository(self.game_data_dir, locale=self.locale)
-        if self._provided_retail_repo is not None and getattr(self._provided_retail_repo, "locale", self.locale) == self.locale:
-            self._retail_repo = self._provided_retail_repo
-        else:
-            self._retail_repo = D2Repository(self.retail_data_dir, locale=self.locale)
-        # One resolution facade per repo — resolver + taxonomy + base-item names shared.
-        bk_prop_groups = load_property_groups(self._repo)
-        retail_prop_groups = load_property_groups(self._retail_repo) or bk_prop_groups
-        self._item_data = ItemDataService(self._repo, bk_prop_groups)
-        self._retail_item_data = ItemDataService(self._retail_repo, retail_prop_groups)
-        self._taxonomy = self._item_data.taxonomy
-        self._translator = WikiTranslator(self.locale, repo=self._repo)
-        self.site["ui_strings"] = dict(self._translator.strings)
-
-        history_config = json.loads(Path(REPO_ROOT, "data", "item-history.json").read_text(encoding="utf-8"))
-        history_collector = WikiHistoryCollector(self.game_data_dir, Path(REPO_ROOT, ".cache", "item-history"), history_config)
-        self._history = history_collector.collect()
-        self._history_aliases = history_config.get("aliases", {})
-        self.writer.write_text("data/item-history.json", json.dumps(self._history, ensure_ascii=True))
-        use_item_db = self._has_item_db_json(self.item_db_dir)
-        items = self._load_items(self.item_db_dir) if use_item_db else self._analyze_items_from_repo(self._repo)
-        for family, entries in items.items():
-            for entry in entries:
-                entry["history"] = item_history(self._history, family, entry.get("raw_row", {}), self._history_aliases)
-        if self._has_item_db_json(self.old_item_db_dir):
-            old_items = self._load_items(self.old_item_db_dir)
-        elif not use_item_db and not self.old_item_db_dir:
-            old_items = self._analyze_items_from_repo(self._retail_repo)
-        else:
-            old_items = {family: [] for family in ITEM_FAMILIES}
-        for family in ITEM_FAMILIES:
-            assign_disambiguated_identities(items.get(family, []), old_items.get(family, []), family)
-        old_item_index = self._index_items(old_items)
-        class_pages = self._load_class_pages()
-        area_entries = self._load_area_entries()
-        base_item_families = self._load_base_item_families()
-        base_item_lookup = {item["code"]: item for family in base_item_families for item in family["members"]}
-        retail_base_items = self._load_retail_base_items()
-        misc_groups, gem_rune_groups = self._load_misc_groups()
-        retail_misc_items = self._load_retail_misc_items()
-        write_history_comparisons(history_collector, self._history, self._repo, items, base_item_families,
-                                  gem_rune_groups, self.writer, self.old_label, new_label=self.new_label,
-                                  shared=self._shared_revisions, revision_slots=self._revision_slots)
-
-        # Single CubeAnalyzerService for both group summary and raw recipes.
-        recipe_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
-        recipe_groups = recipe_service.analyze_all_recipes()
-        raw_recipes = recipe_service.analyze_raw_recipes(include_removed=False)
-        recipe_pages_data = RecipePresentationBuilder(recipe_service, raw_recipes, recipe_groups).build()
-
-        monster_groups = self._load_monster_groups()
-        mechanics_summary = self._load_mechanics_summary()
-        mercenary_data = self._load_mercenary_data()
-        drop_weight_groups = self._load_drop_weight_groups()
-        drop_source_data = self._load_drop_source_data()
-        reference_pages, reference_coverage = self._load_reference_pages()
-
-        self._write_assets()
-        item_entries = self._write_item_pages(items, old_item_index, base_item_lookup, retail_base_items)
-        class_entries = self._write_class_pages(class_pages)
-        self._write_runeword_index_page(items["runeword"], item_entries["runeword"], old_item_index)
-        self._write_set_index_page(items["set"], old_item_index["set"], base_item_lookup, retail_base_items)
-        self._write_base_item_pages(base_item_families, retail_base_items)
-        self._write_recipe_pages(recipe_groups, recipe_pages_data)
-        self._write_bestiary_pages(monster_groups)
-        self._write_misc_pages(misc_groups)
-        self._write_gems_runes_pages(gem_rune_groups, retail_misc_items)
-        self._write_mechanics_pages(mechanics_summary)
-        self._write_mercenary_pages(mercenary_data)
-        self._write_drop_weight_pages(drop_weight_groups)
-        self._write_drop_source_pages(drop_source_data)
-        self._write_reference_pages(reference_pages, reference_coverage)
-        report_entries = self._publish_reports()
-        self._write_indexes(item_entries, class_entries, report_entries, area_entries, base_item_families, recipe_groups, monster_groups, misc_groups, gem_rune_groups, drop_weight_groups, reference_pages)
-        self._write_patch_notes_draft(item_entries, class_entries)
-        self._write_item_index_data(item_entries, items)
-        self._write_area_index_data(area_entries)
-        self._write_manifest()
         return self.site
 
     # ── Data loaders ────────────────────────────────────────────────────────
@@ -857,7 +799,10 @@ class WikiContentBuilder:
                 old_item = retail_items.get(item["code"])
                 item["comparison"] = base_item_comparison_context(item, old_item)
                 item["href"] = ""
-                item["history"] = item_history(self._history, "base", item, self._history_aliases)
+                base_hist = item_history(self._history, "base", item, self._history_aliases)
+                if item.get("revisions_path"):
+                    base_hist = {**base_hist, "revisions_path": item["revisions_path"]}
+                item["history"] = base_hist
 
         max_base_sockets = max(
             (int(item.get("sockets") or 0) for family in families for item in family["members"]),
@@ -1272,9 +1217,18 @@ class WikiContentBuilder:
 
         return page_entries
 
-    def _write_class_pages(self, class_pages: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    def _write_class_pages(
+        self,
+        class_pages: List[Dict[str, Any]],
+        classic_contexts: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> List[Dict[str, str]]:
         entries: List[Dict[str, str]] = []
-        analyzer = SkillAnalyzerService(self._repo, self_only=True) if getattr(self, "_repo", None) else None
+        precomputed = classic_contexts if classic_contexts is not None else getattr(self, "_precomputed_classic_contexts", None)
+        analyzer = (
+            SkillAnalyzerService(self._repo, self_only=True)
+            if precomputed is None and getattr(self, "_repo", None)
+            else None
+        )
         translator_t = self._translator.t if getattr(self, "_translator", None) else None
         for page in class_pages:
             title = page["class_name"]
@@ -1282,16 +1236,18 @@ class WikiContentBuilder:
             output_path = WikiRoutes.class_output_path(class_slug)
             cards_output_path = WikiRoutes.class_cards_output_path(class_slug)
             href = WikiRoutes.route_from_output_path(output_path)
-            classic = (
-                skill_classic_context(
-                    page.get("class_id") or "",
+            class_id = str(page.get("class_id") or "").strip()
+            if precomputed is not None and class_id in precomputed:
+                classic = precomputed[class_id]
+            elif analyzer is not None and class_id:
+                classic = skill_classic_context(
+                    class_id,
                     analyzer,
                     t=translator_t,
                     tree_tabs=page.get("tree_tabs"),
                 )
-                if analyzer is not None and page.get("class_id")
-                else {"skills": [], "groups": []}
-            )
+            else:
+                classic = {"skills": [], "groups": []}
             self._write_page(
                 title=f"{title} | Class Skills",
                 output_path=output_path,

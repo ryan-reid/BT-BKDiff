@@ -172,6 +172,35 @@ class D2Repository:
         self.excel_sources: Dict[str, str] = {}
         self._snapshot_cache = None
 
+    def with_locale(self, locale: str) -> "D2Repository":
+        """Return a lightweight locale view sharing this repo's TSV snapshot cache."""
+        clean_locale = str(locale or "enUS").strip() or "enUS"
+        if clean_locale == self.locale:
+            return self
+        views = getattr(self, "_locale_views", None)
+        if views is None:
+            views = {self.locale: self}
+            self._locale_views = views
+        cached = views.get(clean_locale)
+        if cached is not None:
+            return cached
+        view = D2Repository.__new__(D2Repository)
+        view.mpq_path = self.mpq_path
+        view.locale = clean_locale
+        view.repo_root = self.repo_root
+        view.supplemental_path = self.supplemental_path
+        view.string_catalog = GameStringCatalog(self.mpq_path, self.supplemental_path, clean_locale)
+        view.strings = view.string_catalog.strings
+        view.exact_strings = view.string_catalog.exact_strings
+        view.canonical_strings = view.string_catalog.canonical_strings
+        view.exact_canonical_strings = view.string_catalog.exact_canonical_strings
+        view.fallback_to_en_keys = view.string_catalog.fallback_to_en_keys
+        view.excel_sources = dict(self.excel_sources)
+        view._snapshot_cache = self._snapshot()
+        view._locale_views = views
+        views[clean_locale] = view
+        return view
+
     def _load_strings(self) -> None:
         """(Re)load the game-string catalog and refresh the dict views.
 

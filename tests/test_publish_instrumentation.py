@@ -126,8 +126,11 @@ class TestPublishInstrumentation(unittest.TestCase):
             )
 
         stats = generate_wiki.get_build_stats()
-        # Two secondary locales still collect slot values (not route HTML), and
-        # all pages now use slot alignment with zero HTML DOM alignment.
+        # Analysis executes once; secondary locales use slot alignment with zero HTML DOM alignment.
+        self.assertEqual(1, stats["analysis_runs"])
+        self.assertEqual(1, stats["history_collect_calls"])
+        self.assertEqual(1, stats["revision_analysis_calls"])
+        self.assertEqual(1, stats["primary_html_renders"])
         self.assertEqual(2, stats["route_render_calls"])
         self.assertEqual(0, stats["html_alignment_calls"])
         self.assertGreater(stats["slot_alignment_calls"], 0)
@@ -152,6 +155,10 @@ class TestPublishInstrumentation(unittest.TestCase):
             )
 
             stats = generate_wiki.get_build_stats()
+            self.assertEqual(1, stats["analysis_runs"])
+            self.assertEqual(1, stats["history_collect_calls"])
+            self.assertEqual(1, stats["revision_analysis_calls"])
+            self.assertEqual(1, stats["primary_html_renders"])
             self.assertEqual(2, stats["route_render_calls"])
             self.assertEqual(0, stats["html_alignment_calls"])
             self.assertGreater(stats["slot_alignment_calls"], 0)
