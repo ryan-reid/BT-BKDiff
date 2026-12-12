@@ -1116,11 +1116,18 @@ function wireAffixView() {
   }
 
   links.forEach((link) => {
-    link.href = viewUrl(link).href;
+    const syncLink = () => {
+      link.href = viewUrl(link).href;
+    };
+    syncLink();
     link.addEventListener("click", () => {
       saveView(link.dataset.affixViewLink);
-      link.href = viewUrl(link).href;
+      syncLink();
     });
+    link.addEventListener("auxclick", syncLink);
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("wiki:localechange", syncLink);
+    }
   });
   saveView(selectedView);
   if (selectedView !== activeView) {
