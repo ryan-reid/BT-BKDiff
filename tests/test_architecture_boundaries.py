@@ -1,0 +1,160 @@
+"""AST-based architectural boundary enforcement and ratchet tests.
+
+Enforces the strict 3-layer separation:
+- Backend (``d2lib/data/``): TSV parsing & string lookup only.
+- Business (``d2lib/domain/``): pure locale-neutral domain rules/math over DTOs.
+- Presentation (``d2lib/wiki/``): rendering/UI only (ratcheted against legacy TSV reads).
+"""
+
+from __future__ import annotations
+
+import ast
+import pathlib
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPTS_D2LIB = REPO_ROOT / "scripts" / "d2lib"
+
+#: Legacy presentation modules still touching raw TSVs; shrink on each migrated slice.
+WIKI_EXCEL_TABLE_ALLOWLIST = frozenset({
+    "builders.py",
+    "comparison.py",
+    "generator.py",
+    "history_comparison.py",
+})
+
+#: Legacy presentation modules still touching raw_row dicts; shrink on each migrated slice.
+WIKI_RAW_ROW_ALLOWLIST = frozenset({
+    "builders.py",
+    "comparison.py",
+    "generator.py",
+    "history_comparison.py",
+    "item_helpers.py",
+})
+
+
+def _imported_roots_and_names(tree: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.name)
+                names.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            names.add(mod)
+            if mod:
+                names.add(mod.split(".")[0])
+            for alias in node.names:
+                names.add(alias.name)
+    return names
+
+
+def _all_identifiers(tree: ast.AST) -> set[str]:
+    ids: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            ids.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            ids.add(node.attr)
+    return ids
+
+
+class TestArchitectureBoundaries(unittest.TestCase):
+    def test_backend_data_layer_has_no_business_or_presentation_imports(self):
+        data_dir = SCRIPTS_D2LIB / "data"
+        self.assertTrue(data_dir.is_dir(), "Expected Backend scripts/d2lib/data directory")
+        forbidden_prefixes = ("d2lib.domain", "d2lib.services", "d2lib.wiki", "jinja2", "markupsafe", "html")
+
+        for py_file in sorted(data_dir.glob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            imported = _imported_roots_and_names(tree)
+            for mod in imported:
+                for prefix in forbidden_prefixes:
+                    self.assertFalse(
+                        mod == prefix or mod.startswith(f"{prefix}."),
+                        f"Backend file {py_file.name} imports forbidden module {mod!r}",
+                    )
+
+    def test_business_domain_layer_is_pure_and_locale_neutral(self):
+        domain_dir = SCRIPTS_D2LIB / "domain"
+        self.assertTrue(domain_dir.is_dir(), "Expected Business scripts/d2lib/domain directory")
+        forbidden_modules = ("d2lib.wiki", "jinja2", "markupsafe", "html")
+        forbidden_symbols = frozenset({
+            "D2Repository",
+            "get_excel_table",
+            "resolve_localized_string",
+            "get_string",
+        })
+
+        for py_file in sorted(domain_dir.glob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            imported = _imported_roots_and_names(tree)
+            for mod in imported:
+                for prefix in forbidden_modules:
+                    self.assertFalse(
+                        mod == prefix or mod.startswith(f"{prefix}."),
+                        f"Business file {py_file.name} imports forbidden module {mod!r}",
+                    )
+            used_symbols = _all_identifiers(tree)
+            overlap = sorted(forbidden_symbols & used_symbols)
+            self.assertEqual([], overlap, f"Business file {py_file.name} references forbidden symbols: {overlap}")
+
+            for node in tree.body:
+                if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+                    arg_names = [a.arg for a in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)]
+                    self.assertNotIn(
+                        "locale",
+                        arg_names,
+                        f"Public Business function {py_file.name}:{node.name} must not accept 'locale'",
+                    )
+
+    def test_wiki_presentation_raw_tsv_ratchet(self):
+        wiki_dir = SCRIPTS_D2LIB / "wiki"
+        for py_file in sorted(wiki_dir.glob("*.py")):
+            text = py_file.read_text(encoding="utf-8")
+            if "get_excel_table" in text:
+                self.assertIn(
+                    py_file.name,
+                    WIKI_EXCEL_TABLE_ALLOWLIST,
+                    f"Presentation file {py_file.name} must not read raw TSVs via get_excel_table",
+                )
+            if "raw_row" in text:
+                self.assertIn(
+                    py_file.name,
+                    WIKI_RAW_ROW_ALLOWLIST,
+                    f"Presentation file {py_file.name} must not inspect raw_row TSV dicts",
+                )
+
+    def test_services_never_import_wiki_or_markup(self):
+        services_dir = SCRIPTS_D2LIB / "services"
+        for py_file in sorted(services_dir.glob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            imported = _imported_roots_and_names(tree)
+            for mod in imported:
+                self.assertFalse(
+                    mod == "d2lib.wiki" or mod.startswith("d2lib.wiki.") or mod == "markupsafe" or mod.startswith("markupsafe."),
+                    f"Service file {py_file.name} imports forbidden presentation module {mod!r}",
+                )
+            self.assertNotIn("WikiTranslator", imported)
+            self.assertNotIn("Markup", imported)
+
+    def test_generator_contains_no_mercenary_parsing_or_math(self):
+        gen_path = SCRIPTS_D2LIB / "wiki" / "generator.py"
+        text = gen_path.read_text(encoding="utf-8")
+        tree = ast.parse(text, filename=str(gen_path))
+        method_names = {
+            sub.name
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            for sub in node.body
+            if isinstance(sub, ast.FunctionDef)
+        }
+        for legacy in ("_load_mercenary_data", "_mercenary_stats_at_level", "_mercenary_row_meta", "_mercenary_repo_context"):
+            self.assertNotIn(legacy, method_names, f"Legacy mercenary logic {legacy} still lives in generator.py")
+        self.assertNotIn('get_excel_table, "hireling"', text)
+        self.assertNotIn('get_excel_table("hireling")', text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,47 +1,27 @@
 {% extends "base.html" %}
-{% from "mercenary_comparison.html" import comparison with context %}
-{% block title %}{{ t("merc.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("merc.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_mercenaries %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("merc.eyebrow") }}</span>
-  <h1>{{ t("merc.heading") }}</h1>
-  <p class="hero-copy">{{ t("merc.subtitle", old_label=old_label, new_label=new_label) }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("merc.eyebrow"), "merc.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("merc.heading"), "merc.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("merc.subtitle", old_label=old_label, new_label=new_label), "merc.subtitle") }}</p>
 </section>
 <div class="toolbar">
-  <input id="page-search" class="search-input" type="search" aria-label="{{ t('merc.search_aria') }}" placeholder="{{ t('merc.search_placeholder') }}" />
+  <input id="merc-search" class="search-input" type="search" aria-label="{{ locale_slot(t('merc.search_aria'), 'merc.search_aria') }}" placeholder="{{ locale_slot(t('merc.search_placeholder'), 'merc.search_placeholder') }}" />
 </div>
-<div class="results-bar"><span class="count"><b>{{ entries|length }}</b> {{ t("merc.types_word") }} &middot; {{ t("merc.results_summary", changed=data.summary.changed, total=data.summary.total) }}</span></div>
-<div class="set-list">
-  {% for group in groups %}
-  <section class="set-block" data-search="{{ group.name }}">
-    <div class="set-header">
-      <h2 class="set-name mercenary-name">{{ group.name }}</h2>
-      <p class="set-summary muted">{% if group.act and group.act < 99 %}{{ t("merc.act_summary", act=group.act) }}{% endif %}{{ t("merc.types_level80", count=group.entries|length) }}</p>
-    </div>
-    <div class="family-items-grid">
-      {% for entry in group.entries %}
-      {% set row = entry.preview %}
-      {% set status_label = t("status." ~ entry.status) %}
-      <a class="base-item-card item-index-card mercenary-card" href="{{ entry.slug }}/" data-search="{{ entry.name }} {{ entry.variant }} {% for offer in entry.offers %}{{ offer.difficulty }} {{ offer.skills|join(' ') }} {{ offer.raw_skills|join(' ') }} {% endfor %}{% for level in entry.rows %}{% for i in range(1, 7) %}{{ level.current.get('Skill' ~ i, '') }} {{ (level.current_skills or {}).get('Skill' ~ i, '') }} {{ level.retail.get('Skill' ~ i, '') }} {{ (level.retail_skills or {}).get('Skill' ~ i, '') }} {% endfor %}{% endfor %}">
-        <div class="sp-head">
-          <div class="sp-head-text">
-            <span class="set-th-name mercenary-name">{{ entry.variant }}</span>
-            <span class="set-th-meta">{{ row.difficulty }} &middot; {{ t("merc.level_short", level=row.level) }}</span>
-          </div>
-        </div>
-        <div class="sp-sep">{{ t("merc.hire_in", new_label=new_label) }}</div>
-        {% for offer in entry.offers %}
-        <div class="sp-row sp-row-single"><span class="sp-cell"><strong>{{ offer.difficulty }}:</strong> {% if offer.available %}{{ offer.skills|join(', ') }}{% else %}{{ t("merc.not_available") }}{% endif %}</span></div>
-        {% endfor %}
-        {{ comparison(row, old_label, new_label, full=true) }}
-        <div class="mercenary-card-footer"><span class="item-card-status is-{{ 'modified' if entry.status == 'changed' else 'unchanged' }}">{{ entry.status|title if status_label == "status." ~ entry.status else status_label }}</span><span>{{ t("merc.full_comparison") }} &rarr;</span></div>
-      </a>
-      {% endfor %}
-    </div>
-  </section>
-  {% else %}
-  <p class="muted">{{ t("merc.none_available") }}</p>
-  {% endfor %}
+<div class="results-bar"><span class="count" id="mercenary-results"><b>{{ merc_summary.types }}</b> {{ locale_slot(t("merc.types_word"), "merc.types_word") }}</span></div>
+<div
+  id="mercenary-root"
+  class="set-list"
+  data-mercenary-view="index"
+  data-mercenaries-url="{{ site_root }}data/mercenaries.json"
+  data-merc-strings-root="{{ asset_root|default(site_root) }}assets/locales/mercenaries/"
+  data-old-label="{{ old_label|e }}"
+  data-new-label="{{ new_label|e }}"
+>
+  <p class="muted">{{ locale_slot(t_or("merc.loading", "Loading mercenaries..."), "merc.loading") }}</p>
 </div>
+<script id="merc-strings" type="application/json">{{ merc_strings_json|safe }}</script>
 {% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/mercenaries.js?v=20261212-merc1" defer></script>{% endblock %}
