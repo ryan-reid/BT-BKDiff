@@ -573,7 +573,7 @@ function wireMastSearch() {
   }
 
   function pageSearchInput() {
-    return document.querySelector("#page-search, #area-search") || document.querySelector("#skill-search");
+    return document.querySelector("#page-search, #area-search, #merc-search") || document.querySelector("#skill-search");
   }
 
   const initialTarget = pageSearchInput();
@@ -1162,7 +1162,7 @@ document.querySelectorAll("[data-comparison-link], [data-locale-link]").forEach(
     const target = new URL(link.href);
     target.search = window.location.search;
     target.hash = window.location.hash;
-    const search = document.querySelector("#page-search, #area-search") || document.querySelector("#skill-search");
+    const search = document.querySelector("#page-search, #area-search, #merc-search") || document.querySelector("#skill-search");
     if (search) {
       if (search.value.trim()) target.searchParams.set("q", search.value.trim());
       else target.searchParams.delete("q");

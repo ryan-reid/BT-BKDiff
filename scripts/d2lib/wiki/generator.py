@@ -12,7 +12,6 @@ from d2lib.repository import (
     damage_type_options,
     resolve_act_name,
     resolve_canonical_string,
-    resolve_difficulty_name,
     resolve_localized_string,
 )
 from d2lib.services import (
@@ -216,7 +215,6 @@ class WikiContentBuilder:
 
         monster_groups = self._load_monster_groups()
         mechanics_summary = self._load_mechanics_summary()
-        mercenary_data = self._load_mercenary_data()
         drop_weight_groups = self._load_drop_weight_groups()
         drop_source_data = self._load_drop_source_data()
         reference_pages, reference_coverage = self._load_reference_pages()
@@ -232,7 +230,7 @@ class WikiContentBuilder:
         self._write_misc_pages(misc_groups)
         self._write_gems_runes_pages(gem_rune_groups, retail_misc_items)
         self._write_mechanics_pages(mechanics_summary)
-        self._write_mercenary_pages(mercenary_data)
+        self._write_mercenary_pages()
         self._write_drop_weight_pages(drop_weight_groups)
         self._write_drop_source_pages(drop_source_data)
         self._write_reference_pages(reference_pages, reference_coverage)
@@ -272,348 +270,69 @@ class WikiContentBuilder:
     def _load_mechanics_summary(self) -> MechanicsSummaryDTO:
         return MechanicsAnalyzerService(self._repo, self._retail_repo).analyze_mechanics()
 
-    @staticmethod
-    def _safe_excel_table(repo: Any, table_name: str) -> List[Dict[str, str]]:
-        getter = getattr(repo, "get_excel_table", None)
-        if not callable(getter):
-            return []
-        try:
-            rows = getter(table_name)
-        except Exception:
-            return []
-        return rows if isinstance(rows, list) else []
+    def _write_mercenary_pages(self) -> None:
+        from d2lib.data.mercenaries import load_hireling_records, resolve_mercenary_strings
+        from d2lib.domain.mercenaries import compare_mercenaries
 
-    @classmethod
-    def _mercenary_repo_context(cls, repo: Any) -> Tuple[Dict[str, str], Optional[PropertyResolverService]]:
-        monstats_by_idx: Dict[str, str] = {}
-        for row in cls._safe_excel_table(repo, "monstats"):
-            idx = str(row.get("*hcIdx", "")).strip()
-            namestr = str(row.get("NameStr", "")).strip()
-            if idx and namestr and idx not in monstats_by_idx:
-                monstats_by_idx[idx] = namestr
-        resolver: Optional[PropertyResolverService] = None
-        if callable(getattr(repo, "get_excel_table", None)):
-            try:
-                skills_rows = repo.get_excel_table("skills")
-                if isinstance(skills_rows, list):
-                    resolver = PropertyResolverService(repo)
-            except Exception:
-                resolver = None
-        return monstats_by_idx, resolver
+        current_records = load_hireling_records(self._repo)
+        baseline_records = load_hireling_records(self._retail_repo)
+        report = compare_mercenaries(current_records, baseline_records)
+        payload = report.to_dict()
 
-    @staticmethod
-    def _mercenary_row_meta(
-        row: Dict[str, str],
-        repo: Any,
-        monstats_by_idx: Dict[str, str],
-        resolver: Optional[PropertyResolverService],
-    ) -> Dict[str, Any]:
-        act_raw = str(row.get("Act", "")).strip()
-        act = int(act_raw) if act_raw.isdigit() else 99
-        class_id = str(row.get("Class", "")).strip()
-        diff_raw = str(row.get("Difficulty", "")).strip()
-        raw_sub = str(row.get("*SubType", "")).strip()
-        sub_part, sep, diff_part = raw_sub.rpartition("-")
-        legacy_diff_map = {"normal": "1", "nightmare": "2", "hell": "3"}
-        if not diff_raw and sep:
-            diff_raw = legacy_diff_map.get(diff_part.strip().casefold(), "")
-        difficulty_id = diff_raw if diff_raw in {"1", "2", "3"} else ""
-        difficulty_slug = {
-            "1": "normal",
-            "2": "nightmare",
-            "3": "hell",
-        }.get(difficulty_id, slugify(diff_part or diff_raw) if (diff_part or diff_raw) else "")
-        difficulty = resolve_difficulty_name(repo, difficulty_id or diff_raw)
-
-        namestr = monstats_by_idx.get(class_id, "")
-        hireling_raw = str(row.get("Hireling", "")).strip()
-        canonical_group = namestr or hireling_raw
-        group_name = (
-            resolve_localized_string(repo, namestr)
-            or resolve_localized_string(repo, hireling_raw)
-            or canonical_group
+        merc_strings = resolve_mercenary_strings(
+            self._repo,
+            report.string_keys,
+            fallback_repos=(self._retail_repo,),
         )
+        self.site["mercenary_strings"] = merc_strings
+        merc_strings_json = json.dumps(merc_strings, ensure_ascii=False).replace("</", "<\\/")
 
-        def skill_display(skill_code: str) -> str:
-            if not skill_code:
-                return ""
-            if resolver is not None:
-                resolved = resolver.resolve_skill_name(skill_code)
-                if resolved:
-                    return resolved
-            return resolve_localized_string(repo, skill_code) or skill_code
-
-        hire_desc = str(row.get("HireDesc", "")).strip()
-        skill1 = str(row.get("Skill1", "")).strip()
-        if hire_desc:
-            variant_key = hire_desc.casefold()
-            variant = resolve_localized_string(repo, hire_desc) or hire_desc
-        elif skill1:
-            variant_key = skill1.casefold()
-            variant = skill_display(skill1)
-        else:
-            legacy_sub = sub_part.strip() if sep else raw_sub
-            variant_key = legacy_sub.casefold()
-            variant = resolve_localized_string(repo, legacy_sub) or legacy_sub
-
-        skills_map = {
-            f"Skill{i}": skill_display(str(row.get(f"Skill{i}", "")).strip())
-            for i in range(1, 7)
-            if str(row.get(f"Skill{i}", "")).strip()
-        }
-        return {
-            "act": act,
-            "class_id": class_id,
-            "canonical_group": canonical_group,
-            "name": group_name,
-            "variant_key": variant_key,
-            "variant": variant,
-            "difficulty_id": difficulty_id,
-            "difficulty_slug": difficulty_slug,
-            "difficulty": difficulty,
-            "skills_map": skills_map,
-        }
-
-    def _load_mercenary_data(self) -> Dict[str, Any]:
-        fields = ("HP", "HP/Lvl", "Defense", "Def/Lvl", "Str", "Str/Lvl", "Dex", "Dex/Lvl",
-                  "AR", "AR/Lvl", "Dmg-Min", "Dmg-Max", "Dmg/Lvl", "DefaultChance",
-                  "ResistFire", "ResistFire/Lvl", "ResistCold", "ResistCold/Lvl",
-                  "ResistLightning", "ResistLightning/Lvl", "ResistPoison", "ResistPoison/Lvl")
-        skill_fields = tuple(
-            f"{field}{i}" for i in range(1, 7)
-            for field in ("Skill", "Mode", "Chance", "ChancePerLvl", "Level", "LvlPerLvl")
-        )
-
-        def load(repo):
-            monstats_by_idx, resolver = self._mercenary_repo_context(repo)
-            result: Dict[Tuple[int, str, str, str, str], Tuple[Dict[str, str], Dict[str, Any]]] = {}
-            for row in self._safe_excel_table(repo, "hireling"):
-                if row.get("Version") != "100":
-                    continue
-                if not (row.get("Class") or row.get("Hireling")):
-                    continue
-                level = str(row.get("Level", "")).strip()
-                if not level.isdigit():
-                    continue
-                meta = self._mercenary_row_meta(row, repo, monstats_by_idx, resolver)
-                group_key = meta["class_id"] or meta["canonical_group"].casefold()
-                key = (meta["act"], group_key, meta["variant_key"], meta["difficulty_id"], level)
-                result.setdefault(key, (row, meta))
-            return result
-
-        current, retail = load(self._repo), load(self._retail_repo)
-        entries = []
-
-        def key_sort(item_key: Tuple[int, str, str, str, str]) -> Tuple[int, str, str, int, int]:
-            act_num, group_id, variant_k, diff_id, lvl = item_key
-            return (act_num, group_id, variant_k, int(diff_id) if diff_id.isdigit() else 99, int(lvl))
-
-        for key in sorted(set(current) | set(retail), key=key_sort):
-            cur_pair = current.get(key)
-            ret_pair = retail.get(key)
-            row = cur_pair[0] if cur_pair else None
-            old = ret_pair[0] if ret_pair else None
-            meta = (cur_pair or ret_pair)[1]
-            cur_skills = cur_pair[1]["skills_map"] if cur_pair else {}
-            ret_skills = ret_pair[1]["skills_map"] if ret_pair else {}
-            changed = [field for field in fields + skill_fields if row and old and row.get(field, "") != old.get(field, "")]
-            entries.append({
-                "act": meta["act"],
-                "class_id": meta["class_id"],
-                "canonical_group": meta["canonical_group"],
-                "name": meta["name"],
-                "variant_key": meta["variant_key"],
-                "variant": meta["variant"],
-                "difficulty_id": meta["difficulty_id"],
-                "difficulty_slug": meta["difficulty_slug"],
-                "difficulty": meta["difficulty"],
-                "level": key[4],
-                "status": "added" if row and not old else "removed" if old and not row else "changed" if changed else "unchanged",
-                "current": row or {},
-                "retail": old or {},
-                "current_skills": cur_skills,
-                "retail_skills": ret_skills,
-                "changed_fields": changed,
-            })
-        return {"rows": entries, "summary": {"total": len(entries), "changed": sum(r["status"] != "unchanged" for r in entries), "added": sum(r["status"] == "added" for r in entries), "removed": sum(r["status"] == "removed" for r in entries)}}
-
-    @staticmethod
-    def _mercenary_stats_at_level(source: Dict[str, str], level: int) -> Dict[str, str]:
-        """Apply hireling growth units to one expansion progression breakpoint.
-
-        Formula reference: https://locbones.github.io/D2R_DataGuide/#hirelingtxt
-        Resistance values are raw, before difficulty penalties and caps.
-        """
-        if not source:
-            return {}
-        result = dict(source)
-        delta = level - int(source["Level"])
-        if delta < 0:
-            raise ValueError("Target level precedes the hireling breakpoint")
-        growth = [("HP", "HP/Lvl", 1), ("Defense", "Def/Lvl", 1),
-                  ("AR", "AR/Lvl", 1), ("Str", "Str/Lvl", 8), ("Dex", "Dex/Lvl", 8),
-                  ("Dmg-Min", "Dmg/Lvl", 8), ("Dmg-Max", "Dmg/Lvl", 8)]
-        growth += [(f"Resist{element}", f"Resist{element}/Lvl", 4)
-                   for element in ("Fire", "Cold", "Lightning", "Poison")]
-        for i in range(1, 7):
-            if source.get(f"Skill{i}"):
-                growth.extend([(f"Level{i}", f"LvlPerLvl{i}", 32),
-                               (f"Chance{i}", f"ChancePerLvl{i}", 4)])
-        for field, rate, divisor in growth:
-            if source.get(field, "") != "":
-                result[field] = str(int(source[field]) + delta * int(source.get(rate) or 0) // divisor)
-        result["Level"] = str(level)
-        return result
-
-    def _write_mercenary_pages(self, data: Dict[str, Any]) -> None:
-        by_type: Dict[Tuple[int, str, str], List[Dict[str, Any]]] = {}
-        for row in data["rows"]:
-            type_key = (
-                int(row.get("act", 99)),
-                str(row.get("class_id") or row.get("canonical_group") or row["name"]).casefold(),
-                str(row.get("variant_key") or row["variant"]).casefold(),
+        self.writer.write_text("data/mercenaries.json", json.dumps(payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/mercenaries/{self.locale}.json",
+                json.dumps(merc_strings, ensure_ascii=False),
             )
-            by_type.setdefault(type_key, []).append(row)
 
-        entries = []
-        used_slugs: set[str] = set()
-
-        def type_order(item: Tuple[Tuple[int, str, str], List[Dict[str, Any]]]) -> Tuple[int, str, str, str]:
-            (act_num, class_key, _), rows = item
-            first = rows[0]
-            canon_name = first.get("canonical_group") or first["name"]
-            canon_var = first.get("variant_key") or first["variant"]
-            return (act_num, canon_name.casefold(), canon_var.casefold(), class_key)
-
-        for (act_num, class_key, _), type_rows in sorted(by_type.items(), key=type_order):
-            type_rows.sort(
-                key=lambda r: (
-                    int(r["difficulty_id"]) if str(r.get("difficulty_id", "")).isdigit() else 99,
-                    int(r["level"] or 0),
-                )
-            )
-            first = type_rows[0]
-            canonical_group = first.get("canonical_group") or first["name"]
-            variant_key = first.get("variant_key") or first["variant"]
-            base_slug = slugify(f"{canonical_group}-{variant_key}")
-            slug = base_slug
-            if slug in used_slugs:
-                suffix = slugify(class_key) if class_key else str(len(used_slugs) + 1)
-                slug = f"{base_slug}-{suffix}"
-            used_slugs.add(slug)
-
-            offers = []
-            by_difficulty: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
-            for row in type_rows:
-                diff_key = (
-                    str(row.get("difficulty_id", "")),
-                    str(row.get("difficulty_slug", "")),
-                    str(row.get("difficulty", "")),
-                )
-                by_difficulty.setdefault(diff_key, []).append(row)
-
-            def diff_sort(item: Tuple[Tuple[str, str, str], List[Dict[str, Any]]]) -> Tuple[int, str]:
-                diff_id, diff_slug, _ = item[0]
-                return (int(diff_id) if diff_id.isdigit() else 99, diff_slug)
-
-            for (diff_id, diff_slug, diff_label), diff_rows in sorted(by_difficulty.items(), key=diff_sort):
-                if diff_slug:
-                    diff_page_slug = slugify(f"{slug}-{diff_slug}")
+        for group in payload["groups"]:
+            for entry in group["types"]:
+                init_name = merc_strings.get(entry["name_key"], entry["name_key"])
+                init_variant = merc_strings.get(entry["variant_name_key"], entry["variant_name_key"])
+                for offer in entry["offers"]:
+                    diff_key = offer.get("difficulty_key") or ""
+                    if not diff_key:
+                        continue
+                    diff_name = merc_strings.get(
+                        offer.get("difficulty_name_key", ""),
+                        offer.get("difficulty_name_key", diff_key),
+                    )
+                    diff_page_slug = slugify(f"{entry['id']}-{diff_key}")
                     self._write_page(
-                        title=f"{first['name']} ({first['variant']} - {diff_label}) | {self.new_label} Wiki",
+                        title=f"{init_name} ({init_variant} - {diff_name}) | {self.new_label} Wiki",
                         output_path=WikiRoutes.mercenary_output_path(diff_page_slug),
                         template_name="mercenary.html",
                         category="detail",
                         source_files=[],
-                        mercenary={
-                            "name": first["name"],
-                            "variant": f"{first['variant']} - {diff_label}" if diff_label else first["variant"],
-                            "rows": diff_rows,
-                        },
+                        mercenary_id=entry["id"],
+                        difficulty_key=diff_key,
+                        mercenary_initial_name=init_name,
+                        mercenary_initial_variant=f"{init_variant} - {diff_name}" if diff_name else init_variant,
+                        merc_strings_json=merc_strings_json,
                     )
-                skills = list(dict.fromkeys(
-                    r.get("current_skills", {}).get(f"Skill{i}") or r["current"].get(f"Skill{i}", "")
-                    for r in diff_rows for i in range(1, 7)
-                    if r["current"].get(f"Skill{i}", "")
-                ))
-                raw_skills = list(dict.fromkeys(
-                    r["current"].get(f"Skill{i}", "")
-                    for r in diff_rows for i in range(1, 7)
-                    if r["current"].get(f"Skill{i}", "")
-                ))
-                offers.append({
-                    "difficulty": diff_label,
-                    "difficulty_id": diff_id,
-                    "skills": skills,
-                    "raw_skills": raw_skills,
-                    "available": any(r["current"] for r in diff_rows),
-                })
 
-            chosen_row = min(
-                (r for r in type_rows if r["current"]),
-                key=lambda r: {"3": 0, "2": 1, "1": 2}.get(str(r.get("difficulty_id", "")), 3),
-                default=type_rows[0],
-            )
-            chosen_diff_id = str(chosen_row.get("difficulty_id", ""))
-            chosen_diff_label = chosen_row.get("difficulty", "")
-            preview: Dict[str, Any] = {
-                "level": "80",
-                "difficulty": chosen_diff_label,
-                "difficulty_id": chosen_diff_id,
-                "current_skills": {},
-                "retail_skills": {},
-            }
-            for side in ("current", "retail"):
-                candidates = [
-                    r for r in type_rows
-                    if str(r.get("difficulty_id", "")) == chosen_diff_id
-                    and r[side]
-                    and int(r[side]["Level"]) <= 80
-                ]
-                source_entry = max(candidates, key=lambda r: int(r[side]["Level"]), default=None)
-                if source_entry:
-                    preview[side] = self._mercenary_stats_at_level(source_entry[side], 80)
-                    preview[f"{side}_skills"] = dict(source_entry.get(f"{side}_skills", {}))
-                else:
-                    preview[side] = {}
+                self._write_page(
+                    title=f"{init_name} ({init_variant}) | {self.new_label} Wiki",
+                    output_path=WikiRoutes.mercenary_output_path(entry["id"]),
+                    template_name="mercenary.html",
+                    category="detail",
+                    source_files=[],
+                    mercenary_id=entry["id"],
+                    difficulty_key="",
+                    mercenary_initial_name=init_name,
+                    mercenary_initial_variant=init_variant,
+                    merc_strings_json=merc_strings_json,
+                )
 
-            changed = any(r["status"] != "unchanged" for r in type_rows)
-            entry = {
-                "act": act_num,
-                "class_id": first.get("class_id", ""),
-                "name": first["name"],
-                "canonical_group": canonical_group,
-                "variant": first["variant"],
-                "slug": slug,
-                "levels": len(type_rows),
-                "rows": type_rows,
-                "offers": offers,
-                "status": "changed" if changed else "unchanged",
-                "preview": preview,
-            }
-            entries.append(entry)
-            self._write_page(
-                title=f"{entry['name']} ({entry['variant']}) | {self.new_label} Wiki",
-                output_path=WikiRoutes.mercenary_output_path(entry["slug"]),
-                template_name="mercenary.html",
-                category="detail",
-                source_files=[],
-                mercenary=entry,
-            )
-
-        grouped_map: Dict[Tuple[int, str], List[Dict[str, Any]]] = {}
-        for entry in entries:
-            canon_key = (entry.get("canonical_group") or entry["name"]).casefold()
-            grouped_map.setdefault((entry["act"], canon_key), []).append(entry)
-        groups = [
-            {"act": act_num, "name": group_entries[0]["name"], "entries": group_entries}
-            for (act_num, _canon_key), group_entries in sorted(
-                grouped_map.items(),
-                key=lambda item: (item[0][0], item[0][1]),
-            )
-        ]
-
-        self.writer.write_text("data/mercenaries.json", json.dumps(data, indent=2))
         self._write_page(
             title=f"Mercenaries | {self.new_label} Wiki",
             output_path=WikiRoutes.mercenaries_index_output_path(),
@@ -623,9 +342,8 @@ class WikiContentBuilder:
                 os.path.join(self.game_data_dir, "data", "global", "excel", "hireling.txt"),
                 os.path.join(self.retail_data_dir, "global", "excel", "hireling.txt"),
             ],
-            data=data,
-            entries=entries,
-            groups=groups,
+            merc_summary=payload["summary"],
+            merc_strings_json=merc_strings_json,
         )
 
     def _load_drop_weight_groups(self) -> List[Dict[str, Any]]:
