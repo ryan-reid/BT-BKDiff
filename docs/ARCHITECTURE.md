@@ -93,7 +93,7 @@ Legacy code in `scripts/d2lib/services/` and `WikiContentBuilder` is being repla
 | **Mercenaries** | Migrated | `d2lib/data/mercenaries.py` | `d2lib/domain/mercenaries.py` | `mercenaries.js`, `mercenaries_index.html`, `mercenary.html` |
 | **Mechanics** | Migrated | `d2lib/data/mechanics.py` | `d2lib/domain/mechanics.py` | `mechanics.js`, `mechanics.html` |
 | **Monsters** | Migrated | `d2lib/data/monsters.py` | `d2lib/domain/monsters.py` | `bestiary.js`, `bestiary_index.html` |
-| **Areas** | Legacy (`wiki/builders.py`) | Planned | Planned | `site.js` (`areas_index.html`) |
+| **Areas** | Migrated | `d2lib/data/areas.py` | `d2lib/domain/areas.py` | `areas.js`, `areas_index.html` |
 | **Drops** | Legacy (`services/drops.py`, `generator.py`) | Planned | Planned | `drops_index.html`, `drop_sources.html` |
 | **Bases & Misc** | Legacy (`services/items.py`, `services/misc.py`) | Planned | Planned | `bases_index.html`, `misc_index.html`, `gems_runes_index.html` |
 | **Items** (Uniques/Sets/Runewords) | Legacy (`services/items.py`, `wiki/comparison.py`) | Planned | Planned | `items_index.html`, `sets_index.html`, `runewords_index.html`, detail pages |

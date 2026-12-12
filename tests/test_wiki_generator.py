@@ -1158,7 +1158,8 @@ class TestWikiGenerator(unittest.TestCase):
             os.path.join(self.output, "references", "affixes", "index.html"),
             os.path.join(self.output, "references", "automagic", "index.html"),
             os.path.join(self.output, "references", "raw-coverage", "index.html"),
-            os.path.join(self.output, "data", "areas-index.json"),
+            os.path.join(self.output, "data", "areas.json"),
+            os.path.join(self.output, "assets", "locales", "areas", "enUS.json"),
             os.path.join(self.output, "data", "drop-weights.json"),
             os.path.join(self.output, "data", "drop-sources.json"),
             os.path.join(self.output, "data", "references-affixes.json"),
@@ -1409,8 +1410,9 @@ class TestWikiGenerator(unittest.TestCase):
 
         with open(os.path.join(self.output, "areas", "index.html"), "r", encoding="utf-8") as f:
             areas_page = f.read()
-        self.assertIn('data-area-index-url="../data/areas-index.json"', areas_page)
-        self.assertIn('data-immunity-meta="', areas_page)
+        self.assertIn('data-areas-url="../data/areas.json"', areas_page)
+        self.assertIn('data-areas-strings-root="../assets/locales/areas/"', areas_page)
+        self.assertIn("assets/areas.js", areas_page)
         self.assertIn('<option value="0">Act 1</option>', areas_page)
         self.assertIn('<option value="87">87+</option>', areas_page)
         self.assertIn('data-avoid-immunity="fire"', areas_page)
@@ -1425,9 +1427,12 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn("How This Is Calculated", areas_page)
         self.assertIn("Map size is estimated from layout data", areas_page)
         self.assertIn("Super chest presence is detected", areas_page)
-        with open(os.path.join(self.output, "data", "areas-index.json"), "r", encoding="utf-8") as f:
-            area_rows = json.load(f)
-        self.assertEqual("Cold Cave", area_rows[0]["display_name"])
+        with open(os.path.join(self.output, "data", "areas.json"), "r", encoding="utf-8") as f:
+            area_payload = json.load(f)
+        area_rows = area_payload["areas"]
+        with open(os.path.join(self.output, "assets", "locales", "areas", "enUS.json"), "r", encoding="utf-8") as f:
+            area_strings = json.load(f)
+        self.assertEqual("Cold Cave", area_strings[area_rows[0]["name_key"]])
         self.assertTrue(area_rows[0]["has_super_chest"])
 
         with open(os.path.join(self.output, "reports", "index.html"), "r", encoding="utf-8") as f:

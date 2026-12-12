@@ -45,9 +45,7 @@ from d2lib.wiki.history_comparison import write_history_comparisons
 from d2lib.wiki.i18n import WikiTranslator
 from pathlib import Path
 from d2lib.wiki.builders import (
-    AreaFarmingDataBuilder,
     ItemIconExporter,
-    derive_area_level_breakpoints,
     derive_item_drop_level_breakpoints,
 )
 from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG, affix_function_groups
@@ -193,7 +191,6 @@ class WikiContentBuilder:
             assign_disambiguated_identities(items.get(family, []), old_items.get(family, []), family)
         old_item_index = self._index_items(old_items)
         class_pages = self._load_class_pages()
-        area_entries = self._load_area_entries()
         base_item_families = self._load_base_item_families()
         base_item_lookup = {item["code"]: item for family in base_item_families for item in family["members"]}
         retail_base_items = self._load_retail_base_items()
@@ -221,6 +218,7 @@ class WikiContentBuilder:
         self._write_base_item_pages(base_item_families, retail_base_items)
         self._write_recipe_pages(recipe_groups, recipe_pages_data)
         monster_count = self._write_bestiary_pages()
+        area_count = self._write_areas_pages()
         self._write_misc_pages(misc_groups)
         self._write_gems_runes_pages(gem_rune_groups, retail_misc_items)
         self._write_mechanics_pages()
@@ -229,10 +227,9 @@ class WikiContentBuilder:
         self._write_drop_source_pages(drop_source_data)
         self._write_reference_pages(reference_pages, reference_coverage)
         report_entries = self._publish_reports()
-        self._write_indexes(item_entries, class_entries, report_entries, area_entries, base_item_families, recipe_groups, monster_count, misc_groups, gem_rune_groups, drop_weight_groups, reference_pages)
+        self._write_indexes(item_entries, class_entries, report_entries, area_count, base_item_families, recipe_groups, monster_count, misc_groups, gem_rune_groups, drop_weight_groups, reference_pages)
         self._write_patch_notes_draft(item_entries, class_entries)
         self._write_item_index_data(item_entries, items)
-        self._write_area_index_data(area_entries)
         self._write_manifest()
         return self.site
 
@@ -523,16 +520,6 @@ class WikiContentBuilder:
         t = translator.t if translator is not None else None
         return SkillComparisonService(self._repo, self._retail_repo, t=t).class_pages()
 
-    def _load_area_entries(self) -> List[Dict[str, Any]]:
-        if not os.path.isdir(self.game_data_dir):
-            return []
-        return AreaFarmingDataBuilder(
-            self.game_data_dir,
-            layout_data_dir=self.layout_data_dir,
-            repository=self._repo,
-            retail_data_dir=self.retail_data_dir,
-        ).build()
-
     # ── Writers ─────────────────────────────────────────────────────────────
 
     def _get_icon_exporter(self) -> ItemIconExporter:
@@ -698,6 +685,66 @@ class WikiContentBuilder:
             bestiary_strings=bestiary_strings,
         )
         return report.summary["total"]
+
+    def _write_areas_pages(self) -> int:
+        from d2lib.data.areas import AreasTablesRecord, load_areas_tables, resolve_area_strings
+        from d2lib.domain.areas import analyze_areas
+
+        if os.path.isdir(self.game_data_dir):
+            tables = load_areas_tables(
+                self._repo,
+                self.game_data_dir,
+                layout_data_dir=self.layout_data_dir,
+                retail_data_dir=self.retail_data_dir,
+            )
+        else:
+            tables = AreasTablesRecord()
+
+        report = analyze_areas(tables)
+        payload = report.to_dict()
+
+        area_strings = resolve_area_strings(
+            self._repo,
+            report.string_keys,
+            report.act_ids,
+            report.immunity_codes,
+            area_name_chains=report.area_name_chains(),
+            fallback_repos=(self._retail_repo,),
+        )
+        self.site.setdefault("domain_strings", {})["areas"] = area_strings
+        areas_strings_json = json.dumps(area_strings, ensure_ascii=False).replace("</", "<\\/")
+
+        self.writer.write_text("data/areas.json", json.dumps(payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/areas/{self.locale}.json",
+                json.dumps(area_strings, ensure_ascii=False),
+            )
+
+        area_act_options = [
+            {
+                "id": act_id,
+                "label": area_strings.get(f"act.label.{act_id}", resolve_act_name(self._repo, act_id)),
+            }
+            for act_id in report.act_ids
+        ]
+        area_immunity_options = damage_type_options(self._repo)
+        self._write_page(
+            title=f"Areas | {self.new_label} Data Wiki",
+            output_path=WikiRoutes.areas_index_output_path(),
+            template_name="areas_index.html",
+            category="index",
+            source_files=[
+                os.path.join(self.game_data_dir, "data", "global", "excel", "levels.txt"),
+                os.path.join(self.game_data_dir, "data", "global", "excel", "monstats.txt"),
+            ],
+            area_count=len(report.areas),
+            area_act_options=area_act_options,
+            area_level_breakpoints=list(report.level_breakpoints),
+            area_immunity_options=area_immunity_options,
+            areas_strings_json=areas_strings_json,
+        )
+        return len(report.areas)
 
     def _write_misc_pages(self, groups: List[MiscGroupDTO]) -> None:
         self._get_icon_exporter().attach_misc_item_icons(groups)
@@ -1332,7 +1379,7 @@ class WikiContentBuilder:
         item_entries: Dict[str, List[Dict[str, str]]],
         class_entries: List[Dict[str, str]],
         report_entries: List[Dict[str, str]],
-        area_entries: List[Dict[str, Any]],
+        area_count: int,
         base_item_families: List[BaseItemFamilyDTO],
         recipe_groups: List[CubeRecipeGroupDTO],
         monster_count: int,
@@ -1349,7 +1396,7 @@ class WikiContentBuilder:
             source_files=[],
             item_counts={family: len(item_entries[family]) for family in ITEM_FAMILIES},
             class_count=len(class_entries),
-            area_count=len(area_entries),
+            area_count=area_count,
             base_family_count=len(base_item_families),
             recipe_count=sum(len(g["recipes"]) for g in recipe_groups),
             monster_count=monster_count,
@@ -1415,45 +1462,6 @@ class WikiContentBuilder:
         )
 
         self._write_page(title=f"Classes | {self.new_label} Data Wiki", output_path=WikiRoutes.classes_index_output_path(), template_name="classes_index.html", category="index", source_files=[], classes=class_entries)
-        area_act_ids = sorted({
-            area["act_id"]
-            for area in area_entries
-            if area.get("act_id") is not None and area["act_id"] >= 0
-        })
-        area_act_options = [
-            {"id": act_id, "label": resolve_act_name(self._repo, act_id)}
-            for act_id in area_act_ids
-        ]
-        area_level_breakpoints = derive_area_level_breakpoints(
-            int(area.get("area_level") or 0) for area in area_entries
-        )
-        area_immunity_options = damage_type_options(self._repo)
-        area_immunity_meta_json = json.dumps(
-            {
-                opt["code"]: {
-                    "label": opt["label"],
-                    "immunity_label": opt["immunity_label"],
-                    "chip_class": opt["chip_class"],
-                }
-                for opt in area_immunity_options
-            },
-            ensure_ascii=False,
-        )
-        self._write_page(
-            title=f"Areas | {self.new_label} Data Wiki",
-            output_path=WikiRoutes.areas_index_output_path(),
-            template_name="areas_index.html",
-            category="index",
-            source_files=[
-                os.path.join(self.game_data_dir, "data", "global", "excel", "levels.txt"),
-                os.path.join(self.game_data_dir, "data", "global", "excel", "monstats.txt"),
-            ],
-            area_count=len(area_entries),
-            area_act_options=area_act_options,
-            area_level_breakpoints=area_level_breakpoints,
-            area_immunity_options=area_immunity_options,
-            area_immunity_meta_json=area_immunity_meta_json,
-        )
         self._write_page(title=f"Reports | {self.new_label} Data Wiki", output_path=WikiRoutes.reports_index_output_path(), template_name="reports_index.html", category="index", source_files=[], reports=report_entries)
 
     def _write_patch_notes_draft(
@@ -1506,9 +1514,6 @@ class WikiContentBuilder:
                     new_html=str(highlight_comparison(row.get("new", ""), row.get("old", ""), "new", row.get("status", ""))),
                 ) for row in item[key]]
         self.writer.write_text("data/items-index.json", json.dumps(rows, indent=2))
-
-    def _write_area_index_data(self, area_entries: List[Dict[str, Any]]) -> None:
-        self.writer.write_text("data/areas-index.json", json.dumps(area_entries, indent=2))
 
     def _publish_reports(self) -> List[Dict[str, str]]:
         reports_root = os.path.normpath(os.path.join(self.output_dir, ".."))
