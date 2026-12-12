@@ -18,22 +18,30 @@ class TestComparisonSwitch(unittest.TestCase):
         self.assertEqual(bt['pages'][0]['payload']['comparison_switch']['active'], 'bt')
 
     def test_dual_build_uses_shared_reports_and_distinct_baselines(self):
+        from d2lib.wiki.analysis import AnalysisCounters
+
         with tempfile.TemporaryDirectory() as directory:
             output = str(Path(directory) / 'wiki')
-            with patch('cli.generate_wiki.WikiGenerator') as generator, \
+            with patch('cli.generate_wiki.analyze_wiki_build') as analyze_mock, \
+                 patch('cli.generate_wiki.project_wiki_site') as project_mock, \
                  patch('cli.generate_wiki.WikiPublisher') as publisher:
-                generator.return_value.build_site.side_effect = [
+                analyze_mock.return_value.counters = AnalysisCounters(analysis_runs=1)
+                project_mock.side_effect = [
                     {'pages': [{'output_path': 'index.html', 'payload': {}}]},
                     {'pages': [{'output_path': 'index.html', 'payload': {}}]},
                 ]
                 run('bk-items', 'skills', output, old_item_db_dir='retail-items',
                     retail_data_dir='retail-data', bt_item_db_dir=directory, bt_data_dir=directory)
-                retail, bt = generator.call_args_list
-                self.assertEqual(retail.args[2], output)
-                self.assertEqual(bt.args[2], output)
-                self.assertEqual(retail.kwargs['old_item_db_dir'], 'retail-items')
-                self.assertEqual(bt.kwargs['old_item_db_dir'], directory)
-                self.assertEqual(bt.kwargs['retail_data_dir'], directory)
-                self.assertEqual(bt.kwargs['old_label'], 'BTDiablo')
+                self.assertEqual(1, analyze_mock.call_count)
+                ak = analyze_mock.call_args.kwargs
+                self.assertEqual(ak['output_dir'], output)
+                self.assertEqual(ak['old_item_db_dir'], 'retail-items')
+                self.assertEqual(ak['retail_data_dir'], 'retail-data')
+                self.assertEqual(ak['bt_item_db_dir'], directory)
+                self.assertEqual(ak['bt_data_dir'], directory)
+                self.assertEqual(ak['bt_old_label'], 'BTDiablo')
+                self.assertEqual(2, project_mock.call_count)
+                self.assertEqual('retail', project_mock.call_args_list[0].kwargs['baseline_key'])
+                self.assertEqual('bt', project_mock.call_args_list[1].kwargs['baseline_key'])
                 self.assertEqual([call.args[0] for call in publisher.call_args_list],
                                  [output, str(Path(output) / 'compare-bt')])
