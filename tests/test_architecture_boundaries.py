@@ -150,8 +150,15 @@ class TestArchitectureBoundaries(unittest.TestCase):
             for sub in node.body
             if isinstance(sub, ast.FunctionDef)
         }
-        for legacy in ("_load_mercenary_data", "_mercenary_stats_at_level", "_mercenary_row_meta", "_mercenary_repo_context"):
-            self.assertNotIn(legacy, method_names, f"Legacy mercenary logic {legacy} still lives in generator.py")
+        for legacy in (
+            "_load_mercenary_data",
+            "_mercenary_stats_at_level",
+            "_mercenary_row_meta",
+            "_mercenary_repo_context",
+            "_load_mechanics_summary",
+        ):
+            self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
+        self.assertNotIn("MechanicsAnalyzerService", text)
         self.assertNotIn('get_excel_table, "hireling"', text)
         self.assertNotIn('get_excel_table("hireling")', text)
 

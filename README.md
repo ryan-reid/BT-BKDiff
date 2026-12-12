@@ -87,11 +87,15 @@ fails the check rather than treating a network error as an upstream update.
 Manual workflow runs and relevant pushes to `main` always rebuild. Deployments
 are serialized so a scheduled check cannot interrupt a running deployment.
 
-## Script Layout
+## Architecture & Script Layout
+
+New features and vertical-slice migrations follow the 3-layer **Backend -> Business -> Presentation** contract documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and enforced by [tests/test_architecture_boundaries.py](tests/test_architecture_boundaries.py).
 
 `scripts/generate_reports.py` is the top-level rebuild command. The implementation is organized under:
 
-- `scripts/d2lib/`: shared repository, service, exporter, and wiki generator code
+- `scripts/d2lib/data/`: Backend TSV loaders & string-key resolution (typed, locale-neutral DTOs)
+- `scripts/d2lib/domain/`: Business rules, gameplay math & baseline diffs (locale-neutral JSON)
+- `scripts/d2lib/`: legacy shared repository, service, exporter, and wiki generator code
 - `scripts/cli/`: primary CLI implementations
 - `scripts/devtools/`: development inspection utilities
 

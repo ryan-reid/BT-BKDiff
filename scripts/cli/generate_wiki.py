@@ -23,12 +23,13 @@ from d2lib.wiki.renderers import HtmlWikiRenderer, WikiOutputWriter, WikiPublish
 from d2lib.wiki.routes import WikiRoutes
 
 _REVISIONS_DATA_RE = re.compile(r"^data/item-revisions/[^/]+/([^/]+)$")
+_DOMAIN_STRINGS_RE = re.compile(r"^assets/locales/([^/]+)/[^/]+\.json$")
 _LOCALE_BY_CASEFOLD = {code.casefold(): code for code in ALL_D2R_LOCALES}
 
 
 class _RenderedLocale(NamedTuple):
     ui_strings: Optional[Dict[str, str]]
-    mercenary_strings: Dict[str, str]
+    domain_strings: Dict[str, Dict[str, str]]
     retail_revisions: Dict[str, str]
     retail_areas: Optional[List[Dict[str, Any]]]
     retail_pages: Dict[str, str | SlottedPage]
@@ -37,20 +38,22 @@ class _RenderedLocale(NamedTuple):
     bt_pages: Optional[Dict[str, str | SlottedPage]]
 
 
-def _merge_mercenary_strings(
+def _merge_domain_strings(
     site: Optional[Dict[str, Any]],
     bt_site: Optional[Dict[str, Any]],
-) -> Dict[str, str]:
-    merged: Dict[str, str] = {}
+) -> Dict[str, Dict[str, str]]:
+    merged_by_domain: Dict[str, Dict[str, str]] = {}
     for source in (bt_site, site):
         if not source:
             continue
-        for key, value in (source.get("mercenary_strings") or {}).items():
-            clean_key = str(key or "").strip()
-            clean_val = str(value or "")
-            if clean_key and (clean_key not in merged or (clean_val and clean_val != clean_key)):
-                merged[clean_key] = clean_val
-    return merged
+        for domain_name, strings_map in (source.get("domain_strings") or {}).items():
+            target = merged_by_domain.setdefault(str(domain_name), {})
+            for key, value in (strings_map or {}).items():
+                clean_key = str(key or "").strip()
+                clean_val = str(value or "")
+                if clean_key and (clean_key not in target or (clean_val and clean_val != clean_key)):
+                    target[clean_key] = clean_val
+    return merged_by_domain
 
 
 def parse_locales(locale: str = "enUS", locales: str = "") -> List[str]:
@@ -90,7 +93,7 @@ def _split_special_data_files(
             revisions[match.group(1)] = content
         elif rel == "data/areas-index.json":
             areas_data = json.loads(content)
-        elif rel.startswith("assets/locales/mercenaries/"):
+        elif _DOMAIN_STRINGS_RE.match(rel):
             continue
         else:
             other_files.append(data_file)
@@ -151,7 +154,7 @@ def _render_secondary_locale(build, locale) -> _RenderedLocale:
     bt_revisions, bt_areas, _ = _split_special_data_files(bt_site) if bt_site is not None else ({}, None, [])
     result = _RenderedLocale(
         site.get("ui_strings"),
-        _merge_mercenary_strings(site, bt_site),
+        _merge_domain_strings(site, bt_site),
         revisions,
         areas,
         dict(renderer.render_packed_pages(site, primary=False)),
@@ -280,15 +283,17 @@ def run(
 
         renderer = HtmlWikiRenderer()
         if bt_compare and bt_site is not None and bt_output is not None:
-            merged_merc = _merge_mercenary_strings(site, bt_site)
-            if merged_merc and isinstance(site.get("data_files"), list):
-                merc_rel = f"assets/locales/mercenaries/{primary_loc}.json"
+            merged_domains = _merge_domain_strings(site, bt_site)
+            if merged_domains and isinstance(site.get("data_files"), list):
+                replaced_paths = {
+                    f"assets/locales/{domain_name}/{primary_loc}.json": json.dumps(strings_map, ensure_ascii=False)
+                    for domain_name, strings_map in merged_domains.items()
+                }
                 site["data_files"] = [
-                    df for df in site["data_files"] if df.get("relative_path") != merc_rel
+                    df for df in site["data_files"] if df.get("relative_path") not in replaced_paths
                 ]
-                site["data_files"].append(
-                    {"relative_path": merc_rel, "content": json.dumps(merged_merc, ensure_ascii=False)}
-                )
+                for rel_path, serialized in replaced_paths.items():
+                    site["data_files"].append({"relative_path": rel_path, "content": serialized})
             WikiPublisher(output_dir).publish(site, renderer, preserved_prefixes=preserved)
             WikiPublisher(bt_output).publish(bt_site, renderer)
         else:
@@ -327,11 +332,11 @@ def run(
         renderer = HtmlWikiRenderer()
         revisions, areas, other_data_files = _split_special_data_files(site)
         _write_site_static_outputs(retail_writer, site, other_data_files)
-        merged_primary_merc = _merge_mercenary_strings(site, bt_site)
-        retail_writer.write_text(
-            f"assets/locales/mercenaries/{primary_locale}.json",
-            json.dumps(merged_primary_merc, ensure_ascii=False),
-        )
+        for domain_name, strings_map in _merge_domain_strings(site, bt_site).items():
+            retail_writer.write_text(
+                f"assets/locales/{domain_name}/{primary_locale}.json",
+                json.dumps(strings_map, ensure_ascii=False),
+            )
         if revisions:
             pack_builder.set_primary_revisions(revisions)
         if areas is not None:
@@ -373,10 +378,11 @@ def run(
 
             loc_translator = WikiTranslator(loc, resolved_strings=localized.ui_strings or None)
             pack_builder.register_ui_catalog(loc, loc_translator.js_catalog(new_label, old_label))
-            retail_writer.write_text(
-                f"assets/locales/mercenaries/{loc}.json",
-                json.dumps(localized.mercenary_strings, ensure_ascii=False),
-            )
+            for domain_name, strings_map in localized.domain_strings.items():
+                retail_writer.write_text(
+                    f"assets/locales/{domain_name}/{loc}.json",
+                    json.dumps(strings_map, ensure_ascii=False),
+                )
             with _defer_cycle_collection():
                 if localized.retail_revisions or primary_has_revisions:
                     pack_builder.align_locale_revisions(loc, localized.retail_revisions or localized.bt_revisions)
