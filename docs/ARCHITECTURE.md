@@ -1,0 +1,102 @@
+# Architecture Gold Path
+
+This document defines the target architecture for `BT-BKDiff` and the contract that all new vertical slices and refactors must follow.
+
+## Core Goal
+
+Enforce a strict three-layer separation — **Backend**, **Business**, and **Presentation** — grounded in **SOLID**, **KISS**, and **SRP**:
+
+1. **Single-pass domain analysis:** Game analysis and diffing run **once** against locale-neutral records, never repeated per language.
+2. **Swappable frontend:** Presentation receives complete, versioned JSON (`data/<domain>.json`) + locale string maps (`assets/locales/<domain>/{locale}.json`). Changing UI markup, switching frameworks, or changing how locales swap requires **zero changes** to Backend or Business.
+3. **Single source of truth:** Each D2 rule, formula, or join lives in one place with shallow, single-purpose functions and typed DTOs.
+
+---
+
+## Layer Boundaries & Contracts
+
+```text
+[1. Backend: scripts/d2lib/data/ + d2lib/repository.py]
+    TSVs + binary D2 assets --> Frozen typed DTOs (load_<domain>_*)
+    String catalogs          --> resolve_<domain>_strings (via resolve_string_keys)
+        |
+        v  (locale-neutral dataclasses)
+[2. Business: scripts/d2lib/domain/]
+    Pure D2 math, progression formulas, and baseline comparisons
+    Emits versioned, locale-neutral JSON (schema_version, string_keys, facts)
+        |
+        v  (Hard JSON contract: data/<domain>.json + assets/locales/<domain>/{locale}.json)
+[3. Presentation: scripts/d2lib/wiki/, wiki_templates/, wiki_assets/]
+    Thin locale_slot HTML shells + client-side JS renderers (or CLI/MediaWiki exporters)
+    Formats numbers, diff highlights, localized text, search/filters, and locale swaps
+```
+
+### Layer 1: Backend (`scripts/d2lib/data/`)
+- **Owns:** Reading TSV tables, joining related source rows (e.g. `hireling` + `monstats` + `skills` + `skilldesc`), coercing primitives into immutable `@dataclass(frozen=True)` DTOs, and resolving raw D2R string-table keys (`resolve_string_keys`).
+- **Forbidden:**
+  - Gameplay calculations, growth formulas, balance heuristics, or diff/comparison status logic.
+  - HTML escaping/markup, CSS classes, URL slugs/routes, or UI copy.
+  - Importing `d2lib.domain`, `d2lib.services`, `d2lib.wiki`, `jinja2`, `markupsafe`, or `html`.
+
+### Layer 2: Business (`scripts/d2lib/domain/`)
+- **Owns:** Pure D2 engine mechanics (damage, poison duration/bitrates, breakpoint scaling, eligibility rules, entity comparisons) over Backend DTOs.
+- **Emits:** Versioned, locale-neutral JSON-serializable reports containing IDs, numbers, canonical enums, status flags, `string_keys`, and `None` for absent values (never UI display glyphs like `"—"`).
+- **Forbidden:**
+  - Accepting a `locale` parameter or importing `D2Repository`.
+  - Calling `get_excel_table`, `resolve_localized_string`, or `get_string`.
+  - Emitting HTML markup, URLs/routes, UI search strings (`search_text`), or pre-baked localized prose.
+  - Importing `d2lib.wiki`, `jinja2`, `markupsafe`, or `html`.
+
+### Layer 3: Presentation (`scripts/d2lib/wiki/`, `wiki_templates/`, `wiki_assets/`)
+- **Owns:**
+  - Orchestrating Backend loaders + Business analyzers once per baseline build (`data/<domain>.json`), exporting referenced per-locale string packs (`assets/locales/<domain>/{locale}.json` via `site["domain_strings"]`), and registering static UI keys in `JS_UI_KEYS`.
+  - Thin Jinja HTML shells wrapped in `locale_slot` (`DIRECT_LOCALE_TEMPLATES`) + vanilla JS modules (`scripts/d2lib/wiki_assets/<domain>.js`) that fetch domain JSON once and re-render in place when `wiki:localechange` fires.
+- **Forbidden in new/migrated modules:**
+  - Reading raw TSVs via `get_excel_table(...)` or inspecting `raw_row` dicts.
+  - Implementing D2 math, progression scaling, or baseline diffing in Python presentation code (`generator.py`) or JavaScript.
+
+---
+
+## Domain Slice Contract Checklist
+
+Every migrated domain slice follows the same plug-and-play pattern:
+
+1. **Backend:** `scripts/d2lib/data/<domain>.py` with `load_*` -> `@dataclass(frozen=True)` and `resolve_<domain>_strings(...)` delegating to `d2lib.data.strings.resolve_string_keys`.
+2. **Business:** `scripts/d2lib/domain/<domain>.py` with `compare_*` -> frozen report dataclass implementing `.to_dict()` (including `"schema_version"`, `"string_keys"`, summary, and structured domain records).
+3. **Python Presentation Wiring:**
+   - Thin `_write_<domain>_pages` method in `WikiContentBuilder` writing `data/<domain>.json`, populating `self.site.setdefault("domain_strings", {})["<domain>"]`, and emitting `assets/locales/<domain>/{locale}.json` when `emit_shared_assets` is true.
+   - `scripts/cli/generate_wiki.py` automatically merges `domain_strings` across baselines (Retail + BT) and writes per-locale JSON files cleanly for single- and multi-locale builds.
+   - Static UI chrome keys added to `JS_UI_KEYS` in `d2lib/wiki/i18n.py`; thin template added to `DIRECT_LOCALE_TEMPLATES` in `d2lib/wiki/locale_slots.py`.
+4. **Web Presentation:**
+   - Thin HTML shell in `scripts/d2lib/wiki_templates/<domain>.html` using unique `locale_slot` keys for static chrome, inline `#<domain>-strings` bootstrap JSON, and `<script src=".../assets/<domain>.js" defer>`.
+   - Zero-bundler JS renderer in `scripts/d2lib/wiki_assets/<domain>.js` fetching `data/<domain>.json` once, switching locales on `wiki:localechange`, and keeping filters/anchors intact.
+
+---
+
+## Code Review & PR Checklist (SOLID / KISS / SRP)
+
+Before approving or merging any PR, reviewers and agents must verify:
+
+- [ ] **Layer Purity:** Does any code in `d2lib/data/` contain formulas or diffs? Does any code in `d2lib/domain/` accept `locale` or format strings/HTML? Does any new code in `d2lib/wiki/` read `get_excel_table` or `raw_row`?
+- [ ] **Automated Boundary Ratchet:** Does `python -m unittest tests/test_architecture_boundaries.py` pass without growing `WIKI_EXCEL_TABLE_ALLOWLIST` or `WIKI_RAW_ROW_ALLOWLIST`?
+- [ ] **Locale-Neutrality Test:** Does the slice's unit test prove `compare_*()` output is byte-identical across different repository locales (e.g., `enUS` vs `deDE`)?
+- [ ] **Single-Responsibility Sizing:** Are functions and modules focused and easy to read (no God classes, no duplicated formatting helpers across backend/business/JS)?
+- [ ] **Ratchet Shrinkage:** When migrating a legacy slice out of `d2lib/services/` or `WikiContentBuilder`, were legacy helpers removed and allowlists tightened where possible?
+
+---
+
+## Migration Status (Vertical Slices)
+
+Legacy code in `scripts/d2lib/services/` and `WikiContentBuilder` is being replaced slice-by-slice. Do not build new features onto the legacy monolithic paths; migrate the touched slice instead or follow the Gold Path above.
+
+| Slice | Status | Backend (`data/`) | Business (`domain/`) | Presentation (`wiki_assets/` / template) |
+|---|---|---|---|---|
+| **Mercenaries** | Migrated | `d2lib/data/mercenaries.py` | `d2lib/domain/mercenaries.py` | `mercenaries.js`, `mercenaries_index.html`, `mercenary.html` |
+| **Mechanics** | Migrated | `d2lib/data/mechanics.py` | `d2lib/domain/mechanics.py` | `mechanics.js`, `mechanics.html` |
+| **Monsters** | Legacy (`services/monsters.py`) | Planned | Planned | `bestiary_index.html` |
+| **Areas** | Legacy (`wiki/builders.py`) | Planned | Planned | `site.js` (`areas_index.html`) |
+| **Drops** | Legacy (`services/drops.py`, `generator.py`) | Planned | Planned | `drops_index.html`, `drop_sources.html` |
+| **Bases & Misc** | Legacy (`services/items.py`, `services/misc.py`) | Planned | Planned | `bases_index.html`, `misc_index.html`, `gems_runes_index.html` |
+| **Items** (Uniques/Sets/Runewords) | Legacy (`services/items.py`, `wiki/comparison.py`) | Planned | Planned | `items_index.html`, `sets_index.html`, `runewords_index.html`, detail pages |
+| **Skills** | Legacy (`services/skills.py`, `skill_comparison.py`) | Planned | Planned | `skills.js`, `class.html`, `class_compact.html` |
+| **Recipes & References** | Legacy (`services/recipes.py`, `references.py`) | Planned | Planned | `recipes_*.html`, `reference_table.html`, `affix_functions.html` |
+| **History & Catalog** | Legacy (`wiki/history*.py`) | Planned | Planned | `history.js` |
