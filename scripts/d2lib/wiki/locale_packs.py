@@ -1,4 +1,4 @@
-"""Build-time DOM alignment and compact static locale pack emission."""
+"""Slot-based locale alignment and compact static locale pack emission."""
 from __future__ import annotations
 
 import hashlib
@@ -44,15 +44,6 @@ VOID_TAGS: frozenset[str] = frozenset({
 })
 
 RAW_CONTAINER_TAGS: frozenset[str] = frozenset({"script", "style", "svg", "noscript"})
-
-INLINE_HTML_TAGS: frozenset[str] = frozenset({
-    "strong", "em", "b", "i", "small", "code", "mark", "span",
-    "br", "sub", "sup", "del", "ins", "time",
-})
-
-ATOMIC_HTML_CLASSES: frozenset[str] = frozenset({
-    "sp-cell", "set-cell", "comparison-note",
-})
 
 LOCALIZABLE_ATTRS: Tuple[str, ...] = (
     "title",
@@ -109,7 +100,6 @@ class _Elem:
     elem_id: int
     attrs: List[Tuple[str, Optional[str]]] = field(default_factory=list)
     children: List[Union["_Elem", _Text, _Raw]] = field(default_factory=list)
-    source_markup: Optional[str] = None
 
     def attr_dict(self) -> Dict[str, str]:
         return {k: ("" if v is None else v) for k, v in self.attrs}
@@ -135,7 +125,6 @@ class _Elem:
 class _Doc:
     children: List[Union[_Elem, _Text, _Raw]] = field(default_factory=list)
     by_id: Dict[int, _Elem] = field(default_factory=dict)
-    fragments: Dict[str, List[Tuple[_Elem, str]]] = field(default_factory=dict)
 
 
 _Node = Union[_Elem, _Text, _Raw]
@@ -520,7 +509,6 @@ class LocalePackBuilder:
                 f"{len(rev_files)} != {len(self._primary_revisions)}"
             )
         slot_calls = 0
-        html_calls = 0
         for fn, en_data in self._primary_revisions.items():
             raw_loc = rev_files[fn]
             loc_data = raw_loc if isinstance(raw_loc, dict) else json.loads(raw_loc)

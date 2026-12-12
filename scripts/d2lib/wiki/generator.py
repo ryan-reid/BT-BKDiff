@@ -4,7 +4,6 @@ import html
 import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlencode
 
 from d2lib.repository import (
     D2Repository,
@@ -18,10 +17,7 @@ from d2lib.repository import (
 from d2lib.services import (
     PropertyResolverService,
     BaseItemAnalyzerService,
-    CubeAnalyzerService,
-    MonsterAnalyzerService,
     MiscAnalyzerService,
-    MechanicsAnalyzerService,
     DropSourceAnalyzerService,
     ReferenceAnalyzerService,
 )
@@ -30,7 +26,6 @@ from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups
 from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.services.skills import SkillAnalyzerService
-from d2lib.services.recipes import RecipePresentationBuilder
 from d2lib.models import (
     BaseItemFamilyDTO,
     CubeRecipeGroupDTO,
@@ -38,17 +33,12 @@ from d2lib.models import (
     MiscGroupDTO,
     MechanicsSummaryDTO,
     SetFamilyDTO,
-    MiscItemDTO,
 )
 from d2lib.utils import slugify
 from d2lib.wiki.routes import ITEM_FAMILIES, REPORT_SOURCES, WikiRoutes
 from d2lib.wiki.renderers import HtmlWikiRenderer, WikiPublisher, highlight_comparison
 from d2lib.wiki.publication import WikiSiteDTO, WikiSiteRecordingWriter, empty_wiki_site
 from d2lib.wiki.history import item_history
-from d2lib.wiki.history_cache import WikiHistoryCollector
-from d2lib.wiki.history_comparison import write_history_comparisons
-from d2lib.wiki.i18n import WikiTranslator
-from pathlib import Path
 from d2lib.wiki.builders import (
     AreaFarmingDataBuilder,
     ItemIconExporter,
@@ -57,21 +47,17 @@ from d2lib.wiki.builders import (
 )
 from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG, affix_function_groups
 from d2lib.wiki.comparison import (
-    _rune_property_signature_occurrence_map,
     affix_card_contexts,
     skill_card_context,
     skill_classic_context,
     item_diff_status,
-    property_occurrence_map,
     rune_property_comparison_rows,
-    rune_property_occurrence_map,
     item_comparison_context,
     base_item_comparison_context,
     gem_rune_comparison_context,
     set_bonus_comparison,
 )
 from d2lib.wiki.item_helpers import (
-    assign_disambiguated_identities,
     index_items_by_identity,
     item_filter_type,
     should_include_item,
@@ -120,7 +106,6 @@ class WikiContentBuilder:
         retail_repo: Optional[D2Repository] = None,
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
-        shared_revisions: Optional[dict] = None,
         revision_slots: Optional[str] = None,
     ):
         self.item_db_dir = item_db_dir
@@ -137,7 +122,6 @@ class WikiContentBuilder:
         self.emit_shared_assets = bool(emit_shared_assets)
         self._provided_repo = repo
         self._provided_retail_repo = retail_repo
-        self._shared_revisions = shared_revisions
         self._revision_slots = revision_slots
         self._icon_exporter: Optional[ItemIconExporter] = None
         self.site: WikiSiteDTO = empty_wiki_site(
@@ -181,7 +165,6 @@ class WikiContentBuilder:
             output_dir=self.output_dir,
             asset_root_prefix=self.asset_root_prefix,
             emit_shared_assets=self.emit_shared_assets,
-            shared_revisions=self._shared_revisions,
             revision_slots=self._revision_slots,
         )
         self.writer = WikiSiteRecordingWriter(self.site)
@@ -193,16 +176,6 @@ class WikiContentBuilder:
     def _load_base_item_families(self) -> List[BaseItemFamilyDTO]:
         return BaseItemAnalyzerService(self._repo, self._item_data.resolver).analyze_base_items()
 
-    def _load_retail_base_items(self) -> Dict[str, Any]:
-        retail_families = BaseItemAnalyzerService(self._retail_repo, self._retail_item_data.resolver).analyze_base_items()
-        return {item["code"]: item for f in retail_families for item in f["members"]}
-
-    def _load_monster_groups(self) -> List[MonsterActGroupDTO]:
-        return MonsterAnalyzerService(self._repo, self._retail_repo).analyze_monsters()
-
-    def _load_retail_misc_items(self) -> Dict[str, Any]:
-        return {item["code"]: item for g in MiscAnalyzerService(self._retail_repo).analyze_misc_items() for item in g["members"]}
-
     def _load_misc_groups(self) -> Tuple[List[MiscGroupDTO], List[MiscGroupDTO]]:
         groups = MiscAnalyzerService(self._repo, self._item_data.resolver, self._retail_repo).analyze_misc_items()
         for group in groups:
@@ -212,9 +185,6 @@ class WikiContentBuilder:
         gem_rune_groups = [g for g in groups if g.get("category_key") in gem_rune_keys]
         material_groups = [g for g in groups if g.get("category_key") not in gem_rune_keys]
         return material_groups, gem_rune_groups
-
-    def _load_mechanics_summary(self) -> MechanicsSummaryDTO:
-        return MechanicsAnalyzerService(self._repo, self._retail_repo).analyze_mechanics()
 
     @staticmethod
     def _safe_excel_table(repo: Any, table_name: str) -> List[Dict[str, str]]:
@@ -695,22 +665,27 @@ class WikiContentBuilder:
             resolver = self._retail_item_data.resolver
         else:
             resolver = PropertyResolverService(repo)
-
-        # The locale-neutral item set (identity, relationships, include decisions)
-        # is computed once per source snapshot and shared across locales.
-        from d2lib.domain.items import get_item_domain_service
-        domain = get_item_domain_service(repo).analyze()
         analyzer = ItemAnalyzerService(repo, resolver)
-        methods = {
-            "unique": analyzer.analyze_unique,
-            "set": analyzer.analyze_set_item,
-            "runeword": analyzer.analyze_runeword,
-        }
-        family_tables = {"unique": "uniqueitems", "set": "setitems", "runeword": "runes"}
-        for family in ITEM_FAMILIES:
-            rows = repo.get_excel_table(family_tables[family])
-            for record in domain[family]:
-                items[family].append(dict(methods[family](rows[record["source_order"]])))
+
+        for row in repo.get_excel_table("uniqueitems"):
+            if row.get("disabled") == "1":
+                continue
+            record = dict(analyzer.analyze_unique(row))
+            if should_include_item(record, "unique"):
+                items["unique"].append(record)
+
+        for row in repo.get_excel_table("runes"):
+            if row.get("complete") != "1":
+                continue
+            record = dict(analyzer.analyze_runeword(row))
+            if should_include_item(record, "runeword"):
+                items["runeword"].append(record)
+
+        for row in repo.get_excel_table("setitems"):
+            record = dict(analyzer.analyze_set_item(row))
+            if should_include_item(record, "set"):
+                items["set"].append(record)
+
         return items
 
     def _load_items(self, item_db_dir: Optional[str] = None) -> Dict[str, List[Dict[str, Any]]]:
@@ -2011,7 +1986,6 @@ class WikiGenerator:
         retail_repo: Optional[D2Repository] = None,
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
-        shared_revisions: Optional[dict] = None,
         revision_slots: Optional[str] = None,
     ):
         self.item_db_dir = item_db_dir
@@ -2028,7 +2002,6 @@ class WikiGenerator:
         self.retail_repo = retail_repo
         self.asset_root_prefix = asset_root_prefix
         self.emit_shared_assets = emit_shared_assets
-        self.shared_revisions = shared_revisions
         self.revision_slots = revision_slots
 
     def build_site(self) -> WikiSiteDTO:
@@ -2047,7 +2020,6 @@ class WikiGenerator:
             retail_repo=self.retail_repo,
             asset_root_prefix=self.asset_root_prefix,
             emit_shared_assets=self.emit_shared_assets,
-            shared_revisions=self.shared_revisions,
             revision_slots=self.revision_slots,
         ).build()
 

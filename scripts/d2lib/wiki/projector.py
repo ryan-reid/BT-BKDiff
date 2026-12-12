@@ -27,19 +27,18 @@ from d2lib.repository import (
 from d2lib.services.base import socket_slot_labels
 from d2lib.services.item_types import ItemTypeTaxonomy, is_loot_filter_shorthand
 from d2lib.services.items import BaseItemAnalyzerService, _collapse_base_mod_groups
-from d2lib.services.recipes import CubeAnalyzerService, RecipePresentationBuilder
+from d2lib.services.recipes import RecipePresentationBuilder
 from d2lib.services.references import REFERENCE_GROUPS, ReferenceAnalyzerService
 from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
 from d2lib.services.skill_comparison import BASE_FIELDS, SkillSource, _class_skill_tabs, synergy_entries
-from d2lib.services.skills import SkillAnalyzerService, _COLD_DURATION_KEYS, _POISON_DURATION_KEYS, _PRINTF_TOKEN_RE, _PLACEHOLDER_STRIP_RE
+from d2lib.services.skills import SkillAnalyzerService, _COLD_DURATION_KEYS, _POISON_DURATION_KEYS, _PLACEHOLDER_STRIP_RE
 from d2lib.utils import slugify
-from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG, _function_title, affix_function_groups
+from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG, affix_function_groups
 from d2lib.wiki.analysis import AnalyzedWikiBuild, BaselineAnalysis
 from d2lib.wiki.comparison import _skill_oneliner
 from d2lib.wiki.history import digest
 from d2lib.wiki.history_comparison import project_history_revisions
 from d2lib.wiki.i18n import WikiTranslator
-from d2lib.wiki.page_model import build_item_index_model
 from d2lib.wiki.publication import WikiSiteDTO, WikiSiteRecordingWriter, empty_wiki_site
 from d2lib.wiki.routes import ITEM_FAMILIES
 
@@ -56,14 +55,6 @@ _CANON_ACT_LABELS = {
     3: "Act 3",
     4: "Act 4",
     5: "Act 5",
-}
-_IMMUNITY_KEYS = {
-    "fire": "Fi",
-    "cold": "Co",
-    "lightning": "Li",
-    "poison": "Po",
-    "physical": "Ph",
-    "magic": "Ma",
 }
 _DIFFICULTY_CANON_TO_ID = {
     "normal": "1",
@@ -378,44 +369,6 @@ def _resolve_raw_props(
     if not tuples:
         return []
     return list(resolve_property_sequence(resolver, tuples))
-
-
-def _localized_socket_slot_label(
-    repo: Optional[D2RepositoryProtocol],
-    socket_group: str,
-    fallback: str,
-) -> str:
-    if repo is None:
-        return fallback
-    sg = str(socket_group or "").strip().lower()
-    if sg == "weapon":
-        val = (resolve_localized_string(repo, "StrGemX3") or "").rstrip(":： ").strip()
-        return val or fallback
-    if sg == "armor":
-        val = (resolve_localized_string(repo, "StrGemX1") or "").rstrip(":： ").strip()
-        return val or fallback
-    if sg == "shield":
-        val = (resolve_localized_string(repo, "StrGemX2") or "").rstrip(":： ").strip()
-        return val or fallback
-    if sg == "weapons / armor":
-        w = (resolve_localized_string(repo, "StrGemX3") or "Weapons").rstrip(":： ").strip()
-        a = (resolve_localized_string(repo, "StrGemX1") or "Armor / Helm").rstrip(":： ").strip()
-        return f"{w} / {a}"
-    if sg == "weapons / shields":
-        w = (resolve_localized_string(repo, "StrGemX3") or "Weapons").rstrip(":： ").strip()
-        s = (resolve_localized_string(repo, "StrGemX2") or "Shields").rstrip(":： ").strip()
-        return f"{w} / {s}"
-    if sg == "armor / shields":
-        a = (resolve_localized_string(repo, "StrGemX1") or "Armor / Helm").rstrip(":： ").strip()
-        s = (resolve_localized_string(repo, "StrGemX2") or "Shields").rstrip(":： ").strip()
-        return f"{a} / {s}"
-    if sg in {"all", "all sockets"}:
-        w = (resolve_localized_string(repo, "StrGemX3") or "").rstrip(":： ").strip()
-        a = (resolve_localized_string(repo, "StrGemX1") or "").rstrip(":： ").strip()
-        s = (resolve_localized_string(repo, "StrGemX2") or "").rstrip(":： ").strip()
-        if w and a and s:
-            return f"{w} / {a} / {s}"
-    return fallback
 
 
 def _project_item_list(
@@ -1723,7 +1676,6 @@ def project_wiki_site(
     output_dir: Optional[str] = None,
     asset_root_prefix: str = "",
     emit_shared_assets: bool = True,
-    shared_revisions: Optional[Dict[str, Dict[str, str]]] = None,
     revision_slots: Optional[str] = None,
     bk_cache: Optional[Dict[str, Any]] = None,
     skip_revisions: bool = False,
@@ -1939,13 +1891,6 @@ def project_wiki_site(
                 revisions_path_by_history_id[identity] = (
                     f"data/item-revisions/{locale_slug}/{digest(identity)[:24]}.json"
                 )
-        elif shared_revisions is not None:
-            for rel_path, content in shared_revisions.items():
-                writer.write_text(rel_path, content)
-            for identity in analyzed.history_targets:
-                revisions_path_by_history_id[identity] = (
-                    f"data/item-revisions/{locale_slug}/{digest(identity)[:24]}.json"
-                )
         else:
             projected_revs = project_history_revisions(
                 analyzed.analyzed_revisions,
@@ -2036,7 +1981,6 @@ def project_wiki_site(
         retail_repo=ctx.old_repo,
         asset_root_prefix=asset_root_prefix,
         emit_shared_assets=False,
-        shared_revisions=shared_revisions,
         revision_slots=revision_slots,
     )
     shaper.site = site
@@ -2056,15 +2000,6 @@ def project_wiki_site(
 
     loc_old_item_index = shaper._index_items(loc_old_items)
     item_entries = shaper._write_item_pages(loc_bk_items, loc_old_item_index, loc_base_lookup, loc_old_base_items)
-
-    # Contract validation against PageModel bindings across unique/set/runeword index entries.
-    if not secondary_mode:
-        for fam in ITEM_FAMILIES:
-            for entry in item_entries.get(fam, []):
-                model = build_item_index_model(entry, fam)
-                unresolved = model.unresolved()
-                if unresolved:
-                    raise ValueError(f"Unresolved required PageModel bindings for {fam}:{model.identity}: {unresolved!r}")
 
     class_entries = shaper._write_class_pages(loc_class_pages, classic_contexts=loc_classic_contexts)
     shaper._write_runeword_index_page(loc_bk_items["runeword"], item_entries["runeword"], loc_old_item_index)

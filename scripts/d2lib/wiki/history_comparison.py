@@ -1,15 +1,13 @@
 """Analyze historical data once per build and project any locale's revisions."""
 from collections import defaultdict
-import copy
 from pathlib import Path
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
 
 from jinja2 import Environment
 
 from d2lib.repository import (
     D2Repository,
-    resolve_canonical_string,
     resolve_localized_string,
 )
 from d2lib.services.base import socket_slot_labels
@@ -33,7 +31,7 @@ from d2lib.wiki.comparison import (
 from d2lib.wiki.history import PRIMARY, TABLES, Snapshot, digest, item_history, load_recent_table, disambiguated_table_keys
 from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.item_helpers import item_title
-from d2lib.wiki.locale_slots import LocaleSlotEnvironment, LocaleSlots
+from d2lib.wiki.locale_slots import LocaleSlots
 from d2lib.wiki.renderers import WikiRenderer, comparison_cell_content
 
 PRESENTATION_TABLES = frozenset(TABLES) | {'skilldesc', 'charstats', 'monstats', 'montype'}

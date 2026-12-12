@@ -4,14 +4,12 @@ import json
 import os
 import re
 import time
-import warnings
 from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from d2lib.repository import D2Repository, locale_to_html_lang
 from d2lib.wiki import MediaWikiPublisher
 from d2lib.wiki.analysis import analyze_wiki_build
-from d2lib.wiki.builders import REPO_ROOT as WIKI_REPO_ROOT
 from d2lib.wiki.i18n import ALL_D2R_LOCALES, WikiTranslator, locale_display_name
 from d2lib.wiki.locale_packs import LocalePackBuilder
 from d2lib.wiki.locale_slots import SlottedPage
@@ -526,7 +524,12 @@ def main() -> None:
     parser.add_argument("--bt-item-db", default="", help="Optional legacy path to structured BT item database JSON exports")
     parser.add_argument("--bt-data", default="../mods/BTDiablo/btdiablo.mpq")
     parser.add_argument("--locale", default="enUS", help="Target string locale code (e.g. enUS, deDE, koKR)")
-    parser.add_argument("--locale-workers", type=int, default=1, help="Processes for rendering secondary wiki locales")
+    parser.add_argument(
+        "--locale-workers",
+        type=int,
+        default=1,
+        help="Deprecated compatibility option (ignored; locale projection now runs in-process)",
+    )
     parser.add_argument(
         "--locales",
         default="",

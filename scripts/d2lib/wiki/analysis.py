@@ -13,25 +13,23 @@ from dataclasses import asdict, dataclass, field
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from d2lib.repository import D2Repository, D2RepositoryProtocol, get_class_name_maps
+from d2lib.repository import D2Repository, D2RepositoryProtocol
 from d2lib.services.base import _status_for_row
-from d2lib.services.drops import DropSourceAnalyzerService
 from d2lib.services.item_data import ItemDataService
-from d2lib.services.item_types import ItemTypeTaxonomy
-from d2lib.services.items import BaseItemAnalyzerService, ItemAnalyzerService
+from d2lib.services.items import BaseItemAnalyzerService
 from d2lib.services.mechanics import MechanicsAnalyzerService
 from d2lib.services.misc import MiscAnalyzerService
 from d2lib.services.monsters import MonsterAnalyzerService
 from d2lib.services.recipes import CubeAnalyzerService, RecipePresentationBuilder
 from d2lib.services.references import REFERENCE_GROUPS, ReferenceAnalyzerService
-from d2lib.services.resolver import PropertyResolverService, load_property_groups
+from d2lib.services.resolver import load_property_groups
 from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.services.skills import SkillAnalyzerService
 from d2lib.utils import slugify
 from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG, affix_function_groups
-from d2lib.wiki.builders import AreaFarmingDataBuilder, ItemIconExporter
+from d2lib.wiki.builders import ItemIconExporter
 from d2lib.wiki.comparison import skill_classic_context
 from d2lib.wiki.history import item_history
 from d2lib.wiki.history_cache import WikiHistoryCollector
@@ -75,14 +73,12 @@ class AnalysisCounters:
 class BaselineAnalysis:
     """Canonical ``enUS`` analyzed comparison data for one baseline (retail or bt)."""
 
-    key: str
     old_label: str
     old_repo: D2RepositoryProtocol
     old_item_db_dir: str = ""
     old_data_dir: str = ""
     has_old_item_db: bool = False
     old_items: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
-    old_item_index: Dict[str, Dict[str, Dict[str, Any]]] = field(default_factory=dict)
     old_base_items: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     old_misc_items: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     skill_class_pages: List[Dict[str, Any]] = field(default_factory=list)
@@ -97,8 +93,6 @@ class BaselineAnalysis:
     mechanics_summary: Dict[str, Any] = field(default_factory=dict)
     old_gem_mods_by_code: Dict[str, Dict[str, str]] = field(default_factory=dict)
     old_base_type_chains: Dict[str, List[str]] = field(default_factory=dict)
-    old_sets_lookup: Dict[str, Dict[str, str]] = field(default_factory=dict)
-    canon_item_type_map: Dict[str, str] = field(default_factory=dict)
     bk_identities: Dict[str, List[str]] = field(default_factory=dict)
     bk_misc_status_by_code: Dict[str, str] = field(default_factory=dict)
 
@@ -111,7 +105,6 @@ class AnalyzedWikiBuild:
     new_label: str
     primary_locale: str
     game_data_dir: str
-    retail_data_dir: str
     layout_data_dir: Optional[str]
     item_db_dir: str
     skill_tree_dir: str
@@ -119,7 +112,6 @@ class AnalyzedWikiBuild:
     use_item_db: bool
     bk_items: Dict[str, List[Dict[str, Any]]]
     bk_base_families: List[Dict[str, Any]]
-    bk_base_item_lookup: Dict[str, Dict[str, Any]]
     bk_misc_groups: List[Dict[str, Any]]
     bk_gem_rune_groups: List[Dict[str, Any]]
     bk_areas: List[Dict[str, Any]]
@@ -127,7 +119,6 @@ class AnalyzedWikiBuild:
     bk_drop_source_data: Dict[str, Any]
     bk_classic_contexts: Dict[str, Dict[str, Any]]
     bk_classic_skill_meta: Dict[str, Dict[str, Any]]
-    bk_sets_lookup: Dict[str, Dict[str, str]]
     bk_gem_mods_by_code: Dict[str, Dict[str, str]]
     bk_base_type_chains: Dict[str, List[str]]
     level_namestr_by_id: Dict[str, str]
@@ -136,7 +127,6 @@ class AnalyzedWikiBuild:
     bk_skill_raw_by_id: Dict[str, Dict[str, str]]
     bk_skilldesc_raw_by_name: Dict[str, Dict[str, str]]
     canon_affix_rows: Dict[str, Dict[str, List[Dict[str, str]]]]
-    history_collector: WikiHistoryCollector
     history_artifact: Dict[str, Any]
     history_aliases: Dict[str, Any]
     history_targets: Dict[str, Any]
@@ -346,9 +336,6 @@ def analyze_wiki_build(
 
     bk_base_families = canon_builder._load_base_item_families()
     counters.base_analysis_calls += 1
-    bk_base_item_lookup = {
-        item["code"]: item for fam in bk_base_families for item in fam["members"]
-    }
 
     bk_areas = canon_builder._load_area_entries()
     counters.area_analysis_calls += 1
@@ -401,7 +388,6 @@ def analyze_wiki_build(
     counters.revision_analysis_calls += 1
 
     # Sidecar lookup tables for fast locale projection.
-    bk_sets_lookup = WikiContentBuilder._sets_lookup(bk_canon)
     bk_gem_mods_by_code = _build_gem_mods_map(bk_canon)
     bk_base_type_chains = _build_type_chain_map(bk_canon, canon_builder._item_data)
     level_namestr_by_id = _build_level_namestr_map(bk_canon)
@@ -460,7 +446,6 @@ def analyze_wiki_build(
                         dst["_identity"] = src["_identity"]
                     if "disambiguated_name" in src:
                         dst["disambiguated_name"] = src["disambiguated_name"]
-        old_item_index = canon_builder._index_items(old_items)
 
         b_prop_groups = load_property_groups(b_old_repo) or bk_prop_groups
         b_item_data = ItemDataService(b_old_repo, b_prop_groups)
@@ -591,14 +576,12 @@ def analyze_wiki_build(
         }
 
         return BaselineAnalysis(
-            key=b_key,
             old_label=b_old_label,
             old_repo=b_old_repo,
             old_item_db_dir=b_old_item_db_dir,
             old_data_dir=b_old_data_dir,
             has_old_item_db=has_old_db,
             old_items=old_items,
-            old_item_index=old_item_index,
             old_base_items=old_base_items,
             old_misc_items=old_misc_items,
             skill_class_pages=skill_class_pages,
@@ -613,8 +596,6 @@ def analyze_wiki_build(
             mechanics_summary=mechanics_summary,
             old_gem_mods_by_code=_build_gem_mods_map(b_old_repo),
             old_base_type_chains=_build_type_chain_map(b_old_repo, b_item_data),
-            old_sets_lookup=WikiContentBuilder._sets_lookup(b_old_repo),
-            canon_item_type_map=bk_ref_svc._item_type_names(),
             bk_identities=bk_identities,
             bk_misc_status_by_code=bk_misc_status_by_code,
         )
@@ -645,7 +626,6 @@ def analyze_wiki_build(
         new_label=new_label,
         primary_locale=clean_primary,
         game_data_dir=resolved_game_dir,
-        retail_data_dir=resolved_retail_dir,
         layout_data_dir=layout_data_dir,
         item_db_dir=item_db_dir,
         skill_tree_dir=skill_tree_dir,
@@ -653,7 +633,6 @@ def analyze_wiki_build(
         use_item_db=use_item_db,
         bk_items=bk_items,
         bk_base_families=bk_base_families,
-        bk_base_item_lookup=bk_base_item_lookup,
         bk_misc_groups=bk_misc_groups,
         bk_gem_rune_groups=bk_gem_rune_groups,
         bk_areas=bk_areas,
@@ -661,7 +640,6 @@ def analyze_wiki_build(
         bk_drop_source_data=bk_drop_source_data,
         bk_classic_contexts=bk_classic_contexts,
         bk_classic_skill_meta=bk_classic_skill_meta,
-        bk_sets_lookup=bk_sets_lookup,
         bk_gem_mods_by_code=bk_gem_mods_by_code,
         bk_base_type_chains=bk_base_type_chains,
         level_namestr_by_id=level_namestr_by_id,
@@ -670,7 +648,6 @@ def analyze_wiki_build(
         bk_skill_raw_by_id=bk_skill_raw_by_id,
         bk_skilldesc_raw_by_name=bk_skilldesc_raw_by_name,
         canon_affix_rows=canon_affix_rows,
-        history_collector=history_collector,
         history_artifact=history_artifact,
         history_aliases=history_aliases,
         history_targets=history_targets,
