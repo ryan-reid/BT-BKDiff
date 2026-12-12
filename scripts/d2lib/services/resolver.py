@@ -149,6 +149,8 @@ class PropertyResolverService:
     ):
         self.repo = repo
         self._localize = localize
+        self._prop_cache: Dict[Tuple[str, str, str, str], PropertyDTO] = {}
+        self._prop_list_cache: Dict[Tuple[Tuple[str, str, str, str], ...], Tuple[PropertyDTO, ...]] = {}
         effective_groups = property_groups if property_groups is not None else load_property_groups(repo)
         self.property_groups: Dict[str, Dict[str, str]] = {
             row["code"].strip().lower(): row
@@ -1394,14 +1396,29 @@ class PropertyResolverService:
 
     def resolve_property_list(self, raw_props: Sequence[Tuple[str, str, str, str]]) -> List[PropertyDTO]:
         """Collapse split property sets (such as `pois-min` + `pois-max` + `pois-len`) and resolve every entry."""
+        key = tuple(tuple(str(part) for part in item) for item in raw_props)
+        cached = self._prop_list_cache.get(key)
+        if cached is not None:
+            return [dict(prop) for prop in cached]
         resolved: List[PropertyDTO] = []
         for code, param, min_val, max_val in collapse_raw_properties(raw_props):
             clean = code.strip()
             if clean and clean.lower() != "xxx" and clean != "0":
                 resolved.append(self.resolve_property(code, param, min_val, max_val))
-        return resolved
+        frozen = tuple(resolved)
+        self._prop_list_cache[key] = frozen
+        return [dict(prop) for prop in frozen]
 
     def resolve_property(self, code: str, param: str, min_val: str, max_val: str) -> PropertyDTO:
+        cache_key = (code, param, min_val, max_val)
+        cached = self._prop_cache.get(cache_key)
+        if cached is not None:
+            return {k: (list(v) if isinstance(v, list) else v) for k, v in cached.items()}
+        dto = self._resolve_property_uncached(code, param, min_val, max_val)
+        self._prop_cache[cache_key] = dto
+        return {k: (list(v) if isinstance(v, list) else v) for k, v in dto.items()}
+
+    def _resolve_property_uncached(self, code: str, param: str, min_val: str, max_val: str) -> PropertyDTO:
         code_orig = code
         code_lower = code.strip().lower()
 

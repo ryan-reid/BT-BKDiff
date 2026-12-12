@@ -56,6 +56,10 @@ class TestWikiSmokeAndParity(unittest.TestCase):
             )
 
             stats = generate_wiki.get_build_stats()
+            self.assertEqual(1, stats["analysis_runs"])
+            self.assertEqual(1, stats["history_collect_calls"])
+            self.assertEqual(1, stats["revision_analysis_calls"])
+            self.assertEqual(2, stats["primary_html_renders"])
             self.assertEqual(4, stats["route_render_calls"])
             self.assertEqual(0, stats["html_alignment_calls"])
             self.assertGreater(stats["slot_alignment_calls"], 0)

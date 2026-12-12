@@ -45,6 +45,7 @@ class ItemTypeTaxonomy:
             if row.get('code')
         }
         self._chain_cache: dict[tuple, list] = {}
+        self._matching_bases_cache: dict[tuple, list] = {}
         self._runeword_itype_codes: Set[str] = {
             code
             for rw in repo.get_excel_table('runes')
@@ -464,9 +465,15 @@ class ItemTypeTaxonomy:
         return bool(chain.intersection(included)) and not chain.intersection(excluded) and capacity >= sockets
 
     def matching_bases(self, row):
-        included = set(self.rules(row, 'itype'))
-        excluded = set(self.rules(row, 'etype'))
+        included_list = self.rules(row, 'itype')
+        excluded_list = self.rules(row, 'etype')
         sockets = sum(bool(row.get(f'Rune{i}', '').strip() not in ('', 'xxx')) for i in range(1, 7))
+        cache_key = (tuple(included_list), tuple(excluded_list), sockets)
+        cached = self._matching_bases_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        included = set(included_list)
+        excluded = set(excluded_list)
         result = []
         for base in self.bases.values():
             chain = set(self.chain(base.get('type'), base.get('type2')))
@@ -476,6 +483,7 @@ class ItemTypeTaxonomy:
             capacity = min(base_cap, max(caps)) if max(caps) else base_cap
             if bool(chain & included) and not (chain & excluded) and capacity >= sockets:
                 result.append(base)
+        self._matching_bases_cache[cache_key] = result
         return result
 
     def runeword_terms(self, row):

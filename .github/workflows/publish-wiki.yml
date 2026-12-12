@@ -107,7 +107,7 @@ jobs:
 
       - name: Generate reports and wiki
         if: steps.wiki-cache.outputs.cache-hit != 'true'
-        run: python -u scripts/generate_reports.py --locales all --locale-workers 3
+        run: python -u scripts/generate_reports.py --locales all
 
       - name: Smoke test built wiki
         run: python scripts/cli/smoke_test_wiki.py output/wiki --require-bt
