@@ -8,11 +8,22 @@
   <h1>{{ locale_slot(page.class_name, 'class.hero') }}</h1>
   <p class="hero-copy">{{ locale_slot(t("skills.subtitle"), "skills.subtitle") }}</p>
   <p class="skill-help">{{ locale_slot(t("skills.help"), "skills.help") }}</p>
-  {% if page.class_slug %}
-  <nav class="comparison-toggle affix-view-toggle" aria-label="{{ locale_slot(t('skills.view_aria'), 'skills.view_aria') }}">
-    <a href="{{ site_root }}classes/{{ page.class_slug }}/">{{ locale_slot(t("skills.view_compact"), "skills.view_compact") }}</a>
-    <a href="{{ site_root }}classes/{{ page.class_slug }}/cards/" class="is-active" aria-current="page">{{ locale_slot(t("skills.view_cards"), "skills.view_cards") }}</a>
-  </nav>
+  {% if class_nav or page.class_slug %}
+  <div class="hero-controls">
+    {% if class_nav %}
+    <nav class="comparison-toggle class-switcher" aria-label="{{ locale_slot(t('classes.heading'), 'classes.heading') }}">
+      {% for cls in class_nav %}
+      <a href="{{ site_root }}{{ cls.cards_href }}"{% if cls.slug == page.class_slug %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(cls.name, 'class.switcher', cls.slug) }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    {% if page.class_slug %}
+    <nav class="comparison-toggle affix-view-toggle" aria-label="{{ locale_slot(t('skills.view_aria'), 'skills.view_aria') }}">
+      <a href="{{ site_root }}classes/{{ page.class_slug }}/">{{ locale_slot(t("skills.view_compact"), "skills.view_compact") }}</a>
+      <a href="{{ site_root }}classes/{{ page.class_slug }}/cards/" class="is-active" aria-current="page">{{ locale_slot(t("skills.view_cards"), "skills.view_cards") }}</a>
+    </nav>
+    {% endif %}
+  </div>
   {% endif %}
 </section>
 <div data-skill-explorer>
@@ -66,5 +77,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261205-sticky" defer></script>
+<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261206-mobile1" defer></script>
 {% endblock %}

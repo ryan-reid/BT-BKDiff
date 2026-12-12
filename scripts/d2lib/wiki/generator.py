@@ -1230,6 +1230,16 @@ class WikiContentBuilder:
             else None
         )
         translator_t = self._translator.t if getattr(self, "_translator", None) else None
+        class_nav = []
+        for nav_page in class_pages:
+            nav_title = nav_page["class_name"]
+            nav_slug = nav_page.get("class_slug") or slugify(nav_page.get("class_id") or nav_title)
+            class_nav.append({
+                "slug": nav_slug,
+                "name": nav_title,
+                "compact_href": WikiRoutes.route_from_output_path(WikiRoutes.class_output_path(nav_slug)),
+                "cards_href": WikiRoutes.route_from_output_path(WikiRoutes.class_cards_output_path(nav_slug)),
+            })
         for page in class_pages:
             title = page["class_name"]
             class_slug = page.get("class_slug") or slugify(page.get("class_id") or title)
@@ -1255,6 +1265,7 @@ class WikiContentBuilder:
                 category="class",
                 source_files=page["source_files"],
                 page=page,
+                class_nav=class_nav,
                 skill_view="compact",
                 classic_skills=classic["skills"],
                 classic_groups=classic["groups"],
@@ -1266,6 +1277,7 @@ class WikiContentBuilder:
                 category="class",
                 source_files=page["source_files"],
                 page=page,
+                class_nav=class_nav,
                 skill_view="cards",
                 item_entries={"skill": [skill_card_context(skill, t=translator_t) for skill in page["skills"]]},
                 item_section_titles={"skill": translator_t("nav.skills") if translator_t else "Skills"},
