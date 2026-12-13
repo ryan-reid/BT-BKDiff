@@ -136,11 +136,18 @@ class WikiContentBuilder:
         self._translator = WikiTranslator(self.locale, repo=self._repo)
         self.site["ui_strings"] = dict(self._translator.strings)
 
-        history_config = json.loads(Path(REPO_ROOT, "data", "item-history.json").read_text(encoding="utf-8"))
+        from d2lib.data.history import load_history_config
+        from d2lib.domain.history import summarize_history_artifact
+
+        history_config = load_history_config(Path(REPO_ROOT, "data", "item-history.json"))
         history_collector = WikiHistoryCollector(self.game_data_dir, Path(REPO_ROOT, ".cache", "item-history"), history_config)
         self._history = history_collector.collect()
         self._history_aliases = history_config.get("aliases", {})
         self.writer.write_text("data/item-history.json", json.dumps(self._history, ensure_ascii=True))
+        self.writer.write_text(
+            "data/history-summary.json",
+            json.dumps(summarize_history_artifact(self._history).to_dict(), ensure_ascii=True),
+        )
         bases_report, bases_strings, history_base_groups, base_history_by_code, base_comparison_rows_by_code = self._build_bases_slice()
         items_report, items_strings, history_items_by_family, item_history_by_id = self._build_items_slice(base_comparison_rows_by_code)
         misc_report, misc_strings, history_misc_groups, gem_history_by_code = self._build_misc_slice()
@@ -1673,6 +1680,31 @@ class WikiContentBuilder:
         skills_strings: Optional[Dict[str, str]] = None,
         skills_strings_json: str = "{}",
     ) -> None:
+        from d2lib.domain.catalog import build_catalog_report
+
+        recipe_count = sum(len(g["recipes"]) for g in recipe_groups)
+        reference_count = sum(page["slug"] != AFFIX_FUNCTIONS_SLUG for page in reference_pages) + 1
+        total_items = sum(family_counts.values())
+        catalog_report = build_catalog_report(
+            {
+                "unique": family_counts.get("unique", 0),
+                "set": family_counts.get("set", 0),
+                "runeword": family_counts.get("runeword", 0),
+                "total_items": total_items,
+                "class_count": len(class_entries),
+                "area_count": area_count,
+                "base_family_count": base_family_count,
+                "recipe_count": recipe_count,
+                "monster_count": monster_count,
+                "misc_count": misc_count,
+                "gem_rune_count": gem_rune_count,
+                "drop_weight_count": drop_weight_count,
+                "reference_count": reference_count,
+            },
+            report_entries,
+        )
+        self.writer.write_text("data/catalog.json", json.dumps(catalog_report.to_dict(), ensure_ascii=True))
+
         self._write_page(
             title=f"{self.new_label} Data Wiki",
             output_path=WikiRoutes.home_output_path(),
@@ -1683,13 +1715,13 @@ class WikiContentBuilder:
             class_count=len(class_entries),
             area_count=area_count,
             base_family_count=base_family_count,
-            recipe_count=sum(len(g["recipes"]) for g in recipe_groups),
+            recipe_count=recipe_count,
             monster_count=monster_count,
             misc_count=misc_count,
             gem_rune_count=gem_rune_count,
             drop_weight_count=drop_weight_count,
-            reference_count=sum(page["slug"] != AFFIX_FUNCTIONS_SLUG for page in reference_pages) + 1,
-            total_items=sum(family_counts.values()),
+            reference_count=reference_count,
+            total_items=total_items,
             reports=report_entries,
         )
 

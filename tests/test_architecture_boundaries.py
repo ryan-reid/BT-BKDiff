@@ -15,17 +15,13 @@ import unittest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS_D2LIB = REPO_ROOT / "scripts" / "d2lib"
 
-#: Legacy presentation modules still touching raw TSVs; shrink on each migrated slice.
-WIKI_EXCEL_TABLE_ALLOWLIST = frozenset({
-    "builders.py",
-    "history_comparison.py",
-})
+#: Legacy presentation modules still touching raw TSVs; zero remaining in final architecture.
+WIKI_EXCEL_TABLE_ALLOWLIST: frozenset[str] = frozenset()
 
 #: Legacy presentation modules still touching raw_row dicts; shrink on each migrated slice.
 WIKI_RAW_ROW_ALLOWLIST = frozenset({
     "builders.py",
     "comparison.py",
-    "history_comparison.py",
     "item_helpers.py",
 })
 
@@ -199,6 +195,31 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertNotIn("rune_property_comparison_rows", text)
         self.assertNotIn('get_excel_table, "hireling"', text)
         self.assertNotIn('get_excel_table("hireling")', text)
+
+    def test_all_top_level_templates_registered_in_direct_locale_templates(self):
+        import sys
+        scripts_dir = str(REPO_ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from d2lib.wiki.locale_slots import DIRECT_LOCALE_TEMPLATES
+
+        partials_and_layouts = frozenset({
+            "base.html",
+            "components.html",
+            "history.html",
+            "history_revision.html",
+            "item_index_cards.html",
+            "affix_comparison.html",
+            "affix_view_toggle.html",
+        })
+        templates_dir = SCRIPTS_D2LIB / "wiki_templates"
+        all_templates = {p.name for p in templates_dir.glob("*.html")}
+        unregistered = sorted(all_templates - partials_and_layouts - DIRECT_LOCALE_TEMPLATES)
+        self.assertEqual(
+            [],
+            unregistered,
+            f"Top-level templates missing from DIRECT_LOCALE_TEMPLATES: {unregistered}",
+        )
 
 
 if __name__ == "__main__":

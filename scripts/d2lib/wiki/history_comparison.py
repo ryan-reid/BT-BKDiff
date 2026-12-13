@@ -4,128 +4,89 @@ from pathlib import Path
 import json
 import os
 
-from d2lib.repository import D2Repository
+from d2lib.data.history import (
+    HistoricalRepository,
+    PRESENTATION_FALLBACK_TABLES,
+    PRESENTATION_TABLES,
+    load_presentation_fallback_tables,
+)
+from d2lib.domain.history import (
+    build_availability_diff,
+    collect_shared_set_bonus_specs,
+    comparison_has_changes,
+    digest,
+)
 from d2lib.services.items import ItemAnalyzerService, BaseItemAnalyzerService
 from d2lib.services.misc import MiscAnalyzerService
-from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, load_property_groups
+from d2lib.services.resolver import PropertyResolverService, load_property_groups
 from d2lib.utils import slugify
 from d2lib.wiki.comparison import item_comparison_context, base_item_comparison_context, gem_rune_comparison_context, runeword_compare_rows
-from d2lib.wiki.history import PRIMARY, TABLES, Snapshot, digest, item_history, load_recent_table, disambiguated_table_keys
+from d2lib.wiki.history import PRIMARY, TABLES, Snapshot, item_history, load_recent_table, disambiguated_table_keys
 from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.item_helpers import item_title
 from d2lib.wiki.renderers import WikiRenderer
 
-PRESENTATION_TABLES = frozenset(TABLES) | {'skilldesc', 'charstats', 'monstats', 'montype'}
-PRESENTATION_FALLBACK_TABLES = ('charstats', 'monstats', 'montype', 'skills', 'skilldesc')
-
-
-class HistoricalRepository:
-    def __init__(self, tables, strings, locale="enUS", canonical_strings=None):
-        self.tables = tables
-        self.strings = strings
-        self.locale = str(locale or "enUS").strip() or "enUS"
-        self.canonical_strings = canonical_strings if canonical_strings is not None else {}
-
-    def get_excel_table(self, name):
-        return self.tables.get(name, [])
-
-    # Current localization is presentation only; never read current gameplay data.
-    get_string = D2Repository.get_string
-    get_canonical_string = D2Repository.get_canonical_string
-
 
 def with_shared_set_bonuses(entry, sets, resolver, t=None):
     """Keep shared bonuses visible when they are the reason for a revision."""
-    row = sets.get(entry.get('raw_row', {}).get('set'), {})
     props = list(entry.get('properties', []))
-    groups = [
-        (
-            'pieces',
-            count,
-            [
-                (f'PCode{count}{suffix}', row.get(f'PCode{count}{suffix}', ''), row.get(f'PParam{count}{suffix}', ''), row.get(f'PMin{count}{suffix}', ''), row.get(f'PMax{count}{suffix}', ''))
-                for suffix in ('a', 'b')
-                if row.get(f'PCode{count}{suffix}')
-            ],
-        )
-        for count in range(2, 6)
-    ]
-    groups.append((
-        'full',
-        0,
-        [
-            (f'FCode{i}', row.get(f'FCode{i}', ''), row.get(f'FParam{i}', ''), row.get(f'FMin{i}', ''), row.get(f'FMax{i}', ''))
-            for i in range(1, 9)
-            if row.get(f'FCode{i}')
-        ],
-    ))
-    for kind, count, group_items in groups:
-        if not group_items:
-            continue
-        collapsed = collapse_raw_properties(
-            [(code, param, minimum, maximum) for _, code, param, minimum, maximum in group_items],
-            preserve_slots=True,
-        )
-        for (slot_key, _, _, _, _), (c, p, mn, mx) in zip(group_items, collapsed):
-            if not c:
-                continue
-            prop = resolver.resolve_property(c, p, mn, mx)
-            if kind == 'pieces':
-                text = (
-                    t('history.shared_set_bonus_pieces', count=count, text=prop['resolved_text'])
-                    if t is not None
-                    else f'Shared set bonus ({count} pieces): {prop["resolved_text"]}'
-                )
-            else:
-                text = (
-                    t('history.shared_set_bonus_full', text=prop['resolved_text'])
-                    if t is not None
-                    else f'Shared set bonus (full set): {prop["resolved_text"]}'
-                )
-            props.append(dict(prop, code=f'shared-{slot_key}', resolved_text=text))
+    for spec in collect_shared_set_bonus_specs(entry, sets):
+        prop = resolver.resolve_property(spec['code'], spec['param'], spec['min_val'], spec['max_val'])
+        if spec['kind'] == 'pieces':
+            text = (
+                t('history.shared_set_bonus_pieces', count=spec['count'], text=prop['resolved_text'])
+                if t is not None
+                else f'Shared set bonus ({spec["count"]} pieces): {prop["resolved_text"]}'
+            )
+        else:
+            text = (
+                t('history.shared_set_bonus_full', text=prop['resolved_text'])
+                if t is not None
+                else f'Shared set bonus (full set): {prop["resolved_text"]}'
+            )
+        props.append(dict(prop, code=f"shared-{spec['slot_key']}", resolved_text=text))
     return dict(entry, properties=props)
 
 
 def availability_rows(current, baseline, current_present=True, baseline_present=True, t=None):
-    rows = []
     def tr(key, fallback):
         return t(key) if t is not None else fallback
-    def add(label, old, new):
-        rows.append(dict(label=label, old=old, new=new,
-                         status='same' if old == new else 'changed' if old and new else 'added' if new else 'removed'))
-    add(
-        tr('history.avail.source_record', 'Source record'),
-        tr('history.avail.present', 'Present') if baseline_present else tr('history.avail.not_present', 'Not present'),
-        tr('history.avail.present', 'Present') if current_present else tr('history.avail.not_present', 'Not present'),
-    )
-    fields = [
-        ('enabled', 'history.avail.enabled', 'Enabled'),
-        ('disabled', 'history.avail.disabled', 'Disabled'),
-        ('spawnable', 'history.avail.spawnable', 'Spawnable'),
-        ('complete', 'history.avail.runeword_active', 'Runeword active'),
-        ('rarity', 'history.avail.drop_weight', 'Drop selection weight'),
-        ('firstLadderSeason', 'history.avail.first_ladder', 'First ladder season'),
-        ('lastLadderSeason', 'history.avail.last_ladder', 'Last ladder season'),
-        ('disallowCraftingInLadder', 'history.avail.craft_blocked_ladder', 'Crafting blocked in ladder'),
-        ('disallowCraftingInNonLadder', 'history.avail.craft_blocked_non_ladder', 'Crafting blocked outside ladder'),
-    ]
+
     yes_label = tr('common.yes', 'Yes')
     no_label = tr('common.no', 'No')
     not_specified_label = tr('history.avail.not_specified', 'Not specified')
-    for field, i18n_key, fallback_label in fields:
-        if not current.get(field, '') and not baseline.get(field, ''):
-            continue
-        def value(row, present):
-            if not present:
-                return '—'
-            raw = row.get(field, '')
-            if not raw:
-                return not_specified_label
-            if field in ('enabled', 'disabled', 'spawnable', 'complete', 'disallowCraftingInLadder', 'disallowCraftingInNonLadder'):
-                return {'1': yes_label, '0': no_label}.get(raw, raw)
-            return raw
-        add(tr(i18n_key, fallback_label), value(baseline, baseline_present), value(current, current_present))
-    return rows
+    present_label = tr('history.avail.present', 'Present')
+    not_present_label = tr('history.avail.not_present', 'Not present')
+
+    def _format(kind, raw):
+        if kind == 'present':
+            return present_label
+        if kind == 'not_present':
+            return not_present_label
+        if kind == 'missing':
+            return '—'
+        if kind == 'unspecified':
+            return not_specified_label
+        if kind == 'bool_yes':
+            return yes_label
+        if kind == 'bool_no':
+            return no_label
+        return raw
+
+    return [
+        {
+            'label': tr(row['i18n_key'], row['fallback_label']),
+            'old': _format(row['old_kind'], row['old_raw']),
+            'new': _format(row['new_kind'], row['new_raw']),
+            'status': row['status'],
+        }
+        for row in build_availability_diff(
+            current,
+            baseline,
+            current_present=current_present,
+            baseline_present=baseline_present,
+        )
+    ]
 
 
 def compare_entries(entry, old_entry, family, t=None):
@@ -137,20 +98,6 @@ def compare_entries(entry, old_entry, family, t=None):
     if family == 'runeword':
         comparison['property_rows'] = runeword_compare_rows(entry, old_entry, t=t)
     return comparison
-
-
-def comparison_has_changes(comparison, base_comparison=None, availability=None):
-    def _rows(rows):
-        return any(row.get('status') not in ('same', 'separator') for row in rows)
-    if comparison:
-        for group in ('stat_rows', 'property_rows'):
-            if _rows(comparison.get(group, [])):
-                return True
-    if base_comparison and _rows(base_comparison.get('stat_rows', [])):
-        return True
-    if availability and _rows(availability):
-        return True
-    return False
 
 
 def analyze_revision(tables, strings, identity, canonical, context=None, property_groups=None, locale="enUS", canonical_strings=None, t=None):
@@ -273,12 +220,8 @@ def _render_revisions(collector, artifact, repo, targets, locale, locale_slug, n
     canonical_strings = getattr(repo, 'canonical_strings', None) or {}
     property_groups_version = digest(property_groups)
     strings_version = digest([locale, repo.strings, canonical_strings])
-    getter = getattr(repo, 'get_excel_table', None)
-    fallback_tables = {
-        name: rows
-        for name in PRESENTATION_FALLBACK_TABLES
-        if callable(getter) and (rows := getter(name))
-    }
+    getter = load_presentation_fallback_tables
+    fallback_tables = getter(repo)
     presentation_fallback_version = digest(fallback_tables)
     rendered = defaultdict(list)
     renderer = WikiRenderer()

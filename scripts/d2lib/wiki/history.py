@@ -13,59 +13,26 @@ import subprocess
 import warnings
 from pathlib import Path
 
+from d2lib.data.history import parse_history_table as parse_table
+from d2lib.domain.history import (
+    ACTIVATION,
+    BASE_FIELDS,
+    COSMETIC,
+    COSMETIC_PREFIX,
+    GEM_APPLY_TYPE,
+    KEYS,
+    PRIMARY,
+    QUALITY,
+    SKILL_PROPERTY_CODES,
+    TABLES,
+    TYPE_FIELDS,
+    UPSTREAM,
+    VERSION,
+    clean,
+    digest,
+)
 from d2lib.services.resolver import _MISSING_PROPERTY_GROUP_FALLBACKS
 from d2lib.wiki.item_helpers import duplicate_item_discriminator
-
-VERSION = 12
-UPSTREAM = 'https://github.com/BaronBeefStick/BKDiablo-Ascenstion'
-PRIMARY = {'uniqueitems': ('unique', 'index'), 'setitems': ('set', 'index'),
-           'runes': ('runeword', 'Name'), 'weapons': ('base', 'code'),
-           'armor': ('base', 'code'), 'misc': ('base', 'code')}
-KEYS = dict((table, key) for table, (_, key) in PRIMARY.items())
-KEYS.update(itemtypes='Code', properties='code', propertygroups='code', itemstatcost='Stat',
-            sets='name', gems='code', skills='skill')
-TABLES = tuple(KEYS) + ('automagic', 'qualityitems')
-ACTIVATION = {'disabled', 'enabled', 'spawnable', 'complete', 'rarity', 'firstLadderSeason',
-              'lastLadderSeason', 'disallowCraftingInLadder', 'disallowCraftingInNonLadder'}
-# Fields excluded from the item fingerprint: non-gameplay metadata plus values the
-# comparison UI does not surface (show-level toggle, gamble cost, armor WSM, throwing missiletype, etc.).
-COSMETIC = {'name', 'namestr', 'ItemType', 'index', 'Name', 'skill', 'code', 'Code', 'Stat',
-            'version', 'compactsave', 'StorePage', 'UICategory', 'Transform', 'InvTrans',
-            'invtransform', 'transform', 'SkipName', 'Nameable', 'spelldesc', 'spelldescstr',
-            'spelldescstr2', 'spelldesccalc', 'skilldesc', 'uiRangeType',
-            'ShowLevel', 'gamble cost', 'speed', 'missiletype', 'hasinv', 'lvl', 'type2',
-            'minstack', 'spawnstack'}
-COSMETIC_PREFIX = ('*', 'inv', 'flp', 'chr', 'alternate', 'dropsfx', 'usesound', 'dropsound',
-                   'desc', 'dgrp', 'ddam', 'dpos', 'dneg')
-BASE_FIELDS = set(('type level levelreq reqstr reqdex mindam maxdam 2handmindam '
-    '2handmaxdam minmisdam maxmisdam 2handed 1or2handed minac maxac block gemsockets '
-    'durability nodurability magic lvl').split()) | {'magic lvl'}
-TYPE_FIELDS = {'Equiv1', 'Equiv2', 'Class', 'StaffMods', 'MaxSockets1', 'MaxSockets2',
-               'MaxSockets3', 'MaxSocketsLevelThreshold1', 'MaxSocketsLevelThreshold2',
-               'MaxSocketsLevelThresholdOne', 'MaxSocketsLevelThresholdTwo',
-               'RunewordCategory1', 'RunewordCategory2'}
-QUALITY = {'weap': 'weapon', 'armo': 'armor', 'shld': 'shield', 'shie': 'shield',
-           'ashd': 'shield', 'scep': 'scepter', 'wand': 'wand', 'staf': 'staff',
-           'bow': 'bow', 'xbow': 'bow', 'boot': 'boots', 'glov': 'gloves', 'belt': 'belt'}
-# `gemapplytype` is a numeric enum on base items selecting which gem-mod group applies.
-GEM_APPLY_TYPE = {'0': 'weapon', '1': 'armor', '2': 'shield'}
-# Skill-granting property codes whose `par` column holds a skill reference (id or
-# name). Normalized to the stable numeric id so "431" and "Magic Conviction" compare
-# equal without touching the skill's own behavior (which belongs to skills.txt history).
-SKILL_PROPERTY_CODES = frozenset({'aura', 'oskill', 'skill', 'att-skill', 'hit-skill',
-                                  'gethit-skill', 'kill-skill', 'death-skill', 'level-skill',
-                                  'levelup-skill'})
-
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
-
-
-def clean(row, fields=None):
-    """Source values, excluding non-gameplay metadata and empty-column churn."""
-    return {key: value for key, value in sorted(row.items()) if value and
-            (key in fields if fields is not None else
-             key not in COSMETIC and not key.lower().startswith(COSMETIC_PREFIX))}
 
 
 def _has_damage(row):
@@ -78,18 +45,8 @@ def _has_damage(row):
     return False
 
 
-def parse_table(data):
-    text = data.decode('utf-8-sig')
-    reader = csv.DictReader(io.StringIO(text), delimiter='\t', quoting=csv.QUOTE_NONE)
-    if not reader.fieldnames or len(reader.fieldnames) < 2:
-        raise ValueError('Unsupported table header')
-    rows = []
-    for row in reader:
-        overflow = row.pop(None, [])
-        if any(cell.strip() for cell in overflow):
-            raise ValueError('Row has more nonempty cells than its header')
-        rows.append({key.strip(): (value or '').strip() for key, value in row.items()})
-    return rows
+def _parse_unused_placeholder():  # keep below _has_damage
+    pass
 
 
 def disambiguated_table_keys(table, rows, key_col):
