@@ -24,6 +24,17 @@ DIRECT_LOCALE_TEMPLATES = frozenset({
     "classes_index.html",
     "class_compact.html",
     "class.html",
+    "recipes_index.html",
+    "recipes_crafting.html",
+    "recipes_corruptions.html",
+    "recipes_pierce.html",
+    "recipes_reforge_upgrade.html",
+    "recipes_materials.html",
+    "recipes_all.html",
+    "recipes_raw.html",
+    "references_index.html",
+    "reference_table.html",
+    "affix_functions.html",
 })
 SlotKey = tuple[Any, ...]
 SlotValues = dict[SlotKey, str]

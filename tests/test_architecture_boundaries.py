@@ -178,6 +178,8 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "_sets_lookup",
             "_set_display_name",
             "_load_class_pages",
+            "_load_reference_pages",
+            "_core_raw_table_coverage",
         ):
             self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
         self.assertNotIn("MechanicsAnalyzerService", text)
