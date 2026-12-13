@@ -97,7 +97,7 @@ Legacy code in `scripts/d2lib/services/` and `WikiContentBuilder` is being repla
 | **Drops** | Migrated | `d2lib/data/drops.py` | `d2lib/domain/drops.py` | `drops.js`, `drops_index.html`, `drop_sources.html` |
 | **Misc & Gems/Runes** | Migrated | `d2lib/data/misc.py` | `d2lib/domain/misc.py` | `misc.js`, `misc_index.html`, `gems_runes_index.html` |
 | **Bases** | Migrated | `d2lib/data/bases.py` | `d2lib/domain/bases.py` | `bases.js`, `bases_index.html` |
-| **Items** (Uniques/Sets/Runewords) | Legacy (`services/items.py`, `wiki/comparison.py`) | Planned | Planned | `items_index.html`, `sets_index.html`, `runewords_index.html`, detail pages |
+| **Items** (Uniques/Sets/Runewords) | Migrated | `d2lib/data/items.py` | `d2lib/domain/items.py` | `items.js`, `items_index.html`, `sets_index.html`, `runewords_index.html` |
 | **Skills** | Legacy (`services/skills.py`, `skill_comparison.py`) | Planned | Planned | `skills.js`, `class.html`, `class_compact.html` |
 | **Recipes & References** | Legacy (`services/recipes.py`, `references.py`) | Planned | Planned | `recipes_*.html`, `reference_table.html`, `affix_functions.html` |
 | **History & Catalog** | Legacy (`wiki/history*.py`) | Planned | Planned | `history.js` |

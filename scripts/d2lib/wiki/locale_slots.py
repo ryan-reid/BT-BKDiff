@@ -9,6 +9,8 @@ from markupsafe import Markup
 
 DIRECT_LOCALE_TEMPLATES = frozenset({
     "items_index.html",
+    "sets_index.html",
+    "runewords_index.html",
     "bases_index.html",
     "mercenaries_index.html",
     "mercenary.html",

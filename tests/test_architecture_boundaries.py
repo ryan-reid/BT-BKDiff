@@ -19,7 +19,6 @@ SCRIPTS_D2LIB = REPO_ROOT / "scripts" / "d2lib"
 WIKI_EXCEL_TABLE_ALLOWLIST = frozenset({
     "builders.py",
     "comparison.py",
-    "generator.py",
     "history_comparison.py",
 })
 
@@ -27,7 +26,6 @@ WIKI_EXCEL_TABLE_ALLOWLIST = frozenset({
 WIKI_RAW_ROW_ALLOWLIST = frozenset({
     "builders.py",
     "comparison.py",
-    "generator.py",
     "history_comparison.py",
     "item_helpers.py",
 })
@@ -170,6 +168,16 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "_load_base_item_families",
             "_load_retail_base_items",
             "_write_base_item_pages",
+            "_analyze_items_from_repo",
+            "_load_items",
+            "_write_item_pages",
+            "_write_runeword_index_page",
+            "_write_set_index_page",
+            "_write_item_index_data",
+            "_drop_base_lookup",
+            "_item_drop_info",
+            "_sets_lookup",
+            "_set_display_name",
         ):
             self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
         self.assertNotIn("MechanicsAnalyzerService", text)
@@ -178,8 +186,12 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertNotIn("DropSourceAnalyzerService", text)
         self.assertNotIn("MiscAnalyzerService", text)
         self.assertNotIn("BaseItemAnalyzerService", text)
+        self.assertNotIn("ItemAnalyzerService", text)
         self.assertNotIn("gem_rune_comparison_context", text)
         self.assertNotIn("base_item_comparison_context", text)
+        self.assertNotIn("item_comparison_context", text)
+        self.assertNotIn("set_bonus_comparison", text)
+        self.assertNotIn("rune_property_comparison_rows", text)
         self.assertNotIn('get_excel_table, "hireling"', text)
         self.assertNotIn('get_excel_table("hireling")', text)
 

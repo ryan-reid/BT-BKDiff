@@ -1046,7 +1046,9 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn("misc_index", pages_by_kind)
         self.assertNotIn("item", pages_by_kind)
         self.assertTrue(any(entry["path"] == "bases/" for entry in site["manifest"]))
-        self.assertTrue(any(data_file["relative_path"] == "data/items-index.json" for data_file in site["data_files"]))
+        self.assertTrue(any(data_file["relative_path"] == "data/items.json" for data_file in site["data_files"]))
+        self.assertTrue(any(data_file["relative_path"] == "data/sets.json" for data_file in site["data_files"]))
+        self.assertTrue(any(data_file["relative_path"] == "data/runewords.json" for data_file in site["data_files"]))
 
         base_page = pages_by_kind["bases_index"]
         self.assertIn("bases_data", base_page["payload"])
@@ -1298,48 +1300,37 @@ class TestWikiGenerator(unittest.TestCase):
 
     def test_item_index_json_schema_and_ordering(self):
         self._generate()
-        with open(os.path.join(self.output, "data", "items-index.json"), "r", encoding="utf-8") as f:
-            rows = json.load(f)
+        with open(os.path.join(self.output, "data", "items.json"), "r", encoding="utf-8") as f:
+            items_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "items", "enUS.json"), "r", encoding="utf-8") as f:
+            items_strings = json.load(f)
 
+        all_entries = [
+            entry
+            for fam in ("unique", "set", "runeword")
+            for entry in items_data["families"].get(fam, [])
+        ]
         self.assertEqual(
             ["Twin Item", "Twin Item", "Twin Item", "Set Belt", "Set Blade", "Set Cap", "Practice"],
-            [row["title"] for row in rows],
+            [items_strings.get(row["name_key"], row["fallback_name"]) for row in all_entries],
         )
-        self.assertEqual(
-            {
-                "title", "history",
-                "href",
-                "family",
-                "status",
-                "item_group",
-                "item_type",
-                "icon_src",
-                "summary",
-                "search_text",
-                "drop_level",
-                "drop_level_label",
-                "runes",
-                "properties",
-                "stat_rows",
-                "property_rows",
-            },
-            set(rows[0].keys()),
-        )
-        self.assertEqual("modified", rows[0]["status"])
-        self.assertEqual("added", rows[1]["status"])
-        self.assertEqual("items/", rows[0]["href"])
-        self.assertEqual("sets/#practice-set", rows[4]["href"])
-        self.assertEqual(["+10 Damage"], rows[0]["properties"])
-        self.assertEqual(85, rows[0]["drop_level"])
-        self.assertEqual("85+ (item 85, base 85)", rows[0]["drop_level_label"])
-        self.assertEqual(90, rows[1]["drop_level"])
+        first_unique = all_entries[0]
+        self.assertEqual("modified", first_unique["status"])
+        self.assertEqual("added", all_entries[1]["status"])
+        self.assertEqual("items/", first_unique["href"])
+        self.assertEqual("sets/#practice-set", all_entries[4]["href"])
+        self.assertEqual(["+10 Damage"], [items_strings[k] for k in first_unique["preview_fx_keys"]])
+        self.assertEqual(85, first_unique["drop_level"])
+        self.assertEqual(85, first_unique["item_level"])
+        self.assertEqual(85, first_unique["base_level"])
+        self.assertEqual(90, all_entries[1]["drop_level"])
 
-        practice = rows[-1]
+        practice = all_entries[-1]
         self.assertEqual("runeword", practice["family"])
         self.assertEqual("items/", practice["href"])
-        self.assertEqual("helm", practice["item_type"])
-        self.assertEqual(["Tal Rune", "Eth Rune"], [rune["name"] for rune in practice["runes"]])
-        self.assertIn("Holy Shock", practice["search_text"])
+        self.assertEqual(["helm"], practice["category_codes"])
+        self.assertEqual(["Tal Rune", "Eth Rune"], practice["rune_fallbacks"])
+        self.assertTrue(any("Holy Shock" in items_strings.get(r["new_fx_key"], "") for r in practice["comparison"]["property_rows"]))
 
     def test_templates_render_item_and_index_pages(self):
         self._generate()
@@ -1349,13 +1340,22 @@ class TestWikiGenerator(unittest.TestCase):
             runewords_index_page = f.read()
         with open(os.path.join(self.output, "sets", "index.html"), "r", encoding="utf-8") as f:
             sets_index_page = f.read()
+        with open(os.path.join(self.output, "data", "items.json"), "r", encoding="utf-8") as f:
+            items_data = json.load(f)
+        with open(os.path.join(self.output, "data", "sets.json"), "r", encoding="utf-8") as f:
+            sets_data = json.load(f)
+        with open(os.path.join(self.output, "data", "runewords.json"), "r", encoding="utf-8") as f:
+            runewords_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "items", "enUS.json"), "r", encoding="utf-8") as f:
+            items_strings = json.load(f)
         with open(os.path.join(self.output, "assets", "site.css"), "r", encoding="utf-8") as f:
             site_css = f.read()
         with open(os.path.join(self.output, "assets", "site.js"), "r", encoding="utf-8") as f:
             site_js = f.read()
 
-        self.assertIn("Twin Item", items_page)
-        self.assertIn('data-item-index-url="../data/items-index.json"', items_page)
+        self.assertIn('data-items-url="../data/items.json"', items_page)
+        self.assertIn('data-items-strings-root="../assets/locales/items/"', items_page)
+        self.assertIn("assets/items.js", items_page)
         self.assertIn('id="item-drop-level-filter"', items_page)
         self.assertIn('<option value="85">85+</option>', items_page)
         self.assertIn('<option value="90">90+</option>', items_page)
@@ -1364,43 +1364,38 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('data-filter-family="runeword"', items_page)
         self.assertIn("Search items, runewords, runes", items_page)
         self.assertIn('style="color:var(--q-runeword)"', items_page)
-        self.assertIn('class="item-history"', items_page)
-        self.assertIn('History unavailable', items_page)
         self.assertNotIn('Loading item index', items_page)
+        self.assertIn("Twin Item", items_strings.values())
+
         self.assertIn("Runewords", runewords_index_page)
-        self.assertIn("Practice", runewords_index_page)
-        self.assertIn("rune-chip-icon", runewords_index_page)
-        self.assertIn("Tal Rune", runewords_index_page)
-        self.assertIn("Eth Rune", runewords_index_page)
-        self.assertIn("Helm", runewords_index_page)
-        self.assertIn("data-runeword-filters", runewords_index_page)
+        self.assertIn('data-runewords-url="../data/runewords.json"', runewords_index_page)
+        self.assertIn("assets/items.js", runewords_index_page)
+        self.assertIn("data-runewords-toolbar", runewords_index_page)
         self.assertIn('id="runeword-prefix-filter"', runewords_index_page)
         self.assertIn('id="runeword-base-filter"', runewords_index_page)
-        self.assertIn('<option value="helm">Helm</option>', runewords_index_page)
+        self.assertIn('<option value="helm">Helms</option>', runewords_index_page)
         self.assertEqual(["Helm", "Sword"], WikiContentBuilder._runeword_base_filter_terms(["Helm", "Helm", "Sword"]))
         self.assertNotIn("All Shields", WikiContentBuilder._runeword_base_filter_terms(["Shield", "Voodoo Heads"]))
         self.assertNotIn("All Weapons", WikiContentBuilder._runeword_base_filter_terms(["Swords", "Wand"]))
         self.assertIn("data-rune-selector", runewords_index_page)
         self.assertIn('data-rune-option data-rune-code="r07"', runewords_index_page)
         self.assertIn('id="runeword-selected-count"', runewords_index_page)
-        self.assertIn('data-runeword-title="Practice"', runewords_index_page)
-        self.assertIn('data-base-items="helm"', runewords_index_page)
-        self.assertIn('data-runes="Tal Rune|Tal|r07|Eth Rune|Eth|r05"', runewords_index_page)
-        self.assertIn('data-rune-codes="r07|r05"', runewords_index_page)
         self.assertNotIn("Merc Equip", runewords_index_page)
-        self.assertRegex(runewords_index_page, r'data-search="[^"]*Holy Shock[^"]*"')
-        self.assertIn("function wireRunewordFilters()", site_js)
-        self.assertIn('normalizeText(card.dataset.runewordTitle || "").startsWith(prefix)', site_js)
-        self.assertIn("baseItems.includes(normalizedBase)", site_js)
-        self.assertIn("runeCodes.every((code) => selectedRuneCodes.has(code))", site_js)
-        self.assertIn(".rune-option.is-selected", site_css)
-        self.assertIn('id="practice-set"', sets_index_page)
-        self.assertIn('id="practice-set-set-blade"', sets_index_page)
-        self.assertIn("<span class=\"set-th-name\">Set Blade</span>", sets_index_page)
-        self.assertNotIn('href="../sets/#practice-set-set-blade"', sets_index_page)
-        self.assertIn("Drop", sets_index_page)
-        self.assertNotIn("sp-empty", sets_index_page)
-        self.assertNotIn("(empty)", sets_index_page)
+        practice_rw = runewords_data["runewords"][0]
+        self.assertEqual("Practice", items_strings.get(practice_rw["name_key"], practice_rw["fallback_name"]))
+        self.assertEqual(["r07", "r05"], practice_rw["rune_codes"])
+        self.assertEqual(["helm"], practice_rw["base_filter_codes"])
+        self.assertTrue(any("Holy Shock" in items_strings.get(r.get("new_fx_key", ""), "") for r in practice_rw["comparison"]["property_rows"]))
+
+        self.assertIn('id="sets-root"', sets_index_page)
+        self.assertIn('data-sets-url="../data/sets.json"', sets_index_page)
+        self.assertIn("assets/items.js", sets_index_page)
+        practice_set = sets_data["sets"][0]
+        self.assertEqual("practice-set", practice_set["anchor"])
+        self.assertIn("practice-set-set-blade", [m["set_anchor"] for m in practice_set["members"]])
+        self.assertIn("Set Blade", [items_strings.get(m["name_key"], m["fallback_name"]) for m in practice_set["members"]])
+        self.assertEqual(85, next(m["drop_level"] for m in practice_set["members"] if m["set_anchor"] == "practice-set-set-blade"))
+        self.assertEqual(1, len(items_data["families"]["runeword"]))
         self.assertIn(".item-drop-level", site_css)
         self.assertIn(".inline-stat-link", site_css)
         self.assertIn("scroll-margin-top: 118px", site_css)
@@ -1981,22 +1976,27 @@ class TestWikiGenerator(unittest.TestCase):
         generator.generate()
 
         pages_by_kind = {page["kind"]: page for page in site["pages"]}
-        runeword_rows = pages_by_kind["runewords_index"]["payload"]["runewords"]
+        runeword_rows = pages_by_kind["runewords_index"]["payload"]["runewords_data"]["runewords"]
         self.assertEqual(["added", "unchanged"], sorted(row["status"] for row in runeword_rows))
 
-        with open(os.path.join(self.output, "data", "items-index.json"), "r", encoding="utf-8") as f:
-            items_index = json.load(f)
-        set_entry = next(entry for entry in items_index if entry["title"] == "Sander's Riprap")
+        with open(os.path.join(self.output, "data", "items.json"), "r", encoding="utf-8") as f:
+            items_data = json.load(f)
+        with open(os.path.join(self.output, "data", "sets.json"), "r", encoding="utf-8") as f:
+            sets_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "items", "enUS.json"), "r", encoding="utf-8") as f:
+            items_strings = json.load(f)
+        set_entry = next(
+            entry for entry in items_data["families"]["set"]
+            if items_strings.get(entry["name_key"], entry["fallback_name"]) == "Sander's Riprap"
+        )
         self.assertEqual("sets/#mcauleys-folly", set_entry["href"])
-        self.assertIn("Sander's Folly", set_entry["search_text"])
-        self.assertEqual("Sander's Folly", next(r["new"] for r in set_entry["stat_rows"] if r["label"] == "Set"))
+        self.assertEqual("Sander's Folly", items_strings[set_entry["set_name_key"]])
+        set_row = next(r for r in set_entry["comparison"]["stat_rows"] if r["key"] == "set")
+        self.assertEqual("Sander's Folly", items_strings[set_row["new_key"]])
 
-        with open(os.path.join(self.output, "sets", "index.html"), "r", encoding="utf-8") as f:
-            sets_html = html.unescape(f.read())
-        self.assertIn('id="mcauleys-folly"', sets_html)
-        self.assertIn('id="mcauleys-folly-mcauleys-boots"', sets_html)
-        self.assertIn('<h2 class="set-name">Sander\'s Folly</h2>', sets_html)
-        self.assertIn("McAuley's Folly", sets_html)
+        mc_set = next(s for s in sets_data["sets"] if s["anchor"] == "mcauleys-folly")
+        self.assertEqual("Sander's Folly", items_strings[mc_set["name_key"]])
+        self.assertIn("mcauleys-folly-mcauleys-boots", [m["set_anchor"] for m in mc_set["members"]])
 
         with open(os.path.join(self.output, "data", "drop-weights.json"), "r", encoding="utf-8") as f:
             drop_groups = {group["id"]: group for group in json.load(f)["groups"]}
@@ -2180,40 +2180,15 @@ class TestWikiGenerator(unittest.TestCase):
             family_counts={"unique": 1, "set": 0, "runeword": 0},
             item_groups=[],
             drop_level_breakpoints=[1, 45],
-            item_entries={
-                "unique": [
-                    {
-                        "title": "Test Unique",
-                        "anchor": "test-unique",
-                        "summary": "Ring",
-                        "status": "modified",
-                        "item_group": "accessories",
-                        "item_type": "ring",
-                        "drop_level": 1,
-                        "search_text": "test unique",
-                        "icon_src": "assets/item-icons/test.png",
-                        "stat_rows": [],
-                        "base_stats": [],
-                        "property_rows": [],
-                        "comparison_sections": [],
-                        "history": {
-                            "coverage": "complete",
-                            "revisions_path": "data/revisions/u/test.json",
-                            "events": [{"timestamp": "2026-01-01T00:00:00Z", "date": "2026-01-01", "url": "https://example.invalid/c", "short_commit": "abc1234", "kind": "added", "changes": [{"source": "uniqueitems.txt", "field": "lvl", "before": "1", "after": "2"}]}],
-                        },
-                    }
-                ]
-            },
+            items_strings_json="{}",
         )
         # SEO meta description + non-blocking font preload + deferred scripts
         self.assertIn('<meta name="description"', items_html)
         self.assertIn('<link rel="preload" as="style" href="https://fonts.googleapis.com/', items_html)
         self.assertIn('site.js?v=20261128-i18n3" defer></script>', items_html)
-        # Lazy, async-decoded, explicitly sized icons
-        self.assertIn('class="set-th-icon" src="../assets/item-icons/test.png" alt="Test Unique" width="30" height="40" loading="lazy" decoding="async"', items_html)
-        # Trimmed noscript history fallback (revisions_path avoids embedding full <details><ol> diff trees)
+        self.assertIn('assets/items.js', items_html)
+        self.assertIn('data-items-url="../data/items.json"', items_html)
         self.assertNotIn("<noscript><details>", items_html)
-        self.assertIn("History (1)", items_html)
         # Accessibility: sequential heading hierarchy & labeled filter selects
         self.assertNotIn("<h4>", items_html)
         self.assertIn('<label class="filter-heading" for="item-group-filter">', items_html)

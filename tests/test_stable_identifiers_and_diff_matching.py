@@ -543,64 +543,117 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
                 ).generate()
 
                 manifest = json.loads(Path(out_dir, "manifest.json").read_text(encoding="utf-8"))
-                items_index = json.loads(Path(out_dir, "data", "items-index.json").read_text(encoding="utf-8"))
+                items_data = json.loads(Path(out_dir, "data", "items.json").read_text(encoding="utf-8"))
+                sets_data = json.loads(Path(out_dir, "data", "sets.json").read_text(encoding="utf-8"))
+                items_strings = json.loads(Path(out_dir, "assets", "locales", "items", f"{locale}.json").read_text(encoding="utf-8"))
                 items_parsed = _parse_html(os.path.join(out_dir, "items", "index.html"))
                 bases_parsed = _parse_html(os.path.join(out_dir, "bases", "index.html"))
                 rw_parsed = _parse_html(os.path.join(out_dir, "runewords", "index.html"))
-                sets_parsed = _parse_html(os.path.join(out_dir, "sets", "index.html"))
                 gems_parsed = _parse_html(os.path.join(out_dir, "gems-runes", "index.html"))
                 misc_parsed = _parse_html(os.path.join(out_dir, "misc", "index.html"))
                 affix_parsed = _parse_html(os.path.join(out_dir, "references", "affixes", "index.html"))
                 cls_parsed = _parse_html(os.path.join(out_dir, "classes", "amazon", "index.html"))
 
+                all_items = [
+                    e for fam in ("unique", "set", "runeword") for e in items_data["families"].get(fam, [])
+                ]
                 results[locale] = {
                     "routes": sorted(entry["path"] for entry in manifest),
-                    "item_statuses": [(row["family"], row["href"], row["status"]) for row in items_index],
+                    "item_statuses": [(row["family"], row["href"], row["status"]) for row in all_items],
                     "item_select_values": {k: [o["value"] for o in v] for k, v in items_parsed.selects.items()},
                     "item_select_labels": {k: [o["label"] for o in v] for k, v in items_parsed.selects.items()},
                     "item_optgroup_codes": [g["group_code"] for g in items_parsed.optgroups if g["select"] == "item-type-filter"],
-                    "item_data_attrs": items_parsed.data_attrs,
+                    "items_data": items_data,
+                    "sets_data": sets_data,
+                    "items_strings": items_strings,
                     "base_select_values": {k: [o["value"] for o in v] for k, v in bases_parsed.selects.items()},
                     "base_select_labels": {k: [o["label"] for o in v] for k, v in bases_parsed.selects.items()},
-                    "base_data_attrs": bases_parsed.data_attrs,
                     "rw_select_values": {k: [o["value"] for o in v] for k, v in rw_parsed.selects.items()},
-                    "rw_data_attrs": rw_parsed.data_attrs,
-                    "set_ids": sets_parsed.ids,
+                    "set_ids": [s["anchor"] for s in sets_data["sets"]] + [m["set_anchor"] for s in sets_data["sets"] for m in s["members"]],
                     "gem_ids": gems_parsed.ids,
                     "gem_hrefs": gems_parsed.hash_hrefs,
                     "misc_ids": misc_parsed.ids,
                     "misc_hrefs": misc_parsed.hash_hrefs,
                     "affix_ids": [i for i in affix_parsed.ids if i.startswith("affix-function-")],
                     "cls_ids": cls_parsed.ids,
-                    "sets_html": Path(out_dir, "sets", "index.html").read_text(encoding="utf-8"),
                     "items_html": Path(out_dir, "items", "index.html").read_text(encoding="utf-8"),
-                    "bases_html": Path(out_dir, "bases", "index.html").read_text(encoding="utf-8"),
                 }
 
             def _sorted_attrs(items_list: list[dict[str, str]]) -> list[tuple[tuple[str, str], ...]]:
                 return sorted(tuple(sorted(d.items())) for d in items_list)
+
+            def _items_structure(data: dict) -> dict:
+                return {
+                    "summary": data["summary"],
+                    "filters": data["filters"],
+                    "families": {
+                        fam: [
+                            {
+                                "identity": e["identity"],
+                                "family": e["family"],
+                                "name_key": e["name_key"],
+                                "card_quality": e["card_quality"],
+                                "href": e["href"],
+                                "base_code": e.get("base_code", ""),
+                                "item_type_code": e.get("item_type_code", ""),
+                                "group_codes": e.get("group_codes", []),
+                                "category_codes": e.get("category_codes", []),
+                                "lvl_req": e.get("lvl_req", ""),
+                                "drop_level": e.get("drop_level", 0),
+                                "set_id": e.get("set_id", ""),
+                                "set_anchor": e.get("set_anchor", ""),
+                                "status": e["status"],
+                                "comparison_state": e["comparison"]["state"],
+                                "stat_rows": [(r["key"], r["status"]) for r in e["comparison"].get("stat_rows", [])],
+                                "prop_statuses": [r["status"] for r in e["comparison"].get("property_rows", [])],
+                                "rune_prop_statuses": [r["status"] for r in e["comparison"].get("rune_property_rows", [])],
+                            }
+                            for e in entries
+                        ]
+                        for fam, entries in data["families"].items()
+                    },
+                }
+
+            def _sets_structure(data: dict) -> dict:
+                return {
+                    "summary": data["summary"],
+                    "sets": [
+                        {
+                            "id": s["id"],
+                            "anchor": s["anchor"],
+                            "name_key": s["name_key"],
+                            "status": s["status"],
+                            "member_count": s["member_count"],
+                            "set_bonuses": [
+                                (b.get("is_separator"), b.get("is_full_set"), b.get("bonus_count"), b.get("status"))
+                                for b in s.get("set_bonuses", [])
+                            ],
+                            "member_anchors": [m["set_anchor"] for m in s.get("members", [])],
+                        }
+                        for s in data.get("sets", [])
+                    ],
+                }
 
             base_locale = results["enUS"]
             for other in ("deDE", "koKR"):
                 cur = results[other]
                 self.assertEqual(base_locale["routes"], cur["routes"])
                 self.assertEqual(set(base_locale["item_statuses"]), set(cur["item_statuses"]))
+                self.assertEqual(_items_structure(base_locale["items_data"]), _items_structure(cur["items_data"]))
+                self.assertEqual(_sets_structure(base_locale["sets_data"]), _sets_structure(cur["sets_data"]))
                 self.assertEqual(
                     {k: set(v) for k, v in base_locale["item_select_values"].items()},
                     {k: set(v) for k, v in cur["item_select_values"].items()},
                 )
                 self.assertEqual(base_locale["item_optgroup_codes"], cur["item_optgroup_codes"])
-                self.assertEqual(_sorted_attrs(base_locale["item_data_attrs"]), _sorted_attrs(cur["item_data_attrs"]))
                 self.assertEqual(
                     {k: set(v) for k, v in base_locale["base_select_values"].items()},
                     {k: set(v) for k, v in cur["base_select_values"].items()},
                 )
-                self.assertEqual(_sorted_attrs(base_locale["base_data_attrs"]), _sorted_attrs(cur["base_data_attrs"]))
                 self.assertEqual(
                     {k: set(v) for k, v in base_locale["rw_select_values"].items()},
                     {k: set(v) for k, v in cur["rw_select_values"].items()},
                 )
-                self.assertEqual(_sorted_attrs(base_locale["rw_data_attrs"]), _sorted_attrs(cur["rw_data_attrs"]))
                 self.assertEqual(set(base_locale["set_ids"]), set(cur["set_ids"]))
                 self.assertEqual(base_locale["gem_ids"], cur["gem_ids"])
                 self.assertEqual(base_locale["gem_hrefs"], cur["gem_hrefs"])
@@ -611,12 +664,12 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
 
             # Dummy Charm Blank & Runeword56 must be excluded even in Korean
             self.assertEqual(3, len(base_locale["item_statuses"]))
-            self.assertNotIn("빈 부적", results["koKR"]["items_html"])
-            self.assertNotIn("복수", results["koKR"]["items_html"])
+            self.assertNotIn("빈 부적", json.dumps(results["koKR"]["items_strings"], ensure_ascii=False))
+            self.assertNotIn("복수", json.dumps(results["koKR"]["items_strings"], ensure_ascii=False))
 
             # Visible labels and anchors preserve Korean localization while IDs stay ASCII/canonical
-            self.assertIn("산더의 부츠", results["koKR"]["sets_html"])
-            self.assertIn("id=\"mcauleys-folly-mcauleys-boots\"", results["koKR"]["sets_html"])
+            self.assertIn("산더의 부츠", results["koKR"]["items_strings"].values())
+            self.assertIn("mcauleys-folly-mcauleys-boots", results["koKR"]["set_ids"])
             self.assertIn("드루이드", results["koKR"]["base_select_labels"]["base-class-filter"])
             self.assertIn("dru", results["koKR"]["base_select_values"]["base-class-filter"])
             self.assertNotIn("드루이드", results["koKR"]["base_select_values"]["base-class-filter"])
