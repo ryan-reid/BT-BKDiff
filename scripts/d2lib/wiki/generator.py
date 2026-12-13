@@ -21,7 +21,6 @@ from d2lib.services import (
 )
 from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups, resolve_property_sequence
-from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.services.skills import SkillAnalyzerService
 from d2lib.services.recipes import RecipePresentationBuilder
 from d2lib.models import (
@@ -40,11 +39,7 @@ from d2lib.wiki.i18n import WikiTranslator
 from pathlib import Path
 from d2lib.wiki.builders import ItemIconExporter
 from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG, affix_function_groups
-from d2lib.wiki.comparison import (
-    affix_card_contexts,
-    skill_card_context,
-    skill_classic_context,
-)
+from d2lib.wiki.comparison import affix_card_contexts
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 D2LIB_DIR = os.path.dirname(MODULE_DIR)
@@ -146,7 +141,6 @@ class WikiContentBuilder:
         self._history = history_collector.collect()
         self._history_aliases = history_config.get("aliases", {})
         self.writer.write_text("data/item-history.json", json.dumps(self._history, ensure_ascii=True))
-        class_pages = self._load_class_pages()
         bases_report, bases_strings, history_base_groups, base_history_by_code, base_comparison_rows_by_code = self._build_bases_slice()
         items_report, items_strings, history_items_by_family, item_history_by_id = self._build_items_slice(base_comparison_rows_by_code)
         misc_report, misc_strings, history_misc_groups, gem_history_by_code = self._build_misc_slice()
@@ -164,7 +158,7 @@ class WikiContentBuilder:
 
         self._write_assets()
         family_counts = self._write_items_pages(items_report, items_strings, item_history_by_id)
-        class_entries = self._write_class_pages(class_pages)
+        class_entries, skills_payload, skills_strings, skills_strings_json = self._write_skills_pages()
         base_family_count = self._write_bases_pages(bases_report, bases_strings, base_history_by_code)
         self._write_recipe_pages(recipe_groups, recipe_pages_data)
         monster_count = self._write_bestiary_pages()
@@ -175,7 +169,22 @@ class WikiContentBuilder:
         drop_weight_count = self._write_drops_pages()
         self._write_reference_pages(reference_pages, reference_coverage)
         report_entries = self._publish_reports()
-        self._write_indexes(family_counts, class_entries, report_entries, area_count, base_family_count, recipe_groups, monster_count, misc_count, gem_rune_count, drop_weight_count, reference_pages)
+        self._write_indexes(
+            family_counts,
+            class_entries,
+            report_entries,
+            area_count,
+            base_family_count,
+            recipe_groups,
+            monster_count,
+            misc_count,
+            gem_rune_count,
+            drop_weight_count,
+            reference_pages,
+            skills_data=skills_payload,
+            skills_strings=skills_strings,
+            skills_strings_json=skills_strings_json,
+        )
         self._write_patch_notes_draft(family_counts, class_entries)
         self._write_manifest()
         return self.site
@@ -640,11 +649,6 @@ class WikiContentBuilder:
             history_items_by_family[target.family].append(hist_entry)
 
         return report, items_strings, history_items_by_family, item_history_by_id
-
-    def _load_class_pages(self) -> List[Dict[str, Any]]:
-        translator = getattr(self, "_translator", None)
-        t = translator.t if translator is not None else None
-        return SkillComparisonService(self._repo, self._retail_repo, t=t).class_pages()
 
     # ── Writers ─────────────────────────────────────────────────────────────
 
@@ -1368,72 +1372,172 @@ class WikiContentBuilder:
         )
         return family_counts
 
-    def _write_class_pages(self, class_pages: List[Dict[str, Any]]) -> List[Dict[str, str]]:
-        entries: List[Dict[str, str]] = []
+    def _build_skills_slice(self):
+        from d2lib.data.skills import load_skills_tables, resolve_skills_strings
+        from d2lib.domain.skills import compare_skills
+
+        current_tables = load_skills_tables(self._repo)
+        baseline_tables = load_skills_tables(getattr(self, "_retail_repo", None))
         analyzer = SkillAnalyzerService(self._repo, self_only=True) if getattr(self, "_repo", None) else None
-        translator_t = self._translator.t if getattr(self, "_translator", None) else None
-        class_nav = []
-        for nav_page in class_pages:
-            nav_title = nav_page["class_name"]
-            nav_slug = nav_page.get("class_slug") or slugify(nav_page.get("class_id") or nav_title)
-            class_nav.append({
-                "slug": nav_slug,
-                "name": nav_title,
-                "compact_href": WikiRoutes.route_from_output_path(WikiRoutes.class_output_path(nav_slug)),
-                "cards_href": WikiRoutes.route_from_output_path(WikiRoutes.class_cards_output_path(nav_slug)),
-            })
-        for page in class_pages:
-            title = page["class_name"]
-            class_slug = page.get("class_slug") or slugify(page.get("class_id") or title)
+        if analyzer is not None:
+            classic_by_skill, classic_eff_labels = analyzer.extract_classic_effects_and_labels()
+        else:
+            classic_by_skill, classic_eff_labels = {}, {}
+
+        report = compare_skills(
+            current_tables,
+            baseline_tables,
+            classic_by_skill=classic_by_skill,
+            calc_analyzer=analyzer,
+        )
+        skills_strings = resolve_skills_strings(
+            self._repo,
+            report.string_keys,
+            tooltip_keys=report.tooltip_keys,
+            class_records=report.class_records,
+            element_codes=report.element_codes,
+            synergy_effect_specs=report.synergy_effect_specs,
+            classic_effect_labels=classic_eff_labels,
+            string_fallbacks=dict(report.string_fallbacks),
+            fallback_repos=(getattr(self, "_retail_repo", None),),
+        )
+        return report, skills_strings
+
+    def _write_skills_pages(
+        self,
+        report=None,
+        skills_strings: Optional[Dict[str, str]] = None,
+    ) -> Tuple[List[Dict[str, str]], Dict[str, Any], Dict[str, str], str]:
+        if report is None or skills_strings is None:
+            report, skills_strings = self._build_skills_slice()
+
+        self.site.setdefault("domain_strings", {})["skills"] = skills_strings
+        skills_strings_json = json.dumps(skills_strings, ensure_ascii=False).replace("</", "<\\/")
+        payload = report.to_dict()
+
+        self.writer.write_text("data/skills.json", json.dumps(payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/skills/{self.locale}.json",
+                json.dumps(skills_strings, ensure_ascii=False),
+            )
+
+        class_nav = [
+            {
+                "class_id": cls["class_id"],
+                "slug": cls["class_slug"],
+                "name": skills_strings.get(cls["name_key"], cls["fallback_name"]),
+                "compact_href": WikiRoutes.route_from_output_path(WikiRoutes.class_output_path(cls["class_slug"])),
+                "cards_href": WikiRoutes.route_from_output_path(WikiRoutes.class_cards_output_path(cls["class_slug"])),
+            }
+            for cls in payload["classes"]
+        ]
+
+        entries: List[Dict[str, str]] = []
+        translator = getattr(self, "_translator", None)
+        for cls in payload["classes"]:
+            class_id = cls["class_id"]
+            class_slug = cls["class_slug"]
+            title = skills_strings.get(cls["name_key"], cls["fallback_name"])
             output_path = WikiRoutes.class_output_path(class_slug)
             cards_output_path = WikiRoutes.class_cards_output_path(class_slug)
             href = WikiRoutes.route_from_output_path(output_path)
-            classic = (
-                skill_classic_context(
-                    page.get("class_id") or "",
-                    analyzer,
-                    t=translator_t,
-                    tree_tabs=page.get("tree_tabs"),
-                )
-                if analyzer is not None and page.get("class_id")
-                else {"skills": [], "groups": []}
-            )
+
             self._write_page(
                 title=f"{title} | Class Skills",
                 output_path=output_path,
                 template_name="class_compact.html",
                 category="class",
-                source_files=page["source_files"],
-                page=page,
+                source_files=cls.get("source_files", []),
+                skills_data_url="data/skills.json",
+                skills_data=payload,
+                skills_strings=skills_strings,
+                skills_strings_json=skills_strings_json,
+                class_id=class_id,
+                class_slug=class_slug,
+                class_name=title,
                 class_nav=class_nav,
                 skill_view="compact",
-                classic_skills=classic["skills"],
-                classic_groups=classic["groups"],
+                skill_count=cls.get("skill_count", len(cls.get("skills", []))),
+                has_damage=bool(cls.get("has_damage")),
             )
             self._write_page(
                 title=f"{title} | Class Skills (Comparison Cards)",
                 output_path=cards_output_path,
                 template_name="class.html",
                 category="class",
-                source_files=page["source_files"],
+                source_files=cls.get("source_files", []),
+                skills_data_url="data/skills.json",
+                skills_data=payload,
+                skills_strings=skills_strings,
+                skills_strings_json=skills_strings_json,
+                class_id=class_id,
+                class_slug=class_slug,
+                class_name=title,
+                class_nav=class_nav,
+                skill_view="cards",
+                skill_count=len(cls.get("skills", [])),
+                has_damage=bool(cls.get("has_damage")),
+            )
+            skill_terms = []
+            for sk in cls.get("skills", []):
+                sname = skills_strings.get(sk["name_key"], sk["fallback_name"])
+                skill_terms.append(sname)
+                if sk.get("id") and sk["id"].casefold() != sname.casefold():
+                    skill_terms.append(sk["id"])
+            skill_count = cls.get("skill_count", len(cls.get("skills", [])))
+            entries.append({
+                "class_id": class_id,
+                "class_slug": class_slug,
+                "title": title,
+                "href": href,
+                "summary": translator.t("classes.skills_count", count=skill_count) if translator else f"{skill_count} skills",
+                "search_text": f"{title} {' '.join(skill_terms)}",
+            })
+        return entries, payload, skills_strings, skills_strings_json
+
+    def _write_class_pages(self, class_pages: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+        """Legacy navigation-only stub preserved for unit tests of class switcher links."""
+        class_nav = []
+        for nav_page in class_pages:
+            nav_title = nav_page["class_name"]
+            nav_slug = nav_page.get("class_slug") or slugify(nav_page.get("class_id") or nav_title)
+            class_nav.append({
+                "class_id": nav_page.get("class_id", ""),
+                "slug": nav_slug,
+                "name": nav_title,
+                "compact_href": WikiRoutes.route_from_output_path(WikiRoutes.class_output_path(nav_slug)),
+                "cards_href": WikiRoutes.route_from_output_path(WikiRoutes.class_cards_output_path(nav_slug)),
+            })
+        entries: List[Dict[str, str]] = []
+        for page in class_pages:
+            title = page["class_name"]
+            class_slug = page.get("class_slug") or slugify(page.get("class_id") or title)
+            self._write_page(
+                title=f"{title} | Class Skills",
+                output_path=WikiRoutes.class_output_path(class_slug),
+                template_name="class_compact.html",
+                category="class",
+                source_files=page.get("source_files", []),
+                page=page,
+                class_nav=class_nav,
+                skill_view="compact",
+                classic_skills=[],
+                classic_groups=[],
+            )
+            self._write_page(
+                title=f"{title} | Class Skills (Comparison Cards)",
+                output_path=WikiRoutes.class_cards_output_path(class_slug),
+                template_name="class.html",
+                category="class",
+                source_files=page.get("source_files", []),
                 page=page,
                 class_nav=class_nav,
                 skill_view="cards",
-                item_entries={"skill": [skill_card_context(skill, t=translator_t) for skill in page["skills"]]},
-                item_section_titles={"skill": translator_t("nav.skills") if translator_t else "Skills"},
+                item_entries={"skill": []},
+                item_section_titles={"skill": "Skills"},
             )
-            skill_terms = []
-            for skill in page["skills"]:
-                skill_terms.append(skill["name"])
-                if skill.get("id") and skill["id"].casefold() != skill["name"].casefold():
-                    skill_terms.append(skill["id"])
-            skill_count = len(classic["skills"]) if classic["skills"] else len(page["skills"])
-            entries.append({
-                "title": title,
-                "href": href,
-                "summary": self._translator.t("classes.skills_count", count=skill_count),
-                "search_text": f"{title} {' '.join(skill_terms)}",
-            })
+            entries.append({"title": title, "href": WikiRoutes.route_from_output_path(WikiRoutes.class_output_path(class_slug)), "summary": "", "search_text": title})
         return entries
 
     @staticmethod
@@ -1458,6 +1562,10 @@ class WikiContentBuilder:
         gem_rune_count: int,
         drop_weight_count: int,
         reference_pages: List[Dict[str, Any]],
+        *,
+        skills_data: Optional[Dict[str, Any]] = None,
+        skills_strings: Optional[Dict[str, str]] = None,
+        skills_strings_json: str = "{}",
     ) -> None:
         self._write_page(
             title=f"{self.new_label} Data Wiki",
@@ -1479,7 +1587,18 @@ class WikiContentBuilder:
             reports=report_entries,
         )
 
-        self._write_page(title=f"Classes | {self.new_label} Data Wiki", output_path=WikiRoutes.classes_index_output_path(), template_name="classes_index.html", category="index", source_files=[], classes=class_entries)
+        self._write_page(
+            title=f"Classes | {self.new_label} Data Wiki",
+            output_path=WikiRoutes.classes_index_output_path(),
+            template_name="classes_index.html",
+            category="index",
+            source_files=[],
+            classes=class_entries,
+            skills_data_url="data/skills.json",
+            skills_data=skills_data or {},
+            skills_strings=skills_strings or {},
+            skills_strings_json=skills_strings_json,
+        )
         self._write_page(title=f"Reports | {self.new_label} Data Wiki", output_path=WikiRoutes.reports_index_output_path(), template_name="reports_index.html", category="index", source_files=[], reports=report_entries)
 
     def _write_patch_notes_draft(

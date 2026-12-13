@@ -683,6 +683,67 @@ class MediaWikiRenderer:
         return self._table(["Base", "Quality", "Total Weight", "Candidates"], rows)
 
     def _render_class(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("skills_data"):
+            skills_data = payload["skills_data"]
+            strings = payload.get("skills_strings") or {}
+            class_id = payload.get("class_id", "")
+            cls_entry = next(
+                (c for c in skills_data.get("classes", []) if c.get("class_id") == class_id),
+                {},
+            )
+            fact_labels = {
+                "reqlevel": "Required level",
+                "maxlvl": "Maximum hard points",
+                "mana": "Mana cost",
+                "lvlmana": "Mana per level",
+                "etype": "Damage element",
+                "missile_range": "Missile range",
+                "skill_tree_page": "Skill tree page",
+                "full_damage_targets": "Full-damage targets",
+                "ally_healing": "Ally healing",
+            }
+            lines: List[str] = []
+            for skill in cls_entry.get("skills", []):
+                s_name = strings.get(skill.get("name_key", ""), skill.get("fallback_name", skill.get("id", "")))
+                lines.extend([f"== {self._text(s_name)} ==", ""])
+                o_tt = strings.get(skill.get("tooltip_old_key", ""), "") if skill.get("tooltip_old_key") else ""
+                n_tt = strings.get(skill.get("tooltip_new_key", ""), "") if skill.get("tooltip_new_key") else ""
+                base_rows: List[Dict[str, Any]] = []
+                if o_tt or n_tt:
+                    base_rows.append({"label": "In-game description", "old": o_tt, "new": n_tt})
+                for fact in skill.get("facts", []):
+                    fk = fact.get("key", "")
+                    rec_k = fact.get("record_key", "")
+                    lbl = fact_labels.get(fk, fk)
+                    if rec_k and fk in ("full_damage_targets", "ally_healing"):
+                        lbl = f"{rec_k} · {lbl}"
+                    o_v = strings.get(fact.get("old_key", ""), fact.get("old", "")) if fact.get("old_key") else fact.get("old", "")
+                    n_v = strings.get(fact.get("new_key", ""), fact.get("new", "")) if fact.get("new_key") else fact.get("new", "")
+                    base_rows.append({"label": lbl, "old": o_v, "new": n_v})
+                syn_rows = [
+                    {
+                        "label": strings.get(sr.get("skill_key", ""), sr.get("fallback_skill", "")),
+                        "old": strings.get(sr.get("old_syn_key", ""), "") if sr.get("old_syn_key") else "",
+                        "new": strings.get(sr.get("new_syn_key", ""), "") if sr.get("new_syn_key") else "",
+                    }
+                    for sr in skill.get("synergy_rows", [])
+                ]
+                for title, rows in (
+                    ("Base skill information", base_rows),
+                    ("Formulas", skill.get("formula_rows", [])),
+                    ("Synergies", syn_rows),
+                ):
+                    if rows:
+                        lines.extend([
+                            f"=== {title} ===",
+                            *self._table(
+                                ["Field", _site["old_label"], _site["new_label"]],
+                                [[row["label"], row["old"], row["new"]] for row in rows],
+                            ),
+                        ])
+                lines.append("")
+            return lines
+
         page = payload.get("page", {})
         lines = []
         for skill in page.get("skills", []):
@@ -700,6 +761,9 @@ class MediaWikiRenderer:
                         [[row["label"], row["old"], row["new"]] for row in rows])])
             lines.append("")
         return lines
+
+    def _render_class_compact(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        return self._render_class(payload, _site)
 
     def _render_generic(self, payload: Dict[str, Any]) -> List[str]:
         lines = []

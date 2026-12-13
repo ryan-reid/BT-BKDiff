@@ -356,14 +356,16 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 for tid in parsed.stamped_ids:
                     self.assertIn(tid, en_pack["s"], f"Dangling translation ID '{tid}' in {html_file}")
 
-            # Verify localized strings inside static koKR locale pack & items domain string pack.
+            # Verify localized strings inside static koKR locale pack & domain string packs.
             ko_values = set(ko_pack["s"].values())
             ko_items = json.loads(Path(out_dir, "assets", "locales", "items", "koKR.json").read_text(encoding="utf-8"))
+            ko_skills = json.loads(Path(out_dir, "assets", "locales", "skills", "koKR.json").read_text(encoding="utf-8"))
+            self.assertTrue(Path(out_dir, "data", "skills.json").is_file())
             self.assertEqual("테스트 고유", ko_items["Test Unique"])
             self.assertEqual("산더의 부츠", ko_items["McAuley's Boots"])
             self.assertEqual("수수께끼", ko_items["Runeword4"])
             self.assertEqual("산더의 어리석음", ko_items["McAuley's Folly"])
-            self.assertIn("다발 사격", ko_values)
+            self.assertIn("다발 사격", ko_skills.values())
             self.assertIn("areas.sparkly_chest", ko_pack["ui"])
 
     def test_history_comparison_locale_isolation(self):
