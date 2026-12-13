@@ -1162,6 +1162,7 @@ class TestWikiGenerator(unittest.TestCase):
             os.path.join(self.output, "assets", "locales", "areas", "enUS.json"),
             os.path.join(self.output, "data", "drop-weights.json"),
             os.path.join(self.output, "data", "drop-sources.json"),
+            os.path.join(self.output, "assets", "locales", "drops", "enUS.json"),
             os.path.join(self.output, "data", "references-affixes.json"),
             os.path.join(self.output, "data", "references-raw-coverage.json"),
             os.path.join(self.output, "data", "recipes-overview.json"),
@@ -1544,31 +1545,35 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('href="../drops/" class="is-active"', drops_page)
         self.assertNotIn('href="../drops/sources/"', drops_page)
         self.assertNotIn("Drop Sources", drops_page)
-        self.assertIn('data-search-filter="set"', drops_page)
-        self.assertIn('data-search-filter="unique"', drops_page)
-        self.assertIn('data-filter-tags="set"', drops_page)
-        self.assertIn('data-filter-tags="unique"', drops_page)
-        self.assertIn("Bright Circlet", drops_page)
-        self.assertIn("95.2%", drops_page)
-        self.assertIn("Thunder Two", drops_page)
-        self.assertIn("25.0%", drops_page)
+        self.assertIn('data-drops-filter="set"', drops_page)
+        self.assertIn('data-drops-filter="unique"', drops_page)
+        self.assertIn('data-drops-url="../data/drop-weights.json"', drops_page)
+        self.assertIn('assets/drops.js', drops_page)
         self.assertNotIn("source explorer", drops_page)
         self.assertIn("Drop Sources", drop_sources_page)
-        self.assertIn("Act Test", drop_sources_page)
-        self.assertIn("Nested Test", drop_sources_page)
-        self.assertIn("Cold Beast", drop_sources_page)
-        self.assertIn("Practice Boss", drop_sources_page)
-        self.assertIn("Diadem", drop_sources_page)
-        self.assertIn("Amethyst", drop_sources_page)
+        self.assertIn('data-drop-sources-url="../../data/drop-sources.json"', drop_sources_page)
+        self.assertIn('assets/drops.js', drop_sources_page)
 
+        with open(os.path.join(self.output, "data", "drop-weights.json"), "r", encoding="utf-8") as f:
+            drop_weights_data = json.load(f)
         with open(os.path.join(self.output, "data", "drop-sources.json"), "r", encoding="utf-8") as f:
             drop_sources_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "drops", "enUS.json"), "r", encoding="utf-8") as f:
+            drops_strings = json.load(f)
+
+        weight_groups = {g["id"]: g for g in drop_weights_data["groups"]}
+        self.assertEqual("Thunder Two", drops_strings[weight_groups["unique-7gm"]["candidates"][1]["name_key"]])
+        self.assertEqual("Bright Circlet", drops_strings[weight_groups["set-ci3"]["candidates"][0]["name_key"]])
+        self.assertAlmostEqual(95.238, weight_groups["set-ci3"]["candidates"][0]["chance"], places=2)
+
         by_tc = {row["name"]: row for row in drop_sources_data["rows"]}
         self.assertEqual(2, drop_sources_data["summary"]["total_treasure_classes"])
-        self.assertIn("Nested Test", [entry["label"] for entry in by_tc["Act Test"]["entries"]])
-        self.assertIn("Act Test", [source["name"] for source in by_tc["Nested Test"]["sources"]])
-        self.assertIn("Cold Beast", [source["name"] for source in by_tc["Act Test"]["sources"]])
-        self.assertIn("Practice Boss", [source["name"] for source in by_tc["Act Test"]["sources"]])
+        self.assertIn("Nested Test", [entry["label_key"] for entry in by_tc["Act Test"]["entries"]])
+        self.assertIn("Act Test", [source["name_key"] for source in by_tc["Nested Test"]["sources"]])
+        self.assertIn("Cold Beast", [drops_strings.get(source["name_key"], source["name_key"]) for source in by_tc["Act Test"]["sources"]])
+        self.assertIn("Practice Boss", [drops_strings.get(source["name_key"], source["name_key"]) for source in by_tc["Act Test"]["sources"]])
+        self.assertEqual("Diadem", drops_strings["base.ci3"])
+        self.assertEqual("Amethyst", drops_strings["base.gsw"])
 
         self.assertIn("References", references_page)
         self.assertIn("<h3>Affixes</h3>", references_page)
@@ -1969,22 +1974,21 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn("McAuley's Folly", sets_html)
 
         with open(os.path.join(self.output, "data", "drop-weights.json"), "r", encoding="utf-8") as f:
-            drop_groups = {group["id"]: group for group in json.load(f)}
+            drop_groups = {group["id"]: group for group in json.load(f)["groups"]}
+        with open(os.path.join(self.output, "assets", "locales", "drops", "enUS.json"), "r", encoding="utf-8") as f:
+            drops_strings = json.load(f)
         unique_group = drop_groups["unique-7gm"]
         set_group = drop_groups["set-ci3"]
-        self.assertEqual("Localized Thunder Maul", unique_group["base_name"])
-        self.assertEqual("Diadem", set_group["base_name"])
+        self.assertEqual("Localized Thunder Maul", drops_strings[unique_group["base_name_key"]])
+        self.assertEqual("Diadem", drops_strings[set_group["base_name_key"]])
         self.assertEqual(
             [("Mindrend", "Skull Splitter"), ("Thunder One", "천둥 망치")],
-            [(cand["id"], cand["name"]) for cand in unique_group["candidates"]],
+            [(cand["id"], drops_strings[cand["name_key"]]) for cand in unique_group["candidates"]],
         )
         self.assertEqual(
             [("Aldur's Gauntlet", "Aldur's Rhythm"), ("Dim Circlet", "Dim Circlet")],
-            [(cand["id"], cand["name"]) for cand in set_group["candidates"]],
+            [(cand["id"], drops_strings[cand["name_key"]]) for cand in set_group["candidates"]],
         )
-        self.assertIn("Skull Splitter", unique_group["search_text"])
-        self.assertIn("Mindrend", unique_group["search_text"])
-        self.assertIn("천둥 망치", unique_group["search_text"])
 
     def test_item_icon_exporter_derives_hd_sprite_tier_from_excel_tables(self):
         root = os.path.join(self.root, "sprite_tier_test")

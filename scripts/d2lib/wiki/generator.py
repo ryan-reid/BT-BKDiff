@@ -19,7 +19,6 @@ from d2lib.services import (
     BaseItemAnalyzerService,
     CubeAnalyzerService,
     MiscAnalyzerService,
-    DropSourceAnalyzerService,
     ReferenceAnalyzerService,
 )
 from d2lib.services.items import ItemAnalyzerService
@@ -206,8 +205,6 @@ class WikiContentBuilder:
         raw_recipes = recipe_service.analyze_raw_recipes(include_removed=False)
         recipe_pages_data = RecipePresentationBuilder(recipe_service, raw_recipes, recipe_groups).build()
 
-        drop_weight_groups = self._load_drop_weight_groups()
-        drop_source_data = self._load_drop_source_data()
         reference_pages, reference_coverage = self._load_reference_pages()
 
         self._write_assets()
@@ -223,11 +220,10 @@ class WikiContentBuilder:
         self._write_gems_runes_pages(gem_rune_groups, retail_misc_items)
         self._write_mechanics_pages()
         self._write_mercenary_pages()
-        self._write_drop_weight_pages(drop_weight_groups)
-        self._write_drop_source_pages(drop_source_data)
+        drop_weight_count = self._write_drops_pages()
         self._write_reference_pages(reference_pages, reference_coverage)
         report_entries = self._publish_reports()
-        self._write_indexes(item_entries, class_entries, report_entries, area_count, base_item_families, recipe_groups, monster_count, misc_groups, gem_rune_groups, drop_weight_groups, reference_pages)
+        self._write_indexes(item_entries, class_entries, report_entries, area_count, base_item_families, recipe_groups, monster_count, misc_groups, gem_rune_groups, drop_weight_count, reference_pages)
         self._write_patch_notes_draft(item_entries, class_entries)
         self._write_item_index_data(item_entries, items)
         self._write_manifest()
@@ -330,20 +326,6 @@ class WikiContentBuilder:
             merc_summary=payload["summary"],
             merc_strings_json=merc_strings_json,
         )
-
-    def _load_drop_weight_groups(self) -> List[Dict[str, Any]]:
-        base_names = self._drop_base_name_lookup(self._repo)
-        canon_base_names = self._drop_base_name_lookup(self._repo, canonical=True)
-        groups: List[Dict[str, Any]] = []
-        groups.extend(self._quality_drop_weight_groups(self._repo.get_excel_table("setitems"), "set", "item", base_names, repo=self._repo))
-        groups.extend(self._quality_drop_weight_groups(self._repo.get_excel_table("uniqueitems"), "unique", "code", base_names, repo=self._repo))
-        return sorted(
-            groups,
-            key=lambda row: (canon_base_names.get(row["base_code"], row["base_name"]).lower(), row["quality"], -row["max_chance"], row["base_code"]),
-        )
-
-    def _load_drop_source_data(self) -> Dict[str, Any]:
-        return DropSourceAnalyzerService(self._repo).analyze_drop_sources()
 
     def _load_reference_pages(self) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         table_names = self._available_excel_tables()
@@ -815,8 +797,39 @@ class WikiContentBuilder:
             mechanics_strings_json=mechanics_strings_json,
         )
 
-    def _write_drop_weight_pages(self, groups: List[Dict[str, Any]]) -> None:
-        self.writer.write_text("data/drop-weights.json", json.dumps(groups, indent=2))
+    def _write_drops_pages(self) -> int:
+        from d2lib.data.drops import load_drops_tables, resolve_drops_strings
+        from d2lib.domain.drops import analyze_drop_sources, analyze_drop_weights
+
+        tables = load_drops_tables(self._repo)
+        weights_report = analyze_drop_weights(tables)
+        sources_report = analyze_drop_sources(tables)
+        weights_payload = weights_report.to_dict()
+        sources_payload = sources_report.to_dict()
+
+        merged_keys = set(weights_report.string_keys) | set(sources_report.string_keys)
+        merged_chains_by_code = {
+            chain[0]: chain
+            for chain in (*sources_report.base_item_chains, *weights_report.base_item_chains)
+        }
+        drops_strings = resolve_drops_strings(
+            self._repo,
+            merged_keys,
+            base_item_chains=tuple(merged_chains_by_code.values()),
+            fallbacks=dict(weights_report.item_fallbacks),
+            fallback_repos=(self._retail_repo,),
+        )
+        self.site.setdefault("domain_strings", {})["drops"] = drops_strings
+        drops_strings_json = json.dumps(drops_strings, ensure_ascii=False).replace("</", "<\\/")
+
+        self.writer.write_text("data/drop-weights.json", json.dumps(weights_payload, indent=2))
+        self.writer.write_text("data/drop-sources.json", json.dumps(sources_payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/drops/{self.locale}.json",
+                json.dumps(drops_strings, ensure_ascii=False),
+            )
+
         self._write_page(
             title=f"Drops | {self.new_label} Wiki",
             output_path=WikiRoutes.drops_index_output_path(),
@@ -826,13 +839,13 @@ class WikiContentBuilder:
                 os.path.join(self.game_data_dir, "data", "global", "excel", fname)
                 for fname in ("uniqueitems.txt", "setitems.txt", "treasureclassex.txt")
             ],
-            groups=groups,
-            set_group_count=sum(1 for g in groups if g["quality"] == "set"),
-            unique_group_count=sum(1 for g in groups if g["quality"] == "unique"),
+            set_group_count=weights_report.summary.set_pools,
+            unique_group_count=weights_report.summary.unique_pools,
+            total_group_count=weights_report.summary.total_pools,
+            drops_weights_data=weights_payload,
+            drops_strings=drops_strings,
+            drops_strings_json=drops_strings_json,
         )
-
-    def _write_drop_source_pages(self, data: Dict[str, Any]) -> None:
-        self.writer.write_text("data/drop-sources.json", json.dumps(data, indent=2))
         self._write_page(
             title=f"Drop Sources | {self.new_label} Wiki",
             output_path=WikiRoutes.drop_sources_output_path(),
@@ -840,12 +853,17 @@ class WikiContentBuilder:
             category="index",
             source_files=[
                 os.path.join(self.game_data_dir, "data", "global", "excel", fname)
-                for fname in ("treasureclassex.txt", "monstats.txt", "superuniques.txt", "weapons.txt", "armor.txt", "misc.txt", "uniqueitems.txt", "setitems.txt")
+                for fname in (
+                    "treasureclassex.txt", "monstats.txt", "superuniques.txt",
+                    "weapons.txt", "armor.txt", "misc.txt", "uniqueitems.txt", "setitems.txt",
+                )
             ],
-            page=data,
-            summary=data.get("summary", {}),
-            rows=data.get("rows", []),
+            summary=sources_payload["summary"],
+            drops_sources_data=sources_payload,
+            drops_strings=drops_strings,
+            drops_strings_json=drops_strings_json,
         )
+        return weights_report.summary.total_pools
 
     def _write_reference_pages(self, pages: List[Dict[str, Any]], coverage: Dict[str, Any]) -> None:
         self.writer.write_text("data/references-raw-coverage.json", json.dumps(coverage, indent=2))
@@ -1385,7 +1403,7 @@ class WikiContentBuilder:
         monster_count: int,
         misc_groups: List[MiscGroupDTO],
         gem_rune_groups: List[MiscGroupDTO],
-        drop_weight_groups: List[Dict[str, Any]],
+        drop_weight_count: int,
         reference_pages: List[Dict[str, Any]],
     ) -> None:
         self._write_page(
@@ -1402,7 +1420,7 @@ class WikiContentBuilder:
             monster_count=monster_count,
             misc_count=sum(len(g["members"]) for g in misc_groups),
             gem_rune_count=sum(len(g["members"]) for g in gem_rune_groups),
-            drop_weight_count=len(drop_weight_groups),
+            drop_weight_count=drop_weight_count,
             reference_count=sum(page["slug"] != AFFIX_FUNCTIONS_SLUG for page in reference_pages) + 1,
             total_items=sum(len(entries) for entries in item_entries.values()),
             reports=report_entries,
@@ -1644,104 +1662,6 @@ class WikiContentBuilder:
             return requirements
 
         return [{"code": "", "name": str(rune_name), "icon_src": ""} for rune_name in entry.get("runes", [])]
-
-    # ── Drop weight helpers ───────────────────────────────────────────────────
-
-    @staticmethod
-    def _drop_base_name_lookup(repo: D2RepositoryProtocol, canonical: bool = False) -> Dict[str, str]:
-        lookup = resolve_canonical_string if canonical else resolve_localized_string
-        base_names: Dict[str, str] = {}
-        for table_name in ("weapons", "armor", "misc"):
-            for row in repo.get_excel_table(table_name):
-                code = str(row.get("code", "")).strip()
-                if not code:
-                    continue
-                namestr = str(row.get("namestr") or "").strip()
-                raw_name = str(row.get("name") or "").strip()
-                base_names[code] = (
-                    lookup(repo, namestr)
-                    or lookup(repo, raw_name)
-                    or raw_name
-                    or namestr
-                    or code
-                )
-        return base_names
-
-    @staticmethod
-    def _quality_drop_weight_groups(
-        rows: List[Dict[str, str]],
-        quality: str,
-        code_column: str,
-        base_names: Dict[str, str],
-        repo: Optional[D2RepositoryProtocol] = None,
-    ) -> List[Dict[str, Any]]:
-        grouped: Dict[str, List[Dict[str, Any]]] = {}
-        for row in rows:
-            if str(row.get("disabled", "")).strip() in {"1", "true", "TRUE"}:
-                continue
-            if str(row.get("spawnable", "1")).strip() == "0":
-                continue
-            code = str(row.get(code_column, "")).strip()
-            if not code:
-                continue
-            try:
-                weight = int(str(row.get("rarity", "") or "0"))
-            except ValueError:
-                weight = 0
-            if weight <= 0:
-                continue
-            raw_id = str(row.get("index") or "").strip()
-            fallback_name = raw_id or str(row.get("*ItemName") or code).strip()
-            display_name = (
-                (resolve_localized_string(repo, raw_id) if repo is not None and raw_id else "")
-                or fallback_name
-            )
-            canonical_name = (
-                (resolve_canonical_string(repo, raw_id) if repo is not None and raw_id else "")
-                or fallback_name
-            )
-            grouped.setdefault(code, []).append({
-                "id": raw_id or code,
-                "name": display_name,
-                "canonical_name": canonical_name,
-                "weight": weight,
-                "level": str(row.get("lvl", "")).strip(),
-                "level_req": str(row.get("lvl req", "")).strip(),
-            })
-
-        result: List[Dict[str, Any]] = []
-        for code, candidates in grouped.items():
-            if len(candidates) < 2:
-                continue
-            total_weight = sum(c["weight"] for c in candidates)
-            if total_weight <= 0:
-                continue
-            enriched = [
-                {
-                    **{k: v for k, v in c.items() if k != "canonical_name"},
-                    "chance": c["weight"] / total_weight * 100,
-                    "chance_display": f"{c['weight'] / total_weight * 100:.1f}%",
-                }
-                for c in sorted(candidates, key=lambda r: (-r["weight"], r["canonical_name"].lower(), r["id"].lower()))
-            ]
-            candidate_terms: List[str] = []
-            for candidate in enriched:
-                candidate_terms.append(candidate["name"])
-                if candidate["id"] and candidate["id"].casefold() != candidate["name"].casefold():
-                    candidate_terms.append(candidate["id"])
-            result.append({
-                "id": f"{quality}-{slugify(code)}",
-                "quality": quality,
-                "quality_label": quality.title(),
-                "base_code": code,
-                "base_name": base_names.get(code, code),
-                "candidate_count": len(enriched),
-                "total_weight": total_weight,
-                "max_chance": max(c["chance"] for c in enriched),
-                "candidates": enriched,
-                "search_text": " ".join([quality, code, base_names.get(code, code), *candidate_terms]),
-            })
-        return result
 
     @staticmethod
     def _drop_base_lookup(repo: D2Repository) -> Dict[str, Dict[str, Any]]:
