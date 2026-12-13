@@ -16,7 +16,6 @@ from d2lib.repository import (
 )
 from d2lib.services import (
     PropertyResolverService,
-    BaseItemAnalyzerService,
     CubeAnalyzerService,
     ReferenceAnalyzerService,
 )
@@ -27,7 +26,6 @@ from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.services.skills import SkillAnalyzerService
 from d2lib.services.recipes import RecipePresentationBuilder
 from d2lib.models import (
-    BaseItemFamilyDTO,
     CubeRecipeGroupDTO,
     MiscGroupDTO,
     SetFamilyDTO,
@@ -57,7 +55,6 @@ from d2lib.wiki.comparison import (
     rune_property_comparison_rows,
     rune_property_occurrence_map,
     item_comparison_context,
-    base_item_comparison_context,
     set_bonus_comparison,
 )
 from d2lib.wiki.item_helpers import (
@@ -188,11 +185,9 @@ class WikiContentBuilder:
             assign_disambiguated_identities(items.get(family, []), old_items.get(family, []), family)
         old_item_index = self._index_items(old_items)
         class_pages = self._load_class_pages()
-        base_item_families = self._load_base_item_families()
-        base_item_lookup = {item["code"]: item for family in base_item_families for item in family["members"]}
-        retail_base_items = self._load_retail_base_items()
+        bases_report, bases_strings, history_base_groups, base_history_by_code, base_comparison_rows_by_code = self._build_bases_slice()
         misc_report, misc_strings, history_misc_groups, gem_history_by_code = self._build_misc_slice()
-        write_history_comparisons(history_collector, self._history, self._repo, items, base_item_families,
+        write_history_comparisons(history_collector, self._history, self._repo, items, history_base_groups,
                                   history_misc_groups, self.writer, self.old_label, new_label=self.new_label,
                                   shared=self._shared_revisions)
 
@@ -205,11 +200,11 @@ class WikiContentBuilder:
         reference_pages, reference_coverage = self._load_reference_pages()
 
         self._write_assets()
-        item_entries = self._write_item_pages(items, old_item_index, base_item_lookup, retail_base_items)
+        item_entries = self._write_item_pages(items, old_item_index, base_comparison_rows_by_code)
         class_entries = self._write_class_pages(class_pages)
         self._write_runeword_index_page(items["runeword"], item_entries["runeword"], old_item_index)
-        self._write_set_index_page(items["set"], old_item_index["set"], base_item_lookup, retail_base_items)
-        self._write_base_item_pages(base_item_families, retail_base_items)
+        self._write_set_index_page(items["set"], old_item_index["set"], base_comparison_rows_by_code)
+        base_family_count = self._write_bases_pages(bases_report, bases_strings, base_history_by_code)
         self._write_recipe_pages(recipe_groups, recipe_pages_data)
         monster_count = self._write_bestiary_pages()
         area_count = self._write_areas_pages()
@@ -219,7 +214,7 @@ class WikiContentBuilder:
         drop_weight_count = self._write_drops_pages()
         self._write_reference_pages(reference_pages, reference_coverage)
         report_entries = self._publish_reports()
-        self._write_indexes(item_entries, class_entries, report_entries, area_count, base_item_families, recipe_groups, monster_count, misc_count, gem_rune_count, drop_weight_count, reference_pages)
+        self._write_indexes(item_entries, class_entries, report_entries, area_count, base_family_count, recipe_groups, monster_count, misc_count, gem_rune_count, drop_weight_count, reference_pages)
         self._write_patch_notes_draft(item_entries, class_entries)
         self._write_item_index_data(item_entries, items)
         self._write_manifest()
@@ -227,12 +222,122 @@ class WikiContentBuilder:
 
     # ── Data loaders ────────────────────────────────────────────────────────
 
-    def _load_base_item_families(self) -> List[BaseItemFamilyDTO]:
-        return BaseItemAnalyzerService(self._repo, self._item_data.resolver).analyze_base_items()
+    def _build_bases_slice(self):
+        from d2lib.data.bases import load_bases_tables, resolve_bases_strings
+        from d2lib.domain.bases import compare_bases
 
-    def _load_retail_base_items(self) -> Dict[str, Any]:
-        retail_families = BaseItemAnalyzerService(self._retail_repo, self._retail_item_data.resolver).analyze_base_items()
-        return {item["code"]: item for f in retail_families for item in f["members"]}
+        current_tables = load_bases_tables(self._repo)
+        baseline_tables = load_bases_tables(self._retail_repo)
+        report = compare_bases(current_tables, baseline_tables)
+
+        cur_resolver = self._item_data.resolver if hasattr(self, "_item_data") else PropertyResolverService(self._repo)
+        ret_resolver = (
+            self._retail_item_data.resolver
+            if hasattr(self, "_retail_item_data")
+            else (PropertyResolverService(self._retail_repo) if self._retail_repo is not None else cur_resolver)
+        )
+        if not hasattr(self, "_taxonomy"):
+            from d2lib.services.item_types import ItemTypeTaxonomy
+            self._taxonomy = ItemTypeTaxonomy(self._repo)
+
+        current_fx_keys = {
+            fx_key
+            for fam in report.families
+            for member in fam.members
+            for fx_key in (
+                *member.inherent_fx_keys,
+                *member.auto_prefix_fx_keys,
+                *member.quality_bonus_fx_keys,
+            )
+        }
+        fx_current = [(k, p) for k, p in report.fx_specs if k in current_fx_keys]
+        fx_baseline_only = [(k, p) for k, p in report.fx_specs if k not in current_fx_keys]
+
+        def _make_prop_resolver(res):
+            return lambda raw_props: [
+                dto["resolved_text"]
+                for dto in resolve_property_sequence(res, raw_props)
+                if dto.get("resolved_text")
+            ]
+
+        all_type_codes = {
+            code
+            for fam in report.families
+            for member in fam.members
+            for code in (member.type_code, *member.visible_type_codes)
+            if code
+        }
+        bases_strings = resolve_bases_strings(
+            self._repo,
+            report.string_keys,
+            type_codes=all_type_codes,
+            loot_category_specs=report.loot_category_specs,
+            fx_specs=fx_current,
+            resolve_props=_make_prop_resolver(cur_resolver),
+            resolve_type_label=self._taxonomy.label,
+            fallback_repos=(self._retail_repo,),
+        )
+        if fx_baseline_only:
+            baseline_fx_strings = resolve_bases_strings(
+                self._retail_repo or self._repo,
+                (),
+                fx_specs=fx_baseline_only,
+                resolve_props=_make_prop_resolver(ret_resolver),
+            )
+            for fx_key, _ in fx_baseline_only:
+                if fx_key in baseline_fx_strings:
+                    bases_strings[fx_key] = baseline_fx_strings[fx_key]
+
+        history_artifact = getattr(self, "_history", {"items": {}})
+        history_aliases = getattr(self, "_history_aliases", {})
+        base_history_by_code: Dict[str, Dict[str, Any]] = {}
+        history_base_groups: List[Dict[str, Any]] = []
+        for fam in report.families:
+            members_for_history = []
+            for member in fam.members:
+                record = item_history(history_artifact, "base", {"code": member.code}, history_aliases)
+                base_history_by_code[member.code] = record
+                members_for_history.append({
+                    "code": member.code,
+                    "name": bases_strings.get(member.name_key, member.fallback_name),
+                    "history": record,
+                })
+            history_base_groups.append({"members": members_for_history})
+
+        base_comparison_rows_by_code = {
+            code: self._format_item_base_comparison_rows(comp.stat_rows)
+            for code, comp in report.all_member_comparisons.items()
+        }
+
+        return report, bases_strings, history_base_groups, base_history_by_code, base_comparison_rows_by_code
+
+    @staticmethod
+    def _format_item_base_comparison_rows(stat_rows: Any) -> List[Dict[str, str]]:
+        labels_by_key = {
+            "defense": "Def",
+            "one_hand_damage": "One-Hand Damage",
+            "smite_damage": "Smite Damage",
+            "kick_damage": "Kick Damage",
+            "two_hand_damage": "Two-Hand Damage",
+            "throw_damage": "Throw Damage",
+            "max_sockets": "Max Sockets",
+        }
+        formatted: List[Dict[str, str]] = []
+        for row in stat_rows:
+            key = row.get("key") if isinstance(row, dict) else getattr(row, "key", None)
+            if key not in labels_by_key:
+                continue
+            old_v = row.get("old") if isinstance(row, dict) else getattr(row, "old", None)
+            new_v = row.get("new") if isinstance(row, dict) else getattr(row, "new", None)
+            status = row.get("status", "same") if isinstance(row, dict) else getattr(row, "status", "same")
+            formatted.append({
+                "key": key,
+                "label": labels_by_key[key],
+                "old": old_v if old_v is not None else "",
+                "new": new_v if new_v is not None else "",
+                "status": status,
+            })
+        return formatted
 
     def _build_misc_slice(self):
         from d2lib.data.misc import load_misc_tables, resolve_misc_strings
@@ -577,54 +682,69 @@ class WikiContentBuilder:
             if os.path.isfile(source_path):
                 self.writer.copy_asset(source_path, f"assets/{filename}")
 
-    def _write_base_item_pages(self, families: List[BaseItemFamilyDTO], retail_items: Dict[str, Any]) -> None:
+    @staticmethod
+    def _compact_history(raw_hist: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        hist = raw_hist or {}
+        rev_path = str(hist.get("revisions_path") or "")
+        summary: Dict[str, Any] = {
+            "coverage": hist.get("coverage", "unavailable"),
+            "events_count": len(hist.get("events") or []),
+            "gaps_count": len(hist.get("gaps") or []),
+            "revisions_file": os.path.basename(rev_path) if rev_path else "",
+        }
+        for event_key in ("first", "last_change"):
+            ev = hist.get(event_key)
+            summary[event_key] = (
+                {
+                    k: ev[k]
+                    for k in ("timestamp", "date", "short_commit", "url", "release")
+                    if k in ev
+                }
+                if ev
+                else None
+            )
+        return summary
+
+    def _write_bases_pages(
+        self,
+        report=None,
+        bases_strings: Optional[Dict[str, str]] = None,
+        base_history_by_code: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> int:
+        if report is None or bases_strings is None or base_history_by_code is None:
+            report, bases_strings, _, base_history_by_code, _ = self._build_bases_slice()
+
+        if not hasattr(self, "_taxonomy"):
+            from d2lib.services.item_types import ItemTypeTaxonomy
+            self._taxonomy = ItemTypeTaxonomy(self._repo)
+
+        self.site.setdefault("domain_strings", {})["bases"] = bases_strings
+        bases_strings_json = json.dumps(bases_strings, ensure_ascii=False).replace("</", "<\\/")
+
+        payload = report.to_dict()
         icon_exporter = self._get_icon_exporter()
-        icon_exporter.attach_base_item_icons(families)
+        for family in payload["families"]:
+            for member in family["members"]:
+                member["icon_src"] = icon_exporter.export_icon(
+                    output_key=str(member.get("code", "") or member.get("icon_key", "")),
+                    item_code=str(member.get("code", "")),
+                    icon_key=str(member.get("icon_key", "")),
+                )
+                member["history"] = self._compact_history(base_history_by_code.get(member["code"]))
 
-        for family in families:
-            for item in family["members"]:
-                old_item = retail_items.get(item["code"])
-                item["comparison"] = base_item_comparison_context(item, old_item)
-                item["href"] = ""
-                item["history"] = item_history(self._history, "base", item, self._history_aliases)
+        self.writer.write_text("data/bases.json", json.dumps(payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/bases/{self.locale}.json",
+                json.dumps(bases_strings, ensure_ascii=False),
+            )
 
-        max_base_sockets = max(
-            (int(item.get("sockets") or 0) for family in families for item in family["members"]),
-            default=0,
-        )
-        base_group_labels: Dict[str, str] = {}
-        base_class_labels: Dict[str, str] = {}
-        canon_class_labels: Dict[str, str] = {}
-        for family in families:
-            g_key = str(family.get("group_key") or slugify(family["group"])).strip().lower()
-            base_group_labels.setdefault(g_key, str(family["group"]))
-            for item in family["members"]:
-                if item.get("class_restriction_code"):
-                    code = str(item["class_restriction_code"]).strip().lower()
-                    base_class_labels.setdefault(code, str(item.get("class_restriction") or code))
-                    canon_class_labels.setdefault(code, resolve_canonical_string(self._repo, code) or code)
-                if item.get("staffmod_class_code"):
-                    code = str(item["staffmod_class_code"]).strip().lower()
-                    base_class_labels.setdefault(code, str(item.get("staffmod_class") or code))
-                    canon_class_labels.setdefault(code, resolve_canonical_string(self._repo, code) or code)
-            if not family.get("class_codes"):
-                for tag in family["class_tags"]:
-                    slug = slugify(tag)
-                    base_class_labels.setdefault(slug, tag)
-                    canon_class_labels.setdefault(slug, slug)
-
+        canon_class_labels = {
+            code: resolve_canonical_string(self._repo, code) or code
+            for code in report.class_codes
+        }
         hidden_type_codes = {"ac5", "clas"} | self._taxonomy.redundant_root_type_codes()
-        base_type_labels: Dict[str, str] = {}
-        for family in families:
-            for item in family["members"]:
-                for code in item["type_codes"]:
-                    clean_code = str(code).strip()
-                    if not clean_code or clean_code in hidden_type_codes:
-                        continue
-                    base_type_labels.setdefault(
-                        clean_code,
-                        self._taxonomy.label(clean_code) or clean_code,
-                    )
+        base_type_codes = [c for c in report.type_codes if c and c not in hidden_type_codes]
 
         self._write_page(
             title=f"Base Items | {self.new_label} Wiki",
@@ -638,30 +758,43 @@ class WikiContentBuilder:
                 os.path.join(self.game_data_dir, "data", "global", "excel", "automagic.txt"),
                 os.path.join(self.game_data_dir, "data", "global", "excel", "qualityitems.txt"),
             ],
-            families=families,
+            bases_data=payload,
+            bases_strings=bases_strings,
+            bases_strings_json=bases_strings_json,
+            base_family_count=len(report.families),
             loot_groups=self._taxonomy.loot_group_options(include_accessories=False),
             base_groups=[
-                {"key": key, "label": base_group_labels[key]}
-                for key in sorted(base_group_labels)
+                {"key": key, "label": bases_strings.get(f"group.{key}", key.title())}
+                for key in report.groups
             ],
             base_classes=[
-                {"code": code, "label": label}
-                for code, label in sorted(
-                    base_class_labels.items(),
-                    key=lambda pair: (canon_class_labels.get(pair[0], pair[0]).casefold(), pair[0]),
+                {"code": code, "label": bases_strings.get(f"class.{code}", code)}
+                for code in sorted(
+                    report.class_codes,
+                    key=lambda code: (canon_class_labels.get(code, code).casefold(), code),
                 )
             ],
-            base_tier_options=BaseItemAnalyzerService.tier_options(families),
-            base_speed_options=BaseItemAnalyzerService.speed_options(families),
-            base_socket_options=list(range(1, max_base_sockets + 1)),
+            base_tier_options=[
+                {"key": key, "label": bases_strings.get(f"tier.{key}", key.title())}
+                for key in report.tier_keys
+            ],
+            base_speed_options=[
+                {"key": str(speed), "label": str(speed)}
+                for speed in report.speeds
+            ],
+            base_socket_options=list(range(1, report.max_sockets + 1)),
             base_type_categories=[
-                {"code": code, "label": label}
-                for code, label in sorted(
-                    base_type_labels.items(),
-                    key=lambda pair: ((self._taxonomy.canonical_label(pair[0]) or pair[0]).casefold(), pair[0]),
+                {
+                    "code": code,
+                    "label": bases_strings.get(f"type.{code.lower()}", self._taxonomy.label(code) or code),
+                }
+                for code in sorted(
+                    base_type_codes,
+                    key=lambda code: ((self._taxonomy.canonical_label(code) or code).casefold(), code),
                 )
             ],
         )
+        return len(report.families)
 
     def _write_recipe_pages(self, groups: List[CubeRecipeGroupDTO], recipe_pages: Dict[str, Any]) -> None:
         self.writer.write_text("data/recipes-overview.json", json.dumps(recipe_pages["overview"], indent=2))
@@ -811,26 +944,7 @@ class WikiContentBuilder:
         for group in gems_payload["groups"]:
             for member in group["members"]:
                 member["icon_src"] = icon_by_code.get(member["code"], "")
-                raw_hist = gem_history_by_code.get(member["code"]) or {}
-                rev_path = str(raw_hist.get("revisions_path") or "")
-                hist_summary: Dict[str, Any] = {
-                    "coverage": raw_hist.get("coverage", "unavailable"),
-                    "events_count": len(raw_hist.get("events") or []),
-                    "gaps_count": len(raw_hist.get("gaps") or []),
-                    "revisions_file": os.path.basename(rev_path) if rev_path else "",
-                }
-                for event_key in ("first", "last_change"):
-                    ev = raw_hist.get(event_key)
-                    hist_summary[event_key] = (
-                        {
-                            k: ev[k]
-                            for k in ("timestamp", "date", "short_commit", "url", "release")
-                            if k in ev
-                        }
-                        if ev
-                        else None
-                    )
-                member["history"] = hist_summary
+                member["history"] = self._compact_history(gem_history_by_code.get(member["code"]))
 
         self.writer.write_text("data/misc.json", json.dumps(materials_payload, indent=2))
         self.writer.write_text("data/gems-runes.json", json.dumps(gems_payload, indent=2))
@@ -1099,8 +1213,7 @@ class WikiContentBuilder:
         self,
         items: Dict[str, List[Dict[str, Any]]],
         old_item_index: Dict[str, Dict[str, Dict[str, Any]]],
-        base_item_lookup: Dict[str, Any],
-        retail_base_items: Dict[str, Any],
+        base_comparison_rows_by_code: Dict[str, List[Dict[str, str]]],
     ) -> Dict[str, List[Dict[str, str]]]:
         page_entries: Dict[str, List[Dict[str, str]]] = {family: [] for family in ITEM_FAMILIES}
         icon_exporter = self._get_icon_exporter()
@@ -1138,7 +1251,7 @@ class WikiContentBuilder:
                 if family in ("unique", "set"):
                     raw_row = entry.get("raw_row", {})
                     base_code = raw_row.get("code" if family == "unique" else "item", "")
-                    base_stats = self._base_comparison_rows(base_item_lookup.get(base_code), retail_base_items.get(base_code))
+                    base_stats = [dict(row) for row in base_comparison_rows_by_code.get(base_code, ())]
                 runes = [
                     {
                         "name": str(rune.get("name", "")).strip(),
@@ -1423,8 +1536,7 @@ class WikiContentBuilder:
         self,
         sets: List[Dict[str, Any]],
         old_item_index: Dict[str, Dict[str, Any]],
-        base_item_lookup: Dict[str, Any],
-        retail_base_items: Dict[str, Any],
+        base_comparison_rows_by_code: Dict[str, List[Dict[str, str]]],
     ) -> None:
         set_families: Dict[str, List[Dict[str, Any]]] = {}
         for item in sets:
@@ -1456,9 +1568,7 @@ class WikiContentBuilder:
                 item["comparison"] = item_comparison_context(item, "set", old_item, t=self._translator.t)
                 item["summary"] = item_summary(item, "set", t=self._translator.t)
                 base_code = item.get("raw_row", {}).get("item", "")
-                item["base_stats"] = self._base_comparison_rows(
-                    base_item_lookup.get(base_code), retail_base_items.get(base_code)
-                )
+                item["base_stats"] = [dict(row) for row in base_comparison_rows_by_code.get(base_code, ())]
 
             bonus_diffs = set_bonus_comparison(set_id, bk_set_row, rt_set_row, resolver_bk, resolver_rt)
             status = (
@@ -1503,7 +1613,7 @@ class WikiContentBuilder:
         class_entries: List[Dict[str, str]],
         report_entries: List[Dict[str, str]],
         area_count: int,
-        base_item_families: List[BaseItemFamilyDTO],
+        base_family_count: int,
         recipe_groups: List[CubeRecipeGroupDTO],
         monster_count: int,
         misc_count: int,
@@ -1520,7 +1630,7 @@ class WikiContentBuilder:
             item_counts={family: len(item_entries[family]) for family in ITEM_FAMILIES},
             class_count=len(class_entries),
             area_count=area_count,
-            base_family_count=len(base_item_families),
+            base_family_count=base_family_count,
             recipe_count=sum(len(g["recipes"]) for g in recipe_groups),
             monster_count=monster_count,
             misc_count=misc_count,
@@ -1711,27 +1821,6 @@ class WikiContentBuilder:
         self.manifest.append({"title": title, "path": WikiRoutes.route_from_output_path(output_path), "category": category, "sources": normalized_sources})
 
     # ── Item page context (needs instance state) ─────────────────────────────
-
-    def _base_comparison_rows(
-        self,
-        bk_base: Dict[str, Any],
-        retail_base: Optional[Dict[str, Any]],
-    ) -> List[Dict[str, str]]:
-        labels_by_key = {
-            "defense": "Def",
-            "one_hand_damage": "One-Hand Damage",
-            "smite_damage": "Smite Damage",
-            "kick_damage": "Kick Damage",
-            "two_hand_damage": "Two-Hand Damage",
-            "throw_damage": "Throw Damage",
-            "max_sockets": "Max Sockets",
-        }
-        comparison = base_item_comparison_context(bk_base or {}, retail_base or {})
-        return [
-            {**row, "label": labels_by_key[row["key"]]}
-            for row in comparison["stat_rows"]
-            if row.get("key") in labels_by_key
-        ]
 
     def _rune_property_rows(
         self,

@@ -1,6 +1,12 @@
 from __future__ import annotations
-import re
 from typing import List, Dict, Optional, Any, Sequence, Tuple, Union
+from d2lib.data.bases import load_bases_tables, parse_base_item_row
+from d2lib.domain.bases import (
+    BaseItemAnalysis,
+    RawModGroup,
+    analyze_base_families,
+    analyze_base_item,
+)
 from d2lib.repository import (
     D2Repository,
     D2RepositoryProtocol,
@@ -309,333 +315,196 @@ class ItemAnalyzerService:
         }
 
 class BaseItemAnalyzerService:
+    """Compatibility facade delegating base-item parsing and math to Backend/Business."""
+
     TIER_STRING_KEYS: Dict[str, str] = {
         "normal": "LootFilterNormalQuality",
         "exceptional": "LootFilterExceptionalQuality",
         "elite": "LootFilterEliteQuality",
     }
 
-    def __init__(self, repo: D2RepositoryProtocol, resolver: PropertyResolverService):
+    def __init__(self, repo: D2RepositoryProtocol, resolver: Optional[PropertyResolverService]):
         self.repo = repo
         self.resolver = resolver
-        self.armor = repo.get_excel_table('armor')
-        self.weapons = repo.get_excel_table('weapons')
-        self.item_types = {row['Code']: row for row in repo.get_excel_table('itemtypes')}
+        self._tables = load_bases_tables(repo)
+        self._item_types_by_code = {t.code: t for t in self._tables.item_types}
+        self._automagic_by_group: Dict[str, List[Any]] = {}
+        for rec in self._tables.automagic:
+            if rec.group:
+                self._automagic_by_group.setdefault(rec.group, []).append(rec)
         self.taxonomy = ItemTypeTaxonomy(repo)
-        self.automagic = repo.get_excel_table('automagic')
-        self.quality_items = repo.get_excel_table('qualityitems')
         _, self.class_names = get_class_name_maps(repo)
 
     def analyze_base_items(self) -> List[BaseItemFamilyDTO]:
         families: List[BaseItemFamilyDTO] = []
-        seen_codes = set()
+        for fam in analyze_base_families(self._tables):
+            items_dto = [self._analysis_to_dto(member) for member in fam.members]
+            if not items_dto:
+                continue
+            group = self.taxonomy.group_label(fam.group_key)
+            class_tags = self._family_class_tags(items_dto)
+            families.append({
+                "name": items_dto[0]["name"],
+                "group": group,
+                "group_key": fam.group_key,
+                "summary": self._family_summary(items_dto, group, class_tags, fam.max_sockets),
+                "class_tags": class_tags,
+                "class_codes": list(fam.class_codes),
+                "max_sockets": fam.max_sockets,
+                "search_text": self._family_search_text(items_dto, group, class_tags),
+                "members": items_dto,
+            })
 
-        # Link families using normcode, ubercode, ultracode
-        all_items = self.armor + self.weapons
-        code_to_item = {row['code']: row for row in all_items if row.get('code')}
-
-        def _is_spawnable_base(base_row: Dict[str, str]) -> bool:
-            quest_flag = str(base_row.get('quest', '') or '').strip()
-            if quest_flag and quest_flag != '0':
-                return False
-            if 'spawnable' in base_row and str(base_row.get('spawnable', '') or '').strip() != '1':
-                return False
-            return True
-
-        for row in all_items:
-            code = row.get('code')
-            if not code or code in seen_codes or not _is_spawnable_base(row): continue
-
-            # Determine if this is a family head (Normal version)
-            norm_code = row.get('normcode')
-            if norm_code and norm_code != code and norm_code in code_to_item:
-                continue # This is an exceptional or elite, we'll find it via its normal version
-
-            family_members = [code]
-            for upgrade_key in ('ubercode', 'ultracode'):
-                upgrade_code = str(row.get(upgrade_key, '') or '').strip()
-                if not upgrade_code or upgrade_code not in code_to_item:
-                    continue
-                if upgrade_code in seen_codes:
-                    continue
-                upgrade_row = code_to_item[upgrade_code]
-                if not _is_spawnable_base(upgrade_row):
-                    continue
-                upgrade_norm = str(upgrade_row.get('normcode', '') or '').strip()
-                if upgrade_norm and upgrade_norm != code and upgrade_norm in code_to_item:
-                    continue
-                family_members.append(upgrade_code)
-
-            items_dto = []
-            for i, m_code in enumerate(family_members):
-                seen_codes.add(m_code)
-                tier_key = ("normal", "exceptional", "elite")[i] if i < 3 else "unknown"
-                items_dto.append(self._analyze_item(code_to_item[m_code], tier_key))
-
-            if items_dto:
-                group_key = self._family_group_key(items_dto)
-                group = self.taxonomy.group_label(group_key)
-                class_codes = self._family_class_codes(items_dto)
-                class_tags = self._family_class_tags(items_dto)
-                max_sockets = max(item["sockets"] for item in items_dto)
-                families.append({
-                    "name": items_dto[0]["name"],
-                    "group": group,
-                    "group_key": group_key,
-                    "summary": self._family_summary(items_dto, group, class_tags, max_sockets),
-                    "class_tags": class_tags,
-                    "class_codes": class_codes,
-                    "max_sockets": max_sockets,
-                    "search_text": self._family_search_text(items_dto, group, class_tags),
-                    "members": items_dto
-                })
-
-        return sorted(families, key=lambda x: ((x["members"][0].get("canonical_name") or x["name"]).casefold(), x["members"][0]["code"]))
+        return sorted(
+            families,
+            key=lambda x: ((x["members"][0].get("canonical_name") or x["name"]).casefold(), x["members"][0]["code"]),
+        )
 
     def _analyze_item(self, row: Dict[str, str], tier: str) -> BaseItemDTO:
-        code = row['code']
-        name_str = row.get('namestr') or row.get('name')
-        name = self.repo.get_string(name_str) or name_str
-        canonical_name = resolve_canonical_string(self.repo, name_str or "") or row.get('name') or name_str or code
+        parsed = parse_base_item_row(row)
+        if parsed is None:
+            raise ValueError("Base item row is missing 'code'")
+        analysis = analyze_base_item(
+            parsed,
+            tier,
+            self._tables,
+            item_types_by_code=self._item_types_by_code,
+            automagic_by_group=self._automagic_by_group,
+        )
+        return self._analysis_to_dto(analysis, raw_row=row)
 
-        type_code = row.get('type', '')
-        item_type = self.item_types.get(type_code, {})
-        type_name = self.taxonomy.label(type_code) if type_code else ''
-        item_type_chain = self.taxonomy.chain(type_code, row.get('type2', ''))
-        type_categories = self._type_categories_for_item_type_chain(item_type_chain)
-        loot_category_key = self.taxonomy.ui_category_code(row) or "other"
-        class_restriction_code = self._class_restriction_code_for_item_type(item_type_chain)
-        class_restriction = self.class_names.get(class_restriction_code, class_restriction_code) if class_restriction_code else ""
-        staffmod_class_code = self._staffmod_class_code_for_item_type(item_type_chain)
-        staffmod_class = self.class_names.get(staffmod_class_code, staffmod_class_code) if staffmod_class_code else ""
+    def _analysis_to_dto(
+        self,
+        analysis: BaseItemAnalysis,
+        *,
+        raw_row: Optional[Dict[str, str]] = None,
+    ) -> BaseItemDTO:
+        name = self.repo.get_string(analysis.name_key) or analysis.name_key or analysis.code
+        canonical_name = (
+            resolve_canonical_string(self.repo, analysis.name_key)
+            or analysis.fallback_name
+            or analysis.code
+        )
+        type_name = self.taxonomy.label(analysis.type_code) if analysis.type_code else ""
+        type_categories = self._type_categories_for_item_type_chain(analysis.visible_type_codes)
+        loot_row = (
+            raw_row
+            if raw_row is not None
+            else {"type": analysis.type_code, "type2": ""}
+        )
+        loot_category = self.taxonomy.category(loot_row) if raw_row is not None else (
+            self.taxonomy.category_label(analysis.loot_category_key)
+            if analysis.loot_category_key != "other"
+            else "Other"
+        )
+        class_restriction = (
+            self.class_names.get(analysis.class_restriction_code, analysis.class_restriction_code)
+            if analysis.class_restriction_code
+            else ""
+        )
+        staffmod_class = (
+            self.class_names.get(analysis.staffmod_class_code, analysis.staffmod_class_code)
+            if analysis.staffmod_class_code
+            else ""
+        )
 
-        # Sockets
-        base_sockets = int(row.get('gemsockets', '0') or '0')
-        type_sockets = [
-            int(item_type.get('MaxSockets1', '0') or '0'),
-            int(item_type.get('MaxSockets2', '0') or '0'),
-            int(item_type.get('MaxSockets3', '0') or '0')
-        ]
-        thresholds = [
-            int(item_type.get('MaxSocketsLevelThreshold1') or item_type.get('MaxSocketsLevelThresholdOne') or '25'),
-            int(item_type.get('MaxSocketsLevelThreshold2') or item_type.get('MaxSocketsLevelThresholdTwo') or '40'),
-        ]
-
-        max_sockets_by_ilvl = {
-            f"1-{thresholds[0]}": min(base_sockets, type_sockets[0]) if type_sockets[0] > 0 else base_sockets,
-            f"{thresholds[0]+1}-{thresholds[1]}": min(base_sockets, type_sockets[1]) if type_sockets[1] > 0 else base_sockets,
-            f"{thresholds[1]+1}+": min(base_sockets, type_sockets[2]) if type_sockets[2] > 0 else base_sockets
-        }
-
-        # Auto Prefix
-        auto_prefix_stats = []
-        auto_prefix_mod_groups: List[List[Tuple[str, str, str, str]]] = []
-        auto_prefix_id = row.get('auto prefix')
-        if auto_prefix_id and auto_prefix_id != '0':
-            prefix_rows = self._find_automagic_by_group(auto_prefix_id)
-            seen_stats = set()
-            for p_row in prefix_rows:
-                if not self._automagic_row_applies_to_item_type(p_row, item_type_chain):
-                    continue
-                for i in range(1, 4):
-                    p_code = p_row.get(f'mod{i}code')
-                    if p_code and p_code != 'xxx':
-                        p_param = p_row.get(f'mod{i}param', '')
-                        p_min = p_row.get(f'mod{i}min', '')
-                        p_max = p_row.get(f'mod{i}max', '')
-                        auto_prefix_mod_groups.append([(p_code, p_param, p_min, p_max)])
-                        res = self.resolver.resolve_property(p_code, p_param, p_min, p_max)
-                        stat_text = res['resolved_text']
-                        if stat_text and stat_text not in seen_stats:
-                            auto_prefix_stats.append(stat_text)
-                            seen_stats.add(stat_text)
-
-        inherent_stats = self._inherent_stats_for_item_type(item_type_chain)
-        quality_bonus_stats, quality_bonus_mod_groups = self._quality_bonus_stats_and_mods_for_item_type(item_type_chain)
-        auto_prefix_summary = self._collapse_structured_mods(auto_prefix_mod_groups)
-        quality_bonus_summary = self._collapse_structured_mods(quality_bonus_mod_groups)
-
-        def to_int(v):
-            try: return int(v) if v else 0
-            except: return 0
-
-        speed = to_int(row.get('speed'))
-        two_handed_only = row.get('2handed') == '1' and row.get('1or2handed') != '1'
-        type_code_set = set(item_type_chain)
-        if 'minac' in row:
-            damage_kind = "smite" if type_code_set & {"shld", "shie", "ashd"} else "kick" if "boot" in type_code_set else ""
-        else:
-            damage_kind = "weapon"
-        tier_key = str(tier or "normal").strip().lower()
-        tier_label = self.tier_label(self.repo, tier_key)
+        inherent_stats = self._resolve_inherent_stats(analysis.inherent_mods)
+        auto_prefix_stats = self._resolve_mod_group_list(analysis.auto_prefix_raw_mods)
+        auto_prefix_summary = self._resolve_mod_group_list(analysis.auto_prefix_collapsed_mods)
+        quality_bonus_stats = self._resolve_mod_group_list(analysis.quality_bonus_raw_mods)
+        quality_bonus_summary = self._resolve_mod_group_list(analysis.quality_bonus_collapsed_mods)
 
         return {
-            "code": code,
+            "code": analysis.code,
             "name": name,
             "canonical_name": canonical_name,
-            "icon_key": row.get('invfile', '').strip(),
+            "icon_key": analysis.icon_key,
             "icon_src": "",
             "type": type_name,
-            "loot_category_key": loot_category_key,
-            "loot_category": self.taxonomy.category(row),
-            "type_codes": item_type_chain,
+            "loot_category_key": analysis.loot_category_key,
+            "loot_category": loot_category,
+            "type_codes": list(analysis.type_codes),
             "type_categories": type_categories,
-            "level": to_int(row.get('level')),
-            "level_req": to_int(row.get('levelreq')),
-            "defense_min": to_int(row.get('minac')) if 'minac' in row else None,
-            "defense_max": to_int(row.get('maxac')) if 'maxac' in row else None,
-            # Keep melee and missile ranges separate; absent modes are not zero-damage attacks.
-            "damage_min": to_int(row['mindam']) if row.get('mindam', '').strip() and not two_handed_only else None,
-            "damage_max": to_int(row['maxdam']) if row.get('maxdam', '').strip() and not two_handed_only else None,
-            "two_hand_damage_min": to_int(row['2handmindam']) if row.get('2handmindam', '').strip() else None,
-            "two_hand_damage_max": to_int(row['2handmaxdam']) if row.get('2handmaxdam', '').strip() else None,
-            "throw_damage_min": to_int(row['minmisdam']) if row.get('minmisdam', '').strip() else None,
-            "throw_damage_max": to_int(row['maxmisdam']) if row.get('maxmisdam', '').strip() else None,
-            "damage_kind": damage_kind,
-            "two_handed_only": two_handed_only,
-            "str_req": to_int(row.get('reqstr')),
-            "dex_req": to_int(row.get('reqdex')),
-            "block": to_int(row.get('block')),
-            "sockets": max(max_sockets_by_ilvl.values()),
-            "max_sockets_by_ilvl": max_sockets_by_ilvl,
-            "class_restriction_code": class_restriction_code,
+            "level": analysis.level,
+            "level_req": analysis.level_req,
+            "defense_min": analysis.defense_min,
+            "defense_max": analysis.defense_max,
+            "damage_min": analysis.damage_min,
+            "damage_max": analysis.damage_max,
+            "two_hand_damage_min": analysis.two_hand_damage_min,
+            "two_hand_damage_max": analysis.two_hand_damage_max,
+            "throw_damage_min": analysis.throw_damage_min,
+            "throw_damage_max": analysis.throw_damage_max,
+            "damage_kind": analysis.damage_kind,
+            "two_handed_only": analysis.two_handed_only,
+            "str_req": analysis.str_req,
+            "dex_req": analysis.dex_req,
+            "block": analysis.block,
+            "sockets": analysis.sockets,
+            "max_sockets_by_ilvl": dict(analysis.max_sockets_by_ilvl),
+            "class_restriction_code": analysis.class_restriction_code,
             "class_restriction": class_restriction,
-            "staffmod_class_code": staffmod_class_code,
+            "staffmod_class_code": analysis.staffmod_class_code,
             "staffmod_class": staffmod_class,
-            "magic_level": to_int(row.get('magic lvl')),
+            "magic_level": analysis.magic_level,
             "inherent_stats": inherent_stats,
             "auto_prefix_stats": auto_prefix_stats,
             "auto_prefix_summary": auto_prefix_summary,
             "quality_bonus_stats": quality_bonus_stats,
             "quality_bonus_summary": quality_bonus_summary,
-            "speed": speed,
-            "durability": 0 if str(row.get('nodurability', '')).strip() == '1' else to_int(row.get('durability')),
-            "tier_key": tier_key,
-            "tier": tier_label,
+            "speed": analysis.speed,
+            "durability": analysis.durability,
+            "tier_key": analysis.tier_key,
+            "tier": self.tier_label(self.repo, analysis.tier_key),
         }
 
-    def _collapse_structured_mods(self, mod_groups: List[List[Tuple[str, str, str, str]]]) -> List[str]:
-        """Collapse multi-tier single-mod integer ranges using canonical (code, param) keys."""
-        groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
-        passthrough: List[str] = []
-
+    def _resolve_mod_group_list(self, mod_groups: Sequence[RawModGroup]) -> List[str]:
+        if self.resolver is None or not mod_groups:
+            return []
+        result: List[str] = []
+        seen: set[str] = set()
         for mods in mod_groups:
-            if not mods:
-                continue
-            if len(mods) == 1:
-                raw_code, raw_param, raw_min, raw_max = mods[0]
-                code = str(raw_code or "").strip()
-                param = str(raw_param or "").strip()
-                min_s = str(raw_min or "").strip()
-                max_s = str(raw_max or "").strip()
-                if min_s or max_s:
-                    eff_min = min_s or max_s
-                    eff_max = max_s or min_s
-                    try:
-                        v_min = int(eff_min)
-                        v_max = int(eff_max)
-                    except ValueError:
-                        v_min = v_max = None
-                    if v_min is not None and v_max is not None:
-                        lo, hi = (v_min, v_max) if v_min <= v_max else (v_max, v_min)
-                        key = (code.casefold(), param.casefold())
-                        if key not in groups:
-                            groups[key] = {"code": code, "param": param, "min": lo, "max": hi}
-                        else:
-                            groups[key]["min"] = min(groups[key]["min"], lo)
-                            groups[key]["max"] = max(groups[key]["max"], hi)
-                        continue
-                text = str(self.resolver.resolve_property(code, param, min_s, max_s).get("resolved_text", "") or "").strip()
-                if text and text not in passthrough:
-                    passthrough.append(text)
-                continue
-
-            parts = []
-            for raw_code, raw_param, raw_min, raw_max in mods:
-                res = self.resolver.resolve_property(
-                    str(raw_code or "").strip(),
-                    str(raw_param or "").strip(),
-                    str(raw_min or "").strip(),
-                    str(raw_max or "").strip(),
-                )
+            parts: List[str] = []
+            for code, param, min_v, max_v in mods:
+                res = self.resolver.resolve_property(code, param, min_v, max_v)
                 stat_text = str(res.get("resolved_text", "") or "").strip()
                 if stat_text:
                     parts.append(stat_text)
             combined = " / ".join(parts)
-            if combined and combined not in passthrough:
-                passthrough.append(combined)
-
-        result: List[str] = []
-        seen: set[str] = set()
-        for group in groups.values():
-            resolved = str(
-                self.resolver.resolve_property(
-                    group["code"],
-                    group["param"],
-                    str(group["min"]),
-                    str(group["max"]),
-                ).get("resolved_text", "")
-                or ""
-            ).strip()
-            if resolved and resolved not in seen:
-                result.append(resolved)
-                seen.add(resolved)
-        for text in passthrough:
-            if text not in seen:
-                result.append(text)
-                seen.add(text)
+            if combined and combined not in seen:
+                result.append(combined)
+                seen.add(combined)
         return result
 
-    def _collapse_stat_ranges(self, stats: List[str]) -> List[str]:
-        groups: Dict[str, Dict[str, Any]] = {}
-        passthrough: List[str] = []
-
-        for stat in stats:
-            parsed = self._stat_range_parts(stat)
-            if not parsed:
-                if stat not in passthrough:
-                    passthrough.append(stat)
-                continue
-
-            prefix, sign, minimum, maximum, suffix = parsed
-            key = f"{prefix}|{suffix}"
-            if key not in groups:
-                groups[key] = {"prefix": prefix, "sign": sign, "suffix": suffix, "minimum": minimum, "maximum": maximum}
+    def _resolve_inherent_stats(self, inherent_mods: Sequence[RawModGroup]) -> List[str]:
+        stats: List[str] = []
+        for mods in inherent_mods:
+            if mods == (("dmg-undead", "", "50", "50"),):
+                undead_text = ""
+                if self.resolver is not None:
+                    res = self.resolver.resolve_property("dmg-undead", "", "50", "50")
+                    candidate = str(res.get("resolved_text", "") or "").strip()
+                    if candidate and not candidate.startswith("Unknown property"):
+                        undead_text = candidate
+                if not undead_text:
+                    mod_str = resolve_localized_string(self.repo, "ModStr4f")
+                    if mod_str:
+                        undead_text = mod_str.replace("%+d", "+50").replace("%d", "50").replace("%%", "%")
+                stats.append(undead_text or "+50% Damage to Undead")
             else:
-                groups[key]["minimum"] = min(groups[key]["minimum"], minimum)
-                groups[key]["maximum"] = max(groups[key]["maximum"], maximum)
+                stats.extend(self._resolve_mod_group_list((mods,)))
+        return stats
 
-        collapsed = [
-            self._format_stat_range(group["prefix"], group["sign"], group["minimum"], group["maximum"], group["suffix"])
-            for group in groups.values()
-        ]
-        return collapsed + passthrough
-
-    @staticmethod
-    def _stat_range_parts(stat: str) -> Optional[Tuple[str, str, int, int, str]]:
-        matches = list(re.finditer(r"([+-]?\d+)(?:\s*-\s*([+-]?\d+))?", stat))
-        if not matches:
-            return None
-
-        # Collapse simple single-stat rolls only. Hybrid superior rolls should stay explicit.
-        if len(matches) > 1:
-            return None
-
-        match = matches[0]
-        first_value = match.group(1)
-        sign = "+" if first_value.startswith("+") else ""
-        minimum = int(first_value)
-        maximum = int(match.group(2) or match.group(1))
-        if minimum > maximum:
-            minimum, maximum = maximum, minimum
-        return stat[:match.start()], sign, minimum, maximum, stat[match.end():]
-
-    @staticmethod
-    def _format_stat_range(prefix: str, sign: str, minimum: int, maximum: int, suffix: str) -> str:
-        value = str(minimum) if minimum == maximum else f"{minimum}-{maximum}"
-        if sign and not value.startswith(("+", "-")):
-            value = f"{sign}{value}"
-        return f"{prefix}{value}{suffix}"
+    def _type_categories_for_item_type_chain(self, visible_type_codes: Sequence[str]) -> List[str]:
+        categories: List[str] = []
+        seen: set[str] = set()
+        for code in visible_type_codes:
+            label = self.taxonomy.label(code)
+            key = label.lower()
+            if label and key not in seen:
+                categories.append(label)
+                seen.add(key)
+        return categories
 
     @staticmethod
     def is_weapon_item(item: BaseItemDTO) -> bool:
@@ -679,25 +548,6 @@ class BaseItemAnalyzerService:
             }
         )
         return [{"key": str(speed), "label": str(speed)} for speed in speeds]
-
-    @staticmethod
-    def _family_group_key(items: List[BaseItemDTO]) -> str:
-        if any(item["defense_min"] is not None for item in items):
-            return "armor"
-        return "weapons"
-
-    def _family_group(self, items: List[BaseItemDTO]) -> str:
-        return self.taxonomy.group_label(self._family_group_key(items))
-
-    @staticmethod
-    def _family_class_codes(items: List[BaseItemDTO]) -> List[str]:
-        codes = {
-            code
-            for item in items
-            for code in (item.get("class_restriction_code", ""), item.get("staffmod_class_code", ""))
-            if code
-        }
-        return sorted(codes)
 
     @staticmethod
     def _family_class_tags(items: List[BaseItemDTO]) -> List[str]:
@@ -750,150 +600,3 @@ class BaseItemAnalyzerService:
                 ]
             )
         return " ".join(part for part in parts if part)
-
-    def _find_automagic_by_group(self, group_id: str) -> List[Dict[str, str]]:
-        return [row for row in self.automagic if row.get('group') == group_id]
-
-    def _automagic_row_applies_to_item_type(self, row: Dict[str, str], item_type_chain: List[str]) -> bool:
-        included_types = [row.get(f'itype{i}', '').strip() for i in range(1, 8)]
-        excluded_types = [row.get(f'etype{i}', '').strip() for i in range(1, 6)]
-        included_types = [code for code in included_types if code]
-        excluded_types = [code for code in excluded_types if code]
-
-        if included_types and not any(code in item_type_chain for code in included_types):
-            return False
-        if excluded_types and any(code in item_type_chain for code in excluded_types):
-            return False
-        return True
-
-    def _type_categories_for_item_type_chain(self, item_type_chain: List[str]) -> List[str]:
-        categories: List[str] = []
-        seen = set()
-        hidden_codes = {"ac5", "clas"}
-        for code in item_type_chain:
-            if code in hidden_codes:
-                continue
-            label = self.taxonomy.label(code)
-            key = label.lower()
-            if label and key not in seen:
-                categories.append(label)
-                seen.add(key)
-        return categories
-
-    def _item_type_label(self, type_code: str) -> str:
-        row = self.item_types.get(type_code, {})
-        if not row:
-            return ""
-        label_key = row.get('ItemType', '').strip()
-        return self.repo.get_string(label_key) or label_key or type_code
-
-    def _inherent_stats_for_item_type(self, item_type_chain: List[str]) -> List[str]:
-        stats: List[str] = []
-        if 'blun' in item_type_chain:
-            undead_text = ""
-            if self.resolver is not None:
-                res = self.resolver.resolve_property("dmg-undead", "", "50", "50")
-                candidate = str(res.get("resolved_text", "") or "").strip()
-                if candidate and not candidate.startswith("Unknown property"):
-                    undead_text = candidate
-            if not undead_text:
-                mod_str = resolve_localized_string(self.repo, "ModStr4f")
-                if mod_str:
-                    undead_text = mod_str.replace("%+d", "+50").replace("%d", "50").replace("%%", "%")
-            stats.append(undead_text or "+50% Damage to Undead")
-        return stats
-
-    def _quality_bonus_stats_and_mods_for_item_type(
-        self,
-        item_type_chain: List[str],
-    ) -> Tuple[List[str], List[List[Tuple[str, str, str, str]]]]:
-        quality_columns = self._quality_columns_for_item_type(item_type_chain)
-        if not quality_columns:
-            return [], []
-
-        stats: List[str] = []
-        mod_groups: List[List[Tuple[str, str, str, str]]] = []
-        seen_stats = set()
-        for quality_row in self.quality_items:
-            if not any(quality_row.get(column) == '1' for column in quality_columns):
-                continue
-
-            row_stats = []
-            row_mods: List[Tuple[str, str, str, str]] = []
-            for i in range(1, 3):
-                p_code = quality_row.get(f'mod{i}code')
-                if p_code and p_code != 'xxx':
-                    p_param = quality_row.get(f'mod{i}param', '')
-                    p_min = quality_row.get(f'mod{i}min', '')
-                    p_max = quality_row.get(f'mod{i}max', '')
-                    row_mods.append((p_code, p_param, p_min, p_max))
-                    res = self.resolver.resolve_property(p_code, p_param, p_min, p_max)
-                    stat_text = res['resolved_text']
-                    if stat_text:
-                        row_stats.append(stat_text)
-
-            if not row_stats:
-                continue
-            mod_groups.append(row_mods)
-            combined = " / ".join(row_stats)
-            if combined not in seen_stats:
-                stats.append(combined)
-                seen_stats.add(combined)
-
-        return stats, mod_groups
-
-    def _quality_bonus_stats_for_item_type(self, item_type_chain: List[str]) -> List[str]:
-        stats, _ = self._quality_bonus_stats_and_mods_for_item_type(item_type_chain)
-        return stats
-
-    def _quality_columns_for_item_type(self, item_type_chain: List[str]) -> set:
-        specific_armor_map = {
-            'shld': 'shield',
-            'shie': 'shield',
-            'ashd': 'shield',
-            'boot': 'boots',
-            'glov': 'gloves',
-            'belt': 'belt',
-        }
-        specific_weapon_map = {
-            'scep': 'scepter',
-            'wand': 'wand',
-            'staf': 'staff',
-            'bow': 'bow',
-            'xbow': 'bow',
-        }
-        columns = set()
-        specific_armor = {col for code, col in specific_armor_map.items() if code in item_type_chain}
-        if specific_armor:
-            columns.update(specific_armor)
-        elif 'armo' in item_type_chain:
-            columns.add('armor')
-
-        specific_weapon = {col for code, col in specific_weapon_map.items() if code in item_type_chain}
-        if specific_weapon:
-            columns.update(specific_weapon)
-        elif 'weap' in item_type_chain:
-            columns.add('weapon')
-        return columns
-
-    def _class_restriction_code_for_item_type(self, item_type_chain: List[str]) -> str:
-        for code in item_type_chain:
-            class_code = self.item_types.get(code, {}).get('Class', '').strip()
-            if class_code:
-                return class_code.casefold()
-        return ""
-
-    def _class_restriction_for_item_type(self, item_type_chain: List[str]) -> str:
-        class_code = self._class_restriction_code_for_item_type(item_type_chain)
-        return self.class_names.get(class_code, class_code) if class_code else ""
-
-    def _staffmod_class_code_for_item_type(self, item_type_chain: List[str]) -> str:
-        for code in item_type_chain:
-            staffmod_code = self.item_types.get(code, {}).get('StaffMods', '').strip()
-            if staffmod_code:
-                return staffmod_code.casefold()
-        return ""
-
-    def _staffmod_class_for_item_type(self, item_type_chain: List[str]) -> str:
-        staffmod_code = self._staffmod_class_code_for_item_type(item_type_chain)
-        return self.class_names.get(staffmod_code, staffmod_code) if staffmod_code else ""

@@ -167,6 +167,9 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "_load_retail_misc_items",
             "_write_misc_pages",
             "_write_gems_runes_pages",
+            "_load_base_item_families",
+            "_load_retail_base_items",
+            "_write_base_item_pages",
         ):
             self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
         self.assertNotIn("MechanicsAnalyzerService", text)
@@ -174,7 +177,9 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertNotIn("AreaFarmingDataBuilder", text)
         self.assertNotIn("DropSourceAnalyzerService", text)
         self.assertNotIn("MiscAnalyzerService", text)
+        self.assertNotIn("BaseItemAnalyzerService", text)
         self.assertNotIn("gem_rune_comparison_context", text)
+        self.assertNotIn("base_item_comparison_context", text)
         self.assertNotIn('get_excel_table, "hireling"', text)
         self.assertNotIn('get_excel_table("hireling")', text)
 

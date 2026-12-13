@@ -277,8 +277,7 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
         keys = [r["key"] for r in base_ctx["stat_rows"]]
         self.assertEqual(["defense", "level", "level_req", "str_req", "dex_req", "max_sockets"], keys)
 
-        builder = WikiContentBuilder.__new__(WikiContentBuilder)
-        subset = builder._base_comparison_rows(new_base, old_base)
+        subset = WikiContentBuilder._format_item_base_comparison_rows(base_ctx["stat_rows"])
         self.assertEqual(["defense", "max_sockets"], [r["key"] for r in subset])
         self.assertEqual(["Def", "Max Sockets"], [r["label"] for r in subset])
 

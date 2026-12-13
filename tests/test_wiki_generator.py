@@ -1049,8 +1049,9 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertTrue(any(data_file["relative_path"] == "data/items-index.json" for data_file in site["data_files"]))
 
         base_page = pages_by_kind["bases_index"]
-        self.assertIn("families", base_page["payload"])
-        self.assertTrue(any(family["members"] for family in base_page["payload"]["families"]))
+        self.assertIn("bases_data", base_page["payload"])
+        self.assertIn("families", base_page["payload"]["bases_data"])
+        self.assertTrue(any(family["members"] for family in base_page["payload"]["bases_data"]["families"]))
 
         crafting_page = pages_by_kind["recipes_crafting"]
         self.assertIn("sections", crafting_page["payload"]["page"])
@@ -1631,13 +1632,18 @@ class TestWikiGenerator(unittest.TestCase):
 
         with open(os.path.join(self.output, "bases", "index.html"), "r", encoding="utf-8") as f:
             bases_page = f.read()
-        self.assertIn('data-base-filters', bases_page)
+        with open(os.path.join(self.output, "data", "bases.json"), "r", encoding="utf-8") as f:
+            bases_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "bases", "enUS.json"), "r", encoding="utf-8") as f:
+            bases_strings = json.load(f)
+        self.assertIn('data-bases-toolbar', bases_page)
+        self.assertIn('id="bases-root"', bases_page)
+        self.assertIn('data-bases-url="../data/bases.json"', bases_page)
+        self.assertIn('data-bases-strings-root="../assets/locales/bases/"', bases_page)
+        self.assertIn("assets/bases.js", bases_page)
         self.assertIn('id="base-group-filter"', bases_page)
         self.assertIn('id="base-category-filter"', bases_page)
         self.assertIn('id="base-tier-filter"', bases_page)
-        self.assertIn("sp-head", bases_page)
-        self.assertIn("sp-sub", bases_page)
-        self.assertIn("sp-sep", bases_page)
         self.assertNotIn("runeword-before-after", bases_page)
 
         self.assertIn('id="gems-runes-root"', gems_runes_page)
@@ -1649,30 +1655,8 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('id="base-two-handed-filter"', bases_page)
         self.assertNotIn('id="base-auto-roll-filter"', bases_page)
         self.assertNotIn('id="base-superior-filter"', bases_page)
-        self.assertIn('data-max-sockets="6"', bases_page)
-        self.assertIn('data-type-codes="hamm|blun|mele|weap"', bases_page)
-        self.assertNotIn('data-type-categories=', bases_page)
-        self.assertIn('Runeword classes: Hammer, Blunt, Melee, Weapons', bases_page)
         self.assertIn('<option value="hamm">Hammer</option>', bases_page)
         self.assertIn('<option value="mele">Melee</option>', bases_page)
-        self.assertIn('data-roll-search="', bases_page)
-        self.assertIn("Thunder Maul", bases_page)
-        self.assertIn("Two Handed", bases_page)
-        self.assertIn('<strong>Two-Hand Damage:</strong> <mark class="diff-token diff-token-old">33-180</mark>', bases_page)
-        self.assertIn('<strong>Two-Hand Damage:</strong> <mark class="diff-token diff-token-new">65-255</mark>', bases_page)
-        self.assertNotIn("Dam: 0-0", bases_page)
-        self.assertIn("+50% Damage to Undead", bases_page)
-        self.assertIn("-5-30% Target Defense", bases_page)
-        self.assertIn("Superior", bases_page)
-        self.assertIn("Druid skills", bases_page)
-        self.assertIn("Druid only", bases_page)
-        self.assertIn("33% Piercing Attack", bases_page)
-        self.assertIn("Affix level bonus: +18", bases_page)
-        self.assertIn("Used when determining which random prefixes and suffixes", bases_page)
-        self.assertIn("<strong>Base Lvl:</strong> 85", bases_page)
-        self.assertIn("<strong>Req Lvl:</strong> 65", bases_page)
-        self.assertIn("<strong>WSM:</strong> 20</span>", bases_page)
-        self.assertNotIn("Very Slow", bases_page)
         self.assertIn('<option value="normal">Normal</option>', bases_page)
         self.assertIn('<option value="exceptional">Exceptional</option>', bases_page)
         self.assertIn('<option value="elite">Elite</option>', bases_page)
@@ -1680,11 +1664,29 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertNotIn('<option value="0">0</option>', bases_page)
         self.assertIn('<option value="6">6 sockets</option>', bases_page)
         self.assertNotIn('<option value="7">', bases_page)
-        self.assertIn('data-tier="normal"', bases_page)
-        self.assertIn('data-speed="20"', bases_page)
-        self.assertIn('data-speed=""', bases_page)
-        self.assertIn('class="badge badge-normal"', bases_page)
-        self.assertNotIn("<th>Speed/Block</th>", bases_page)
+
+        tmaul_members = [m for f in bases_data["families"] for m in f["members"] if m["code"] == "7gm"]
+        self.assertEqual(["normal", "exceptional", "elite"], [m["tier_key"] for m in tmaul_members])
+        tmaul = tmaul_members[0]
+        self.assertEqual("Thunder Maul", bases_strings[tmaul["name_key"]])
+        self.assertEqual(6, tmaul["sockets"])
+        self.assertEqual(["hamm", "blun", "mele", "weap"], tmaul["type_codes"])
+        self.assertEqual(["Hammer", "Blunt", "Melee", "Weapons"], [bases_strings[f"type.{c.lower()}"] for c in tmaul["visible_type_codes"]])
+        self.assertTrue(tmaul["two_handed_only"])
+        self.assertEqual(20, tmaul["speed"])
+        self.assertEqual(85, tmaul["level"])
+        self.assertEqual(65, tmaul["level_req"])
+        diadem = next(m for f in bases_data["families"] for m in f["members"] if m["code"] == "ci3")
+        self.assertEqual(18, diadem["magic_level"])
+        tmaul_stats = {row["key"]: row for row in tmaul["comparison"]["stat_rows"]}
+        self.assertEqual("33-180", tmaul_stats["two_hand_damage"]["old"])
+        self.assertEqual("65-255", tmaul_stats["two_hand_damage"]["new"])
+        tmaul_fx = " ".join(bases_strings[k] for k in (*tmaul["inherent_fx_keys"], *tmaul["auto_prefix_fx_keys"], *tmaul["quality_bonus_fx_keys"]))
+        self.assertIn("+50% Damage to Undead", tmaul_fx)
+        self.assertIn("-5-30% Target Defense", tmaul_fx)
+        all_fx_values = " ".join(bases_strings.values())
+        self.assertIn("33% Piercing Attack", all_fx_values)
+        self.assertIn("Druid", all_fx_values)
 
     def test_affixes_compare_both_baselines_and_keep_duplicate_tiers(self):
         bt_data = os.path.join(self.root, "bt")
@@ -2134,28 +2136,17 @@ class TestWikiGenerator(unittest.TestCase):
         ])
 
         from d2lib.repository import D2Repository
-        from d2lib.services.items import BaseItemAnalyzerService
-        from d2lib.services.resolver import PropertyResolverService
-        from d2lib.wiki.comparison import base_item_comparison_context
-
-        repo = D2Repository(game_data, locale="koKR")
-        families = BaseItemAnalyzerService(repo, PropertyResolverService(repo)).analyze_base_items()
-        for fam in families:
-            for item in fam["members"]:
-                item["comparison"] = base_item_comparison_context(item, None)
-                item["href"] = ""
-                item["history"] = {"available": False}
 
         out_dir = os.path.join(root, "out")
         builder = WikiContentBuilder("", "", out_dir, game_data_dir=game_data, retail_data_dir=retail_data, locale="koKR")
-        builder._repo = repo
+        builder._repo = D2Repository(game_data, locale="koKR")
         builder._retail_repo = D2Repository(retail_data, locale="koKR")
         from d2lib.services.item_types import ItemTypeTaxonomy
         from d2lib.wiki.renderers import HtmlWikiRenderer
-        builder._taxonomy = ItemTypeTaxonomy(repo)
+        builder._taxonomy = ItemTypeTaxonomy(builder._repo)
         builder._history = {"items": {}}
         builder._history_aliases = {}
-        builder._write_base_item_pages(families, {})
+        builder._write_bases_pages()
         bases_page_dto = next(p for p in builder.site["pages"] if p["output_path"] == "bases/index.html")
         ko_bases = HtmlWikiRenderer().render_page(bases_page_dto, builder.site)
         self.assertIn('<option value="normal">보통</option>', ko_bases)
@@ -2165,10 +2156,16 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('<option value="0">0</option>', ko_bases)
         self.assertIn('<option value="15">15</option>', ko_bases)
         self.assertIn('<option value="8">8 홈</option>', ko_bases)
-        self.assertIn("tier-exceptional", ko_bases)
-        self.assertIn("badge-elite", ko_bases)
-        self.assertIn('data-speed="-25"', ko_bases)
-        self.assertIn("언데드에게 주는 피해 +50%", ko_bases)
+        bases_strings = builder.site["domain_strings"]["bases"]
+        self.assertEqual("보통", bases_strings["tier.normal"])
+        self.assertEqual("특급", bases_strings["tier.exceptional"])
+        self.assertEqual("정예", bases_strings["tier.elite"])
+        self.assertIn("언데드에게 주는 피해 +50%", bases_strings.values())
+        files_ko = {df["relative_path"]: df["content"] for df in builder.site["data_files"]}
+        bases_data = json.loads(files_ko["data/bases.json"])
+        members = [m for fam in bases_data["families"] for m in fam["members"]]
+        self.assertTrue(any(m["tier_key"] == "normal" and m["speed"] == -25 for m in members))
+        self.assertTrue(any(m["tier_key"] == "elite" and m["speed"] == 15 for m in members))
 
     def test_items_index_perf_seo_and_a11y_attributes(self):
         from d2lib.wiki.renderers import WikiRenderer
