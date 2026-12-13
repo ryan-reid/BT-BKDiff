@@ -19,7 +19,7 @@ from d2lib.services import (
     CubeAnalyzerService,
     ReferenceAnalyzerService,
 )
-from d2lib.services.item_data import ItemDataService
+from d2lib.services.item_data import ItemDataService, _CanonicalRepoView
 from d2lib.services.resolver import load_property_groups, resolve_property_sequence
 from d2lib.services.skills import SkillAnalyzerService
 from d2lib.services.recipes import RecipePresentationBuilder
@@ -144,30 +144,24 @@ class WikiContentBuilder:
         bases_report, bases_strings, history_base_groups, base_history_by_code, base_comparison_rows_by_code = self._build_bases_slice()
         items_report, items_strings, history_items_by_family, item_history_by_id = self._build_items_slice(base_comparison_rows_by_code)
         misc_report, misc_strings, history_misc_groups, gem_history_by_code = self._build_misc_slice()
+        recipes_report, recipes_strings, recipe_groups, recipe_pages_data = self._build_recipes_slice()
+        references_report, references_strings, reference_pages, reference_coverage, reference_card_bundles = self._build_references_slice()
         write_history_comparisons(history_collector, self._history, self._repo, history_items_by_family, history_base_groups,
                                   history_misc_groups, self.writer, self.old_label, new_label=self.new_label,
                                   shared=self._shared_revisions)
-
-        # Single CubeAnalyzerService for both group summary and raw recipes.
-        recipe_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
-        recipe_groups = recipe_service.analyze_all_recipes()
-        raw_recipes = recipe_service.analyze_raw_recipes(include_removed=False)
-        recipe_pages_data = RecipePresentationBuilder(recipe_service, raw_recipes, recipe_groups).build()
-
-        reference_pages, reference_coverage = self._load_reference_pages()
 
         self._write_assets()
         family_counts = self._write_items_pages(items_report, items_strings, item_history_by_id)
         class_entries, skills_payload, skills_strings, skills_strings_json = self._write_skills_pages()
         base_family_count = self._write_bases_pages(bases_report, bases_strings, base_history_by_code)
-        self._write_recipe_pages(recipe_groups, recipe_pages_data)
+        self._write_recipe_pages(recipes_report, recipes_strings, recipe_groups, recipe_pages_data)
         monster_count = self._write_bestiary_pages()
         area_count = self._write_areas_pages()
         misc_count, gem_rune_count = self._write_misc_and_gems_pages(misc_report, misc_strings, gem_history_by_code)
         self._write_mechanics_pages()
         self._write_mercenary_pages()
         drop_weight_count = self._write_drops_pages()
-        self._write_reference_pages(reference_pages, reference_coverage)
+        self._write_reference_pages(references_report, references_strings, reference_pages, reference_coverage, reference_card_bundles)
         report_entries = self._publish_reports()
         self._write_indexes(
             family_counts,
@@ -452,80 +446,180 @@ class WikiContentBuilder:
             merc_strings_json=merc_strings_json,
         )
 
-    def _load_reference_pages(self) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-        table_names = self._available_excel_tables()
-        if not hasattr(self, "_item_data"):
-            bk_groups = load_property_groups(self._repo)
-            self._item_data = ItemDataService(self._repo, bk_groups)
-            self._retail_item_data = ItemDataService(
-                self._retail_repo,
-                load_property_groups(self._retail_repo) or bk_groups,
-            )
-        service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
-        baseline = ReferenceAnalyzerService(self._retail_repo, self._retail_item_data.resolver)
-        pages = service.build_pages(table_names, baseline=baseline)
-        coverage = service.build_coverage(pages, table_names, self._core_raw_table_coverage())
-        affixes = next(page for page in pages if page["slug"] == "affixes")
-        groups = affix_function_groups(service)
-        pages.insert(pages.index(affixes) + 1, {
-            "slug": AFFIX_FUNCTIONS_SLUG,
-            "title": "Affixes by Function",
-            "description": "Browse spawnable prefixes and suffixes by effect, sorted by roll range.",
-            "sections": groups,
-            "row_count": sum(len(group["rows"]) for group in groups),
-            "source_tables": affixes["source_tables"],
-            "search_text": "Affixes by Function effect prefix suffix affix level magicprefix magicsuffix",
-        })
-        return pages, coverage
+    def _canonical_repo_pair(
+        self,
+    ) -> Tuple[D2RepositoryProtocol, D2RepositoryProtocol, ItemDataService, ItemDataService]:
+        if self.locale == "enUS" or not getattr(self._repo, "canonical_strings", None):
+            return self._repo, self._retail_repo, self._item_data, self._retail_item_data
+        canon_repo = _CanonicalRepoView(self._repo)
+        canon_retail = _CanonicalRepoView(self._retail_repo)
+        bk_groups = load_property_groups(canon_repo) or load_property_groups(self._repo)
+        retail_groups = load_property_groups(canon_retail) or bk_groups
+        return (
+            canon_repo,
+            canon_retail,
+            ItemDataService(canon_repo, bk_groups),
+            ItemDataService(canon_retail, retail_groups),
+        )
 
-    @staticmethod
-    def _core_raw_table_coverage() -> Dict[str, str]:
-        return {
-            "armor": "Items, Bases, and References",
-            "automagic": "Bases and References",
-            "charstats": "Mechanics",
-            "cubemain": "Cube Recipes",
-            "difficultylevels": "Mechanics",
-            "experience": "Mechanics",
-            "gamble": "Mechanics and References",
-            "gems": "Gems & Runes",
-            "hireling": "References",
-            "inventory": "References",
-            "itemstatcost": "Properties and Mechanics",
-            "itemtypes": "Items, Bases, and Recipes",
-            "levels": "Areas and Bestiary",
-            "lvlmaze": "Areas and References",
-            "lvlprest": "Areas and References",
-            "lvlwarp": "Areas and References",
-            "magicprefix": "Recipes and References",
-            "magicsuffix": "Recipes and References",
-            "misc": "Materials, Gems & Runes, and Recipes",
-            "missiles": "Skills, Mechanics, and References",
-            "monai": "References",
-            "monpreset": "Areas and References",
-            "monprop": "References",
-            "monseq": "References",
-            "monstats": "Areas, Bestiary, and Drop Sources",
-            "monstats2": "Bestiary and References",
-            "monumod": "References",
-            "npc": "References",
-            "objects": "Areas and References",
-            "overlay": "References",
-            "properties": "Properties, Recipes, and Mechanics",
-            "qualityitems": "Bases",
-            "runes": "Runewords, Gems & Runes, and Items",
-            "setitems": "Items, Sets, and Drops",
-            "sets": "Sets",
-            "shrines": "References",
-            "skilldesc": "Skills and References",
-            "skills": "Skills, Mechanics, and References",
-            "states": "References",
-            "superuniques": "Drop Sources and References",
-            "treasureclassex": "Drop Sources",
-            "uniqueitems": "Items and Drops",
-            "uniqueprefix": "Raw Coverage",
-            "weapons": "Items, Bases, and References",
-        }
+    def _build_recipes_slice(self) -> Tuple[Any, Dict[str, str], List[CubeRecipeGroupDTO], Dict[str, Any]]:
+        from d2lib.data.recipes import load_recipes_tables, resolve_recipes_strings
+        from d2lib.domain.recipes import align_recipe_strings, normalize_recipes_report
+
+        recipes_tables = load_recipes_tables(self._repo)
+        loc_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
+        loc_groups = loc_service.analyze_all_recipes()
+        loc_raw = loc_service.analyze_raw_recipes(include_removed=False)
+        loc_pages = RecipePresentationBuilder(loc_service, loc_raw, loc_groups).build()
+
+        canon_repo, canon_retail, canon_item_data, _ = self._canonical_repo_pair()
+        if canon_repo is self._repo:
+            canon_groups = loc_groups
+            canon_pages = loc_pages
+            report = normalize_recipes_report(canon_pages, canon_groups, tables=recipes_tables)
+            aligned = dict(report.canonical_strings)
+        else:
+            canon_service = CubeAnalyzerService(canon_repo, canon_retail, resolver=canon_item_data.resolver)
+            canon_groups = canon_service.analyze_all_recipes()
+            canon_raw = canon_service.analyze_raw_recipes(include_removed=False)
+            canon_pages = RecipePresentationBuilder(canon_service, canon_raw, canon_groups).build()
+            report = normalize_recipes_report(canon_pages, canon_groups, tables=recipes_tables)
+            aligned = align_recipe_strings(canon_pages, loc_pages, canon_groups, loc_groups)
+
+        recipes_strings = resolve_recipes_strings(
+            self._repo,
+            report.string_keys,
+            aligned_strings=aligned,
+            fallbacks=report.canonical_strings,
+        )
+        return report, recipes_strings, loc_groups, loc_pages
+
+    def _build_references_slice(
+        self,
+    ) -> Tuple[Any, Dict[str, str], List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
+        from d2lib.data.references import load_references_tables, resolve_references_strings
+        from d2lib.domain.references import (
+            CORE_RAW_TABLE_COVERAGE,
+            align_reference_strings,
+            normalize_references_report,
+        )
+
+        table_names = self._available_excel_tables()
+        refs_tables = load_references_tables(self._repo, available_tables=table_names)
+
+        def _collect(
+            service: ReferenceAnalyzerService,
+            baseline: ReferenceAnalyzerService,
+            *,
+            card_t=None,
+            localize_section_titles: bool = False,
+        ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
+            pages = service.build_pages(table_names, baseline=baseline)
+            coverage = service.build_coverage(pages, table_names, CORE_RAW_TABLE_COVERAGE)
+            affixes = next(page for page in pages if page["slug"] == "affixes")
+            groups = affix_function_groups(service)
+            pages.insert(pages.index(affixes) + 1, {
+                "slug": AFFIX_FUNCTIONS_SLUG,
+                "title": "Affixes by Function",
+                "description": "Browse spawnable prefixes and suffixes by effect, sorted by roll range.",
+                "sections": groups,
+                "row_count": sum(len(group["rows"]) for group in groups),
+                "source_tables": affixes["source_tables"],
+                "search_text": "Affixes by Function effect prefix suffix affix level magicprefix magicsuffix",
+            })
+            card_bundles: Dict[str, Dict[str, Any]] = {}
+            for page in pages:
+                comparison_sections = [s for s in page.get("sections", ()) if "comparison_rows" in s]
+                if not comparison_sections:
+                    continue
+                card_bundles[page["slug"]] = {
+                    "source_tables": list(page.get("source_tables", ()) or ()),
+                    "sections": [
+                        {
+                            "table": sec["table"],
+                            "title": (
+                                self._translator.t_or(f"references.table.{sec['table']}", sec["title"])
+                                if localize_section_titles
+                                else sec["title"]
+                            ),
+                            "item_types": {
+                                code: label
+                                for row in sec["comparison_rows"]
+                                for roll in row["old"] + row["new"]
+                                for code, label in roll["item_types"].items()
+                            },
+                            "cards": [
+                                {"family": sec["table"], **card}
+                                for row in sec["comparison_rows"]
+                                for card in affix_card_contexts(row, t=card_t)
+                            ],
+                        }
+                        for sec in comparison_sections
+                    ],
+                }
+            return pages, coverage, card_bundles
+
+        loc_service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
+        loc_baseline = ReferenceAnalyzerService(self._retail_repo, self._retail_item_data.resolver)
+        canon_repo, canon_retail, canon_item_data, canon_retail_data = self._canonical_repo_pair()
+        if canon_repo is self._repo:
+            canon_pages, canon_coverage, canon_cards = _collect(loc_service, loc_baseline, card_t=None, localize_section_titles=False)
+            if self.locale == "enUS":
+                loc_pages, loc_coverage = canon_pages, canon_coverage
+                loc_cards = {
+                    slug: {
+                        **bundle,
+                        "sections": [
+                            {
+                                **sec,
+                                "title": self._translator.t_or(f"references.table.{sec['table']}", sec["title"]),
+                                "cards": [
+                                    {"family": sec["table"], **card}
+                                    for row in next(p for p in loc_pages if p["slug"] == slug)["sections"]
+                                    if row["table"] == sec["table"]
+                                    for comp_row in row["comparison_rows"]
+                                    for card in affix_card_contexts(comp_row, t=self._translator.t)
+                                ],
+                            }
+                            for sec in bundle["sections"]
+                        ],
+                    }
+                    for slug, bundle in canon_cards.items()
+                }
+            else:
+                loc_pages, loc_coverage, loc_cards = _collect(
+                    loc_service, loc_baseline, card_t=self._translator.t, localize_section_titles=True
+                )
+        else:
+            canon_service = ReferenceAnalyzerService(canon_repo, canon_item_data.resolver)
+            canon_baseline = ReferenceAnalyzerService(canon_retail, canon_retail_data.resolver)
+            canon_pages, canon_coverage, canon_cards = _collect(
+                canon_service, canon_baseline, card_t=None, localize_section_titles=False
+            )
+            loc_pages, loc_coverage, loc_cards = _collect(
+                loc_service, loc_baseline, card_t=self._translator.t, localize_section_titles=True
+            )
+
+        report = normalize_references_report(
+            canon_pages,
+            canon_coverage,
+            canon_affix_cards_by_slug=canon_cards,
+            tables=refs_tables,
+        )
+        aligned = align_reference_strings(
+            canon_pages,
+            loc_pages,
+            loc_coverage,
+            canon_affix_cards_by_slug=canon_cards,
+            loc_affix_cards_by_slug=loc_cards,
+        )
+        references_strings = resolve_references_strings(
+            self._repo,
+            report.string_keys,
+            aligned_strings=aligned,
+            fallbacks=report.canonical_strings,
+        )
+        return report, references_strings, loc_pages, loc_coverage, loc_cards
 
     def _available_excel_tables(self) -> List[str]:
         excel_dir = os.path.join(self.game_data_dir, "data", "global", "excel")
@@ -788,21 +882,34 @@ class WikiContentBuilder:
         )
         return len(report.families)
 
-    def _write_recipe_pages(self, groups: List[CubeRecipeGroupDTO], recipe_pages: Dict[str, Any]) -> None:
+    def _write_recipe_pages(
+        self,
+        report: Any,
+        recipes_strings: Dict[str, str],
+        groups: List[CubeRecipeGroupDTO],
+        recipe_pages: Dict[str, Any],
+    ) -> None:
+        self.writer.write_text("data/recipes.json", json.dumps(report.to_dict(), ensure_ascii=True))
+        self.writer.write_text(f"assets/locales/recipes/{self.locale}.json", json.dumps(recipes_strings, ensure_ascii=False))
         self.writer.write_text("data/recipes-overview.json", json.dumps(recipe_pages["overview"], indent=2))
         self.writer.write_text("data/recipes-crafting.json", json.dumps(recipe_pages["crafting"], indent=2))
         self.writer.write_text("data/recipes-all.json", json.dumps(recipe_pages["all"], indent=2))
         self.writer.write_text("data/recipes-raw.json", json.dumps(recipe_pages["raw"], indent=2))
 
+        recipes_strings_json = json.dumps(recipes_strings, ensure_ascii=False)
+        common_ctx = {
+            "recipes_data_url": "data/recipes.json",
+            "recipes_strings_json": recipes_strings_json,
+        }
         cubemain_src = [os.path.join(self.game_data_dir, "data", "global", "excel", "cubemain.txt")]
-        self._write_page(title=f"Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_index_output_path(), template_name="recipes_index.html", category="index", source_files=cubemain_src, groups=groups, overview=recipe_pages["overview"])
-        self._write_page(title=f"Crafting Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_crafting_output_path(), template_name="recipes_crafting.html", category="index", source_files=cubemain_src, page=recipe_pages["crafting"])
-        self._write_page(title=f"Corruption Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_corruptions_output_path(), template_name="recipes_corruptions.html", category="index", source_files=cubemain_src, page=recipe_pages["corruptions"])
-        self._write_page(title=f"Pierce Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_pierce_output_path(), template_name="recipes_pierce.html", category="index", source_files=cubemain_src, page=recipe_pages["pierce"])
-        self._write_page(title=f"Reforge and Upgrade Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_reforge_upgrade_output_path(), template_name="recipes_reforge_upgrade.html", category="index", source_files=cubemain_src, page=recipe_pages["reforge_upgrade"])
-        self._write_page(title=f"Rune and Material Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_materials_output_path(), template_name="recipes_materials.html", category="index", source_files=cubemain_src, page=recipe_pages["materials"])
-        self._write_page(title=f"All Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_all_output_path(), template_name="recipes_all.html", category="index", source_files=cubemain_src, page=recipe_pages["all"])
-        self._write_page(title=f"Raw Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_raw_output_path(), template_name="recipes_raw.html", category="index", source_files=cubemain_src, page=recipe_pages["raw"])
+        self._write_page(title=f"Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_index_output_path(), template_name="recipes_index.html", category="index", source_files=cubemain_src, groups=groups, overview=recipe_pages["overview"], recipes_summary=report.summary, **common_ctx)
+        self._write_page(title=f"Crafting Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_crafting_output_path(), template_name="recipes_crafting.html", category="index", source_files=cubemain_src, page=recipe_pages["crafting"], **common_ctx)
+        self._write_page(title=f"Corruption Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_corruptions_output_path(), template_name="recipes_corruptions.html", category="index", source_files=cubemain_src, page=recipe_pages["corruptions"], **common_ctx)
+        self._write_page(title=f"Pierce Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_pierce_output_path(), template_name="recipes_pierce.html", category="index", source_files=cubemain_src, page=recipe_pages["pierce"], **common_ctx)
+        self._write_page(title=f"Reforge and Upgrade Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_reforge_upgrade_output_path(), template_name="recipes_reforge_upgrade.html", category="index", source_files=cubemain_src, page=recipe_pages["reforge_upgrade"], **common_ctx)
+        self._write_page(title=f"Rune and Material Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_materials_output_path(), template_name="recipes_materials.html", category="index", source_files=cubemain_src, page=recipe_pages["materials"], **common_ctx)
+        self._write_page(title=f"All Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_all_output_path(), template_name="recipes_all.html", category="index", source_files=cubemain_src, page=recipe_pages["all"], **common_ctx)
+        self._write_page(title=f"Raw Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_raw_output_path(), template_name="recipes_raw.html", category="index", source_files=cubemain_src, page=recipe_pages["raw"], **common_ctx)
 
     def _write_bestiary_pages(self) -> int:
         from d2lib.data.monsters import load_monsters_tables, resolve_monster_strings
@@ -1076,8 +1183,23 @@ class WikiContentBuilder:
         )
         return weights_report.summary.total_pools
 
-    def _write_reference_pages(self, pages: List[Dict[str, Any]], coverage: Dict[str, Any]) -> None:
+    def _write_reference_pages(
+        self,
+        report: Any,
+        references_strings: Dict[str, str],
+        pages: List[Dict[str, Any]],
+        coverage: Dict[str, Any],
+        card_bundles: Dict[str, Dict[str, Any]],
+    ) -> None:
+        self.writer.write_text("data/references.json", json.dumps(report.to_dict(), ensure_ascii=True))
+        self.writer.write_text(f"assets/locales/references/{self.locale}.json", json.dumps(references_strings, ensure_ascii=False))
         self.writer.write_text("data/references-raw-coverage.json", json.dumps(coverage, indent=2))
+
+        references_strings_json = json.dumps(references_strings, ensure_ascii=False)
+        common_ctx = {
+            "references_data_url": "data/references.json",
+            "references_strings_json": references_strings_json,
+        }
         index_entries = [
             {
                 "slug": page["slug"],
@@ -1099,6 +1221,8 @@ class WikiContentBuilder:
             source_files=[],
             pages=index_entries,
             coverage=coverage,
+            references_summary=report.summary,
+            **common_ctx,
         )
 
         for page in pages:
@@ -1108,12 +1232,6 @@ class WikiContentBuilder:
                 for table in page["source_tables"]
             ]
             if page["slug"] == AFFIX_FUNCTIONS_SLUG:
-                item_types = {
-                    code: label
-                    for group in page["sections"]
-                    for row in group["rows"]
-                    for code, label in row["item_types"].items()
-                }
                 for slug in ("affixes", AFFIX_FUNCTIONS_SLUG):
                     function_page = dict(page, title="Affixes", slug="affixes") if slug == "affixes" else page
                     self._write_page(
@@ -1123,33 +1241,19 @@ class WikiContentBuilder:
                         category="index",
                         source_files=source_files,
                         page=function_page,
-                        affix_item_types=sorted(
-                            item_types.items(),
-                            key=lambda item: ((self._taxonomy.canonical_label(item[0]) or item[0]).casefold(), item[0]),
-                        ),
+                        reference_slug=AFFIX_FUNCTIONS_SLUG,
+                        reference_row_count=page.get("row_count", 0),
                         affix_view="function",
                         affix_default_entry=slug == "affixes",
+                        **common_ctx,
                     )
                 continue
-            comparison_sections = [section for section in page["sections"] if "comparison_rows" in section]
-            affix_cards = {
-                section["table"]: [
-                    card
-                    for row in section["comparison_rows"]
-                    for card in affix_card_contexts(row, t=self._translator.t)
-                ]
-                for section in comparison_sections
-            }
-            affix_item_types = {
-                code: label
-                for section in comparison_sections
-                for row in section["comparison_rows"]
-                for roll in row["old"] + row["new"]
-                for code, label in roll["item_types"].items()
-            }
+
             is_affix_page = page["slug"] == "affixes"
             display_page = dict(page, title="Affix Cards") if is_affix_page else page
             output_slug = "affixes/cards" if is_affix_page else page["slug"]
+            bundle = card_bundles.get(page["slug"])
+            card_total = sum(len(sec.get("cards", ())) for sec in bundle.get("sections", ())) if bundle else page.get("row_count", 0)
             self._write_page(
                 title=f"{display_page['title']} | {self.new_label} Wiki",
                 output_path=WikiRoutes.reference_output_path(output_slug),
@@ -1157,13 +1261,11 @@ class WikiContentBuilder:
                 category="index",
                 source_files=source_files,
                 page=display_page,
-                affix_cards=affix_cards,
-                affix_item_types=sorted(
-                    affix_item_types.items(),
-                    key=lambda item: ((self._taxonomy.canonical_label(item[0]) or item[0]).casefold(), item[0]),
-                ),
-                item_section_titles={section["table"]: self._translator.t_or(f"references.table.{section['table']}", section["title"]) for section in comparison_sections},
+                reference_slug=page["slug"],
+                reference_row_count=card_total,
+                has_comparison_cards=bool(bundle),
                 affix_view="cards" if is_affix_page else None,
+                **common_ctx,
             )
 
         coverage_page = {
@@ -1199,6 +1301,10 @@ class WikiContentBuilder:
             category="index",
             source_files=[],
             page=coverage_page,
+            reference_slug="raw-coverage",
+            reference_row_count=len(coverage.get("rows", [])),
+            has_comparison_cards=False,
+            **common_ctx,
         )
 
     def _write_items_pages(

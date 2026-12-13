@@ -551,7 +551,7 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
                 rw_parsed = _parse_html(os.path.join(out_dir, "runewords", "index.html"))
                 gems_parsed = _parse_html(os.path.join(out_dir, "gems-runes", "index.html"))
                 misc_parsed = _parse_html(os.path.join(out_dir, "misc", "index.html"))
-                affix_parsed = _parse_html(os.path.join(out_dir, "references", "affixes", "index.html"))
+                refs_data = json.loads(Path(out_dir, "data", "references.json").read_text(encoding="utf-8"))
                 skills_data = json.loads(Path(out_dir, "data", "skills.json").read_text(encoding="utf-8"))
                 ama_cls = next((c for c in skills_data.get("classes", []) if c.get("class_slug") == "amazon"), {})
 
@@ -576,7 +576,11 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
                     "gem_hrefs": gems_parsed.hash_hrefs,
                     "misc_ids": misc_parsed.ids,
                     "misc_hrefs": misc_parsed.hash_hrefs,
-                    "affix_ids": [i for i in affix_parsed.ids if i.startswith("affix-function-")],
+                    "affix_ids": [
+                        sec["anchor"]
+                        for sec in refs_data.get("affixes_by_function", {}).get("sections", [])
+                        if str(sec.get("anchor", "")).startswith("affix-function-")
+                    ],
                     "cls_ids": [s["slug"] for s in ama_cls.get("skills", [])],
                     "items_html": Path(out_dir, "items", "index.html").read_text(encoding="utf-8"),
                 }

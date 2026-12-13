@@ -1,43 +1,23 @@
 {% extends "base.html" %}
-{% block title %}{{ t("recipes.pierce_page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("recipes.pierce_page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_recipes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow"><a href="../">{{ t("recipes.heading") }}</a></span>
-  <h1>{{ t("recipes.pierce_heading") }}</h1>
-  <p class="hero-copy">{{ t("recipes.pierce_subtitle") }}</p>
+  <span class="hero-eyebrow"><a href="../">{{ locale_slot(t("recipes.heading"), "recipes.parent_heading") }}</a></span>
+  <h1>{{ locale_slot(t("recipes.pierce_heading"), "recipes.pierce_heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("recipes.pierce_subtitle"), "recipes.pierce_subtitle") }}</p>
 </section>
 
-<input id="page-search" class="search-input" type="search" placeholder="{{ t('recipes.pierce_search_placeholder') }}" style="margin-bottom:20px" />
-<div class="recipe-filter-bar" aria-label="{{ t('recipes.pierce_filters_aria') }}">
-  <button class="filter-button is-active" type="button" data-recipe-filter="all">{{ t("common.all") }}</button>
-  {% for filter in page.filters %}
-  <button class="filter-button" type="button" data-recipe-filter="{{ filter.value }}">{{ filter.label }} <span class="filter-count">{{ filter.count }}</span></button>
-  {% endfor %}
+<input id="recipes-search" class="search-input" type="search" aria-label="{{ locale_slot(t('recipes.pierce_search_placeholder'), 'recipes.pierce_search_aria') }}" placeholder="{{ locale_slot(t('recipes.pierce_search_placeholder'), 'recipes.pierce_search_placeholder') }}" style="margin-bottom:20px" />
+<div
+  id="recipes-root"
+  data-recipes-url="{{ site_root }}{{ recipes_data_url|default('data/recipes.json') }}"
+  data-recipes-strings-root="{{ asset_root|default(site_root) }}assets/locales/recipes/"
+  data-recipes-page="pierce"
+  data-new-label="{{ new_label|e }}"
+>
+  <p class="muted">{{ locale_slot(t_or("recipes.loading", "Loading recipes..."), "recipes.loading") }}</p>
 </div>
-<section class="recipe-group">
-  <div class="recipe-group-head">
-    <div>
-      <h2>{{ t("recipes.pierce_matrix_heading") }}</h2>
-      <p class="recipe-group-desc">{{ t("recipes.pierce_matrix_desc") }}</p>
-    </div>
-    <span class="recipe-group-count">{{ t("common.rows_count", count=page.families|length) }}</span>
-  </div>
-  <div class="table-wrap">
-    <table class="recipe-table">
-      <thead><tr><th>{{ t("recipes.th_family") }}</th><th>{{ t("recipes.th_ingredients") }}</th><th>{{ t("recipes.th_eligible_types") }}</th><th>{{ t("recipes.th_result") }}</th><th>{{ t("mechanics.th_property") }}</th></tr></thead>
-      <tbody>
-        {% for row in page.families %}
-        <tr data-filter-tags="{{ row.filter_tags }}" data-search="{{ row.search_text }}">
-          <td data-label="{{ t('recipes.th_family') }}"><strong>{{ row.family }}</strong></td>
-          <td data-label="{{ t('recipes.th_ingredients') }}"><ul class="input-list">{% for item in row.ingredients %}<li>{{ item }}</li>{% endfor %}</ul></td>
-          <td data-label="{{ t('recipes.th_eligible_types_short') }}">{{ row.item_types|join(", ") }}</td>
-          <td data-label="{{ t('recipes.th_result') }}">{{ row.result }}</td>
-          <td data-label="{{ t('mechanics.th_property') }}">{{ row.property }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
+<script id="recipes-strings" type="application/json">{{ recipes_strings_json|default('{}')|safe }}</script>
 {% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/recipes.js?v=20261213-recipes1" defer></script>{% endblock %}

@@ -65,12 +65,20 @@ class TestAffixFunctions(unittest.TestCase):
             "properties": [definition],
             "magicprefix": [affix("Future Affix", ("future-group", 1, 1, ""))],
         }
+        from d2lib.services.item_data import ItemDataService
+        from d2lib.services.resolver import load_property_groups
+        from d2lib.wiki.i18n import WikiTranslator
+
         builder = WikiContentBuilder.__new__(WikiContentBuilder)
+        builder.locale = "enUS"
         builder._repo = Repository(tables, property_groups=[group])
         builder._retail_repo = Repository(tables)
+        builder._item_data = ItemDataService(builder._repo, load_property_groups(builder._repo))
+        builder._retail_item_data = ItemDataService(builder._retail_repo, load_property_groups(builder._retail_repo) or load_property_groups(builder._repo))
+        builder._translator = WikiTranslator("enUS", repo=builder._repo)
         builder.new_label, builder.old_label = "BKDiablo", "Retail"
         with patch.object(builder, "_available_excel_tables", return_value=[]):
-            pages, _ = builder._load_reference_pages()
+            _, _, pages, _, _ = builder._build_references_slice()
         page = next(page for page in pages if page["slug"] == "affixes-by-function")
         self.assertEqual("Strength", page["sections"][0]["title"])
         self.assertEqual(("+2-5 to Strength",), page["sections"][0]["rows"][0]["roll_ranges"])
