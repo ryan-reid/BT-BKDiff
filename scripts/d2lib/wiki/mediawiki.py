@@ -73,10 +73,36 @@ class MediaWikiRenderer:
         return lines
 
     def _render_misc_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("misc_groups_data"):
+            return self._render_misc_groups_from_json(
+                payload["misc_groups_data"].get("groups", []),
+                payload.get("misc_strings") or {},
+            )
         return self._render_misc_groups(payload.get("groups", []))
 
     def _render_gems_runes_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("misc_groups_data"):
+            return self._render_misc_groups_from_json(
+                payload["misc_groups_data"].get("groups", []),
+                payload.get("misc_strings") or {},
+            )
         return self._render_misc_groups(payload.get("groups", []))
+
+    def _render_misc_groups_from_json(self, groups: List[Dict[str, Any]], strings: Dict[str, str]) -> List[str]:
+        lines = []
+        for group in groups:
+            cat_key = group.get("category_key", "")
+            cat_title = strings.get(f"cat.label.{cat_key}", cat_key)
+            lines.extend([f"== {self._text(cat_title)} ==", self._text(group.get("summary_fallback")), ""])
+            rows = []
+            for item in group.get("members", []):
+                stack = f"Max {item.get('max_stack')}" if item.get("stackable") else ""
+                name = strings.get(item.get("name_key", ""), item.get("fallback_name", item.get("code", "")))
+                desc = strings.get(item.get("desc_key", ""), "") if item.get("desc_key") else ""
+                rows.append([name, item.get("code", ""), item.get("level", ""), item.get("level_req", ""), stack, desc])
+            lines.extend(self._table(["Item", "Code", "Level", "Req Lvl", "Stack", "Description"], rows))
+            lines.append("")
+        return lines
 
     def _render_misc_groups(self, groups: List[Dict[str, Any]]) -> List[str]:
         lines = []

@@ -18,12 +18,11 @@ from d2lib.services import (
     PropertyResolverService,
     BaseItemAnalyzerService,
     CubeAnalyzerService,
-    MiscAnalyzerService,
     ReferenceAnalyzerService,
 )
 from d2lib.services.items import ItemAnalyzerService
 from d2lib.services.item_data import ItemDataService
-from d2lib.services.resolver import load_property_groups
+from d2lib.services.resolver import load_property_groups, resolve_property_sequence
 from d2lib.services.skill_comparison import SkillComparisonService
 from d2lib.services.skills import SkillAnalyzerService
 from d2lib.services.recipes import RecipePresentationBuilder
@@ -59,7 +58,6 @@ from d2lib.wiki.comparison import (
     rune_property_occurrence_map,
     item_comparison_context,
     base_item_comparison_context,
-    gem_rune_comparison_context,
     set_bonus_comparison,
 )
 from d2lib.wiki.item_helpers import (
@@ -193,10 +191,9 @@ class WikiContentBuilder:
         base_item_families = self._load_base_item_families()
         base_item_lookup = {item["code"]: item for family in base_item_families for item in family["members"]}
         retail_base_items = self._load_retail_base_items()
-        misc_groups, gem_rune_groups = self._load_misc_groups()
-        retail_misc_items = self._load_retail_misc_items()
+        misc_report, misc_strings, history_misc_groups, gem_history_by_code = self._build_misc_slice()
         write_history_comparisons(history_collector, self._history, self._repo, items, base_item_families,
-                                  gem_rune_groups, self.writer, self.old_label, new_label=self.new_label,
+                                  history_misc_groups, self.writer, self.old_label, new_label=self.new_label,
                                   shared=self._shared_revisions)
 
         # Single CubeAnalyzerService for both group summary and raw recipes.
@@ -216,14 +213,13 @@ class WikiContentBuilder:
         self._write_recipe_pages(recipe_groups, recipe_pages_data)
         monster_count = self._write_bestiary_pages()
         area_count = self._write_areas_pages()
-        self._write_misc_pages(misc_groups)
-        self._write_gems_runes_pages(gem_rune_groups, retail_misc_items)
+        misc_count, gem_rune_count = self._write_misc_and_gems_pages(misc_report, misc_strings, gem_history_by_code)
         self._write_mechanics_pages()
         self._write_mercenary_pages()
         drop_weight_count = self._write_drops_pages()
         self._write_reference_pages(reference_pages, reference_coverage)
         report_entries = self._publish_reports()
-        self._write_indexes(item_entries, class_entries, report_entries, area_count, base_item_families, recipe_groups, monster_count, misc_groups, gem_rune_groups, drop_weight_count, reference_pages)
+        self._write_indexes(item_entries, class_entries, report_entries, area_count, base_item_families, recipe_groups, monster_count, misc_count, gem_rune_count, drop_weight_count, reference_pages)
         self._write_patch_notes_draft(item_entries, class_entries)
         self._write_item_index_data(item_entries, items)
         self._write_manifest()
@@ -238,18 +234,73 @@ class WikiContentBuilder:
         retail_families = BaseItemAnalyzerService(self._retail_repo, self._retail_item_data.resolver).analyze_base_items()
         return {item["code"]: item for f in retail_families for item in f["members"]}
 
-    def _load_retail_misc_items(self) -> Dict[str, Any]:
-        return {item["code"]: item for g in MiscAnalyzerService(self._retail_repo).analyze_misc_items() for item in g["members"]}
+    def _build_misc_slice(self):
+        from d2lib.data.misc import load_misc_tables, resolve_misc_strings
+        from d2lib.domain.misc import compare_misc
 
-    def _load_misc_groups(self) -> Tuple[List[MiscGroupDTO], List[MiscGroupDTO]]:
-        groups = MiscAnalyzerService(self._repo, self._item_data.resolver, self._retail_repo).analyze_misc_items()
-        for group in groups:
-            for member in group["members"]:
-                member["history"] = item_history(self._history, "base", member, self._history_aliases)
-        gem_rune_keys = {"runes", "gems"}
-        gem_rune_groups = [g for g in groups if g.get("category_key") in gem_rune_keys]
-        material_groups = [g for g in groups if g.get("category_key") not in gem_rune_keys]
-        return material_groups, gem_rune_groups
+        current_tables = load_misc_tables(self._repo)
+        baseline_tables = load_misc_tables(self._retail_repo)
+        report = compare_misc(current_tables, baseline_tables)
+
+        cur_resolver = self._item_data.resolver if hasattr(self, "_item_data") else PropertyResolverService(self._repo)
+        ret_resolver = (
+            self._retail_item_data.resolver
+            if hasattr(self, "_retail_item_data")
+            else (PropertyResolverService(self._retail_repo) if self._retail_repo is not None else cur_resolver)
+        )
+        current_fx_keys = {
+            slot.current_fx_key
+            for group in (*report.material_groups, *report.gem_rune_groups)
+            for member in group.members
+            for slot in member.socket_slots
+            if slot.current_fx_key
+        }
+        fx_current = [(k, p) for k, p in report.fx_specs if k in current_fx_keys]
+        fx_baseline_only = [(k, p) for k, p in report.fx_specs if k not in current_fx_keys]
+
+        def _make_prop_resolver(res):
+            return lambda raw_props: [
+                dto["resolved_text"]
+                for dto in resolve_property_sequence(res, raw_props)
+                if dto.get("resolved_text")
+            ]
+
+        misc_strings = resolve_misc_strings(
+            self._repo,
+            report.string_keys,
+            category_specs=report.category_specs,
+            fx_specs=fx_current,
+            resolve_props=_make_prop_resolver(cur_resolver),
+            fallback_repos=(self._retail_repo,),
+        )
+        if fx_baseline_only:
+            baseline_fx_strings = resolve_misc_strings(
+                self._retail_repo or self._repo,
+                (),
+                fx_specs=fx_baseline_only,
+                resolve_props=_make_prop_resolver(ret_resolver),
+            )
+            for fx_key, _ in fx_baseline_only:
+                if fx_key in baseline_fx_strings:
+                    misc_strings[fx_key] = baseline_fx_strings[fx_key]
+
+        history_artifact = getattr(self, "_history", {"items": {}})
+        history_aliases = getattr(self, "_history_aliases", {})
+        gem_history_by_code: Dict[str, Dict[str, Any]] = {}
+        history_misc_groups: List[Dict[str, Any]] = []
+        for group in report.gem_rune_groups:
+            members_for_history = []
+            for member in group.members:
+                record = item_history(history_artifact, "base", {"code": member.code}, history_aliases)
+                gem_history_by_code[member.code] = record
+                members_for_history.append({
+                    "code": member.code,
+                    "name": misc_strings.get(member.name_key, member.fallback_name),
+                    "history": record,
+                })
+            history_misc_groups.append({"members": members_for_history})
+
+        return report, misc_strings, history_misc_groups, gem_history_by_code
 
     def _write_mercenary_pages(self) -> None:
         from d2lib.data.mercenaries import load_hireling_records, resolve_mercenary_strings
@@ -728,26 +779,77 @@ class WikiContentBuilder:
         )
         return len(report.areas)
 
-    def _write_misc_pages(self, groups: List[MiscGroupDTO]) -> None:
-        self._get_icon_exporter().attach_misc_item_icons(groups)
+    def _write_misc_and_gems_pages(
+        self,
+        report=None,
+        misc_strings: Optional[Dict[str, str]] = None,
+        gem_history_by_code: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> Tuple[int, int]:
+        if report is None or misc_strings is None or gem_history_by_code is None:
+            report, misc_strings, _, gem_history_by_code = self._build_misc_slice()
+
+        self.site.setdefault("domain_strings", {})["misc"] = misc_strings
+        misc_strings_json = json.dumps(misc_strings, ensure_ascii=False).replace("</", "<\\/")
+
+        icon_exporter = self._get_icon_exporter()
+        icon_by_code: Dict[str, str] = {
+            member.code: icon_exporter.export_icon(
+                output_key=member.code or member.icon_key,
+                item_code=member.code,
+                icon_key=member.icon_key,
+            )
+            for group in (*report.material_groups, *report.gem_rune_groups)
+            for member in group.members
+        }
+
+        materials_payload = report.materials_payload()
+        for group in materials_payload["groups"]:
+            for member in group["members"]:
+                member["icon_src"] = icon_by_code.get(member["code"], "")
+
+        gems_payload = report.gems_runes_payload()
+        for group in gems_payload["groups"]:
+            for member in group["members"]:
+                member["icon_src"] = icon_by_code.get(member["code"], "")
+                raw_hist = gem_history_by_code.get(member["code"]) or {}
+                rev_path = str(raw_hist.get("revisions_path") or "")
+                hist_summary: Dict[str, Any] = {
+                    "coverage": raw_hist.get("coverage", "unavailable"),
+                    "events_count": len(raw_hist.get("events") or []),
+                    "gaps_count": len(raw_hist.get("gaps") or []),
+                    "revisions_file": os.path.basename(rev_path) if rev_path else "",
+                }
+                for event_key in ("first", "last_change"):
+                    ev = raw_hist.get(event_key)
+                    hist_summary[event_key] = (
+                        {
+                            k: ev[k]
+                            for k in ("timestamp", "date", "short_commit", "url", "release")
+                            if k in ev
+                        }
+                        if ev
+                        else None
+                    )
+                member["history"] = hist_summary
+
+        self.writer.write_text("data/misc.json", json.dumps(materials_payload, indent=2))
+        self.writer.write_text("data/gems-runes.json", json.dumps(gems_payload, indent=2))
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/misc/{self.locale}.json",
+                json.dumps(misc_strings, ensure_ascii=False),
+            )
+
         self._write_page(
             title=f"Materials | {self.new_label} Wiki",
             output_path=WikiRoutes.misc_index_output_path(),
             template_name="misc_index.html",
             category="index",
             source_files=[os.path.join(self.game_data_dir, "data", "global", "excel", "misc.txt")],
-            groups=groups,
+            misc_groups_data=materials_payload,
+            misc_strings=misc_strings,
+            misc_strings_json=misc_strings_json,
         )
-
-    def _write_gems_runes_pages(self, groups: List[MiscGroupDTO], retail_items: Dict[str, Any]) -> None:
-        icon_exporter = self._get_icon_exporter()
-        icon_exporter.attach_misc_item_icons(groups)
-
-        for group in groups:
-            for item in group["members"]:
-                old_item = retail_items.get(item["code"])
-                item["comparison"] = gem_rune_comparison_context(item, old_item)
-
         self._write_page(
             title=f"Gems & Runes | {self.new_label} Wiki",
             output_path=WikiRoutes.gems_runes_index_output_path(),
@@ -757,8 +859,11 @@ class WikiContentBuilder:
                 os.path.join(self.game_data_dir, "data", "global", "excel", "misc.txt"),
                 os.path.join(self.game_data_dir, "data", "global", "excel", "gems.txt"),
             ],
-            groups=groups,
+            misc_groups_data=gems_payload,
+            misc_strings=misc_strings,
+            misc_strings_json=misc_strings_json,
         )
+        return report.summary["material_items"], report.summary["gem_rune_items"]
 
     def _write_mechanics_pages(self) -> None:
         from d2lib.data.mechanics import load_mechanics_tables, resolve_mechanics_strings
@@ -1401,8 +1506,8 @@ class WikiContentBuilder:
         base_item_families: List[BaseItemFamilyDTO],
         recipe_groups: List[CubeRecipeGroupDTO],
         monster_count: int,
-        misc_groups: List[MiscGroupDTO],
-        gem_rune_groups: List[MiscGroupDTO],
+        misc_count: int,
+        gem_rune_count: int,
         drop_weight_count: int,
         reference_pages: List[Dict[str, Any]],
     ) -> None:
@@ -1418,8 +1523,8 @@ class WikiContentBuilder:
             base_family_count=len(base_item_families),
             recipe_count=sum(len(g["recipes"]) for g in recipe_groups),
             monster_count=monster_count,
-            misc_count=sum(len(g["members"]) for g in misc_groups),
-            gem_rune_count=sum(len(g["members"]) for g in gem_rune_groups),
+            misc_count=misc_count,
+            gem_rune_count=gem_rune_count,
             drop_weight_count=drop_weight_count,
             reference_count=sum(page["slug"] != AFFIX_FUNCTIONS_SLUG for page in reference_pages) + 1,
             total_items=sum(len(entries) for entries in item_entries.values()),
