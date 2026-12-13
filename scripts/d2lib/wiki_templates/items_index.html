@@ -61,15 +61,22 @@
 
   <!-- results -->
   <div class="items-results">
-    <div class="toolbar" data-item-index-url="{{ site_root }}data/items-index.json" style="margin-bottom:16px">
-      <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" aria-label="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_aria") }}" />
+    <div class="toolbar" data-items-toolbar style="margin-bottom:16px">
+      <input id="items-search" class="search-input" type="search" placeholder="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_placeholder") }}" aria-label="{{ locale_slot(t('items.search_placeholder'), "items-filters.items.search_aria") }}" />
     </div>
     <div class="results-bar">
-      <span class="count"><b>{{ family_counts.unique + family_counts.set + family_counts.runeword }}</b> {{ locale_slot(t("items.results_count"), "items-filters.items.results_count") }}</span>
+      <span class="count"><b id="item-result-count">{{ family_counts.unique + family_counts.set + family_counts.runeword }}</b> {{ locale_slot(t("items.results_count"), "items-filters.items.results_count") }}</span>
     </div>
-    <div id="item-index-root" style="display:grid;gap:32px">
-      {% include "item_index_cards.html" %}
-    </div>
+    <div
+      id="items-root"
+      data-items-url="{{ site_root }}data/items.json"
+      data-items-strings-root="{{ asset_root|default(site_root) }}assets/locales/items/"
+      data-new-label="{{ new_label|e }}"
+      data-old-label="{{ old_label|e }}"
+      style="display:grid;gap:32px"
+    ></div>
   </div>
 </div>
+<script id="items-strings" type="application/json">{{ items_strings_json|default('{}')|safe }}</script>
 {% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/items.js?v=20261213-items1" defer></script>{% endblock %}

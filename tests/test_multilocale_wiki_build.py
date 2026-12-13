@@ -259,21 +259,20 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             self.assertEqual("koKR", site["locale"])
             self.assertEqual("ko", site["html_lang"])
 
-            items_json_entry = next(
-                df for df in site["data_files"] if df["relative_path"] == "data/items-index.json"
-            )
-            items_index = json.loads(items_json_entry["content"])
-            by_family = {row["family"]: row for row in items_index}
+            data_files_by_path = {df["relative_path"]: df["content"] for df in site["data_files"]}
+            items_data = json.loads(data_files_by_path["data/items.json"])
+            items_strings = json.loads(data_files_by_path["assets/locales/items/koKR.json"])
+            sets_data = json.loads(data_files_by_path["data/sets.json"])
+            by_family = {fam: entries[0] for fam, entries in items_data["families"].items() if entries}
             self.assertEqual({"unique", "set", "runeword"}, set(by_family))
-            self.assertEqual("테스트 고유", by_family["unique"]["title"])
-            self.assertEqual("산더의 부츠", by_family["set"]["title"])
-            self.assertEqual("수수께끼", by_family["runeword"]["title"])
+            self.assertEqual("테스트 고유", items_strings[by_family["unique"]["name_key"]])
+            self.assertEqual("산더의 부츠", items_strings[by_family["set"]["name_key"]])
+            self.assertEqual("수수께끼", items_strings[by_family["runeword"]["name_key"]])
             self.assertEqual("modified", by_family["unique"]["status"])
             self.assertEqual("modified", by_family["set"]["status"])
             self.assertEqual("modified", by_family["runeword"]["status"])
 
-            sets_page = next(p for p in site["pages"] if p["output_path"] == "sets/index.html")
-            self.assertEqual("산더의 어리석음", sets_page["payload"]["sets"][0]["name"])
+            self.assertEqual("산더의 어리석음", items_strings[sets_data["sets"][0]["name_key"]])
 
     def test_multilocale_cli_run_compare_bt_shared_assets_and_pruning(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -357,10 +356,13 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 for tid in parsed.stamped_ids:
                     self.assertIn(tid, en_pack["s"], f"Dangling translation ID '{tid}' in {html_file}")
 
-            # Verify localized strings inside static koKR locale pack.
+            # Verify localized strings inside static koKR locale pack & items domain string pack.
             ko_values = set(ko_pack["s"].values())
-            for expected_ko in ("테스트 고유", "산더의 부츠", "수수께끼", "산더의 어리석음"):
-                self.assertIn(expected_ko, ko_values)
+            ko_items = json.loads(Path(out_dir, "assets", "locales", "items", "koKR.json").read_text(encoding="utf-8"))
+            self.assertEqual("테스트 고유", ko_items["Test Unique"])
+            self.assertEqual("산더의 부츠", ko_items["McAuley's Boots"])
+            self.assertEqual("수수께끼", ko_items["Runeword4"])
+            self.assertEqual("산더의 어리석음", ko_items["McAuley's Folly"])
             self.assertIn("다발 사격", ko_values)
             self.assertIn("areas.sparkly_chest", ko_pack["ui"])
 
