@@ -95,7 +95,8 @@ Legacy code in `scripts/d2lib/services/` and `WikiContentBuilder` is being repla
 | **Monsters** | Migrated | `d2lib/data/monsters.py` | `d2lib/domain/monsters.py` | `bestiary.js`, `bestiary_index.html` |
 | **Areas** | Migrated | `d2lib/data/areas.py` | `d2lib/domain/areas.py` | `areas.js`, `areas_index.html` |
 | **Drops** | Migrated | `d2lib/data/drops.py` | `d2lib/domain/drops.py` | `drops.js`, `drops_index.html`, `drop_sources.html` |
-| **Bases & Misc** | Legacy (`services/items.py`, `services/misc.py`) | Planned | Planned | `bases_index.html`, `misc_index.html`, `gems_runes_index.html` |
+| **Misc & Gems/Runes** | Migrated | `d2lib/data/misc.py` | `d2lib/domain/misc.py` | `misc.js`, `misc_index.html`, `gems_runes_index.html` |
+| **Bases** | Legacy (`services/items.py`) | Planned | Planned | `bases_index.html` |
 | **Items** (Uniques/Sets/Runewords) | Legacy (`services/items.py`, `wiki/comparison.py`) | Planned | Planned | `items_index.html`, `sets_index.html`, `runewords_index.html`, detail pages |
 | **Skills** | Legacy (`services/skills.py`, `skill_comparison.py`) | Planned | Planned | `skills.js`, `class.html`, `class_compact.html` |
 | **Recipes & References** | Legacy (`services/recipes.py`, `references.py`) | Planned | Planned | `recipes_*.html`, `reference_table.html`, `affix_functions.html` |

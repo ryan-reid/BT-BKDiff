@@ -1163,6 +1163,9 @@ class TestWikiGenerator(unittest.TestCase):
             os.path.join(self.output, "data", "drop-weights.json"),
             os.path.join(self.output, "data", "drop-sources.json"),
             os.path.join(self.output, "assets", "locales", "drops", "enUS.json"),
+            os.path.join(self.output, "data", "misc.json"),
+            os.path.join(self.output, "data", "gems-runes.json"),
+            os.path.join(self.output, "assets", "locales", "misc", "enUS.json"),
             os.path.join(self.output, "data", "references-affixes.json"),
             os.path.join(self.output, "data", "references-raw-coverage.json"),
             os.path.join(self.output, "data", "recipes-overview.json"),
@@ -1500,18 +1503,38 @@ class TestWikiGenerator(unittest.TestCase):
 
         with open(os.path.join(self.output, "misc", "index.html"), "r", encoding="utf-8") as f:
             misc_page = f.read()
+        self.assertIn('data-misc-url="../data/misc.json"', misc_page)
+        self.assertIn("assets/misc.js", misc_page)
         self.assertIn("Crafting Tablet", misc_page)
-        self.assertIn('<h2 class="group-title">Crafting</h2>', misc_page)
-        self.assertIn('<h2 class="group-title">Uber Materials</h2>', misc_page)
-        self.assertNotIn("Gems &amp; Skulls", misc_page)
-        self.assertNotIn('<h2 class="group-title">Gems</h2>', misc_page)
 
         with open(os.path.join(self.output, "gems-runes", "index.html"), "r", encoding="utf-8") as f:
             gems_runes_page = f.read()
-        self.assertIn('<h2 class="group-title">Gems</h2>', gems_runes_page)
+        self.assertIn('data-gems-runes-url="../data/gems-runes.json"', gems_runes_page)
+        self.assertIn("assets/misc.js", gems_runes_page)
         self.assertIn("Amethyst", gems_runes_page)
-        self.assertIn("Weapons", gems_runes_page)
-        self.assertIn("+3% Faster Cast Rate", gems_runes_page)
+
+        with open(os.path.join(self.output, "data", "misc.json"), "r", encoding="utf-8") as f:
+            misc_data = json.load(f)
+        with open(os.path.join(self.output, "data", "gems-runes.json"), "r", encoding="utf-8") as f:
+            gems_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "misc", "enUS.json"), "r", encoding="utf-8") as f:
+            misc_strings = json.load(f)
+
+        misc_keys = {g["category_key"] for g in misc_data["groups"]}
+        self.assertIn("crafting", misc_keys)
+        self.assertIn("uberm", misc_keys)
+        self.assertNotIn("gems", misc_keys)
+        self.assertEqual("Crafting", misc_strings["cat.label.crafting"])
+        self.assertEqual("Uber Materials", misc_strings["cat.label.uberm"])
+
+        gems_by_cat = {g["category_key"]: g for g in gems_data["groups"]}
+        self.assertIn("gems", gems_by_cat)
+        self.assertEqual("Gems", misc_strings["cat.label.gems"])
+        amethyst = next(m for m in gems_by_cat["gems"]["members"] if m["code"] == "gsw")
+        self.assertEqual("Amethyst", misc_strings[amethyst["name_key"]])
+        self.assertEqual("Weapons", misc_strings["slot.label.weapon"])
+        weapon_slot = next(s for s in amethyst["socket_slots"] if s["slot"] == "weapon")
+        self.assertEqual("+3% Faster Cast Rate", misc_strings[weapon_slot["current_fx_key"]])
 
         with open(os.path.join(self.output, "bestiary", "index.html"), "r", encoding="utf-8") as f:
             bestiary_page = f.read()
@@ -1617,9 +1640,9 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn("sp-sep", bases_page)
         self.assertNotIn("runeword-before-after", bases_page)
 
-        self.assertIn("sp-head", gems_runes_page)
-        self.assertIn("sp-sub", gems_runes_page)
-        self.assertIn("Socket Effects", gems_runes_page)
+        self.assertIn('id="gems-runes-root"', gems_runes_page)
+        self.assertIn("assets/misc.js", gems_runes_page)
+        self.assertIn('"slot.label.weapon": "Weapons"', gems_runes_page)
         self.assertNotIn("runeword-before-after", gems_runes_page)
         self.assertIn('id="base-min-sockets-filter"', bases_page)
         self.assertIn('id="base-roll-filter"', bases_page)
