@@ -54,6 +54,11 @@ class MediaWikiRenderer:
         }
 
     def _render_bases_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("bases_data"):
+            return self._render_bases_from_json(
+                payload["bases_data"].get("families", []),
+                payload.get("bases_strings") or {},
+            )
         lines = []
         for family in payload.get("families", []):
             lines.extend([f"== {self._text(family.get('name'))} ==", self._text(family.get("summary")), ""])
@@ -67,6 +72,34 @@ class MediaWikiRenderer:
                     item.get("speed", "") if item.get("defense_min") is None else "",
                 ]
                 for item in family.get("members", [])
+            ]
+            lines.extend(self._table(["Item", "Type", "Tier", "Req Lvl", "Sockets", "WSM"], rows))
+            lines.append("")
+        return lines
+
+    def _render_bases_from_json(self, families: List[Dict[str, Any]], strings: Dict[str, str]) -> List[str]:
+        lines: List[str] = []
+        for family in families:
+            fam_name = strings.get(family.get("name_key", ""), family.get("fallback_name", family.get("head_code", "")))
+            group_label = strings.get(f"group.{family.get('group_key', '')}", str(family.get("group_key", "")).title())
+            members = family.get("members", [])
+            tier_names = " / ".join(
+                strings.get(m.get("name_key", ""), m.get("fallback_name", m.get("code", "")))
+                for m in members
+            )
+            max_sockets = int(family.get("max_sockets") or 0)
+            summary = f"{tier_names}. {group_label}; up to {max_sockets} socket{'s' if max_sockets != 1 else ''}."
+            lines.extend([f"== {self._text(fam_name)} ==", self._text(summary), ""])
+            rows = [
+                [
+                    strings.get(item.get("name_key", ""), item.get("fallback_name", item.get("code", ""))),
+                    strings.get(f"type.{str(item.get('type_code', '')).lower()}", item.get("type_code", "")),
+                    strings.get(f"tier.{item.get('tier_key', '')}", str(item.get("tier_key", "")).title()),
+                    item.get("level_req", ""),
+                    item.get("sockets", ""),
+                    item.get("speed", "") if item.get("defense_min") is None else "",
+                ]
+                for item in members
             ]
             lines.extend(self._table(["Item", "Type", "Tier", "Req Lvl", "Sockets", "WSM"], rows))
             lines.append("")
