@@ -436,7 +436,9 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
             self.assertIn('<option value="68">68+</option>', areas_html)
             self.assertNotIn('<option value="85">85+</option>', areas_html)
             self.assertIn('data-avoid-immunity="physical"><span class="dot"></span>물리', areas_html)
-            self.assertIn('data-immunity-meta="', areas_html)
+            self.assertIn('data-areas-url="../data/areas.json"', areas_html)
+            self.assertIn('assets/areas.js', areas_html)
+            self.assertIn("물리 면역", areas_html)
 
             bestiary_html = (out_dir / "bestiary" / "index.html").read_text(encoding="utf-8")
             self.assertIn("냉기 면역", bestiary_html)
@@ -743,8 +745,8 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                 locale="enUS",
             )
 
-            retail_areas = {a["level_id"]: a for a in json.loads((out_dir / "data" / "areas-index.json").read_text(encoding="utf-8"))}
-            bt_areas = {a["level_id"]: a for a in json.loads((out_dir / "compare-bt" / "data" / "areas-index.json").read_text(encoding="utf-8"))}
+            retail_areas = {a["level_id"]: a for a in json.loads((out_dir / "data" / "areas.json").read_text(encoding="utf-8"))["areas"]}
+            bt_areas = {a["level_id"]: a for a in json.loads((out_dir / "compare-bt" / "data" / "areas.json").read_text(encoding="utf-8"))["areas"]}
             self.assertTrue(retail_areas[88]["has_super_chest"])
             self.assertTrue(bt_areas[88]["has_super_chest"])
 

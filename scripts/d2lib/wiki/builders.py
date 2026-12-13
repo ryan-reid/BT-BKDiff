@@ -9,14 +9,18 @@ import zlib
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlencode
 
+from d2lib.data.areas import (
+    build_ds1_index,
+    discover_layout_roots,
+    load_areas_tables,
+    read_ds1_objects,
+    resolve_area_strings,
+)
+from d2lib.domain.areas import analyze_areas, derive_area_level_breakpoints
 from d2lib.repository import (
-    DAMAGE_TYPES,
     D2Repository,
     D2RepositoryProtocol,
     resolve_act_name,
-    resolve_element_name,
-    resolve_immunity_label,
-    resolve_localized_string,
 )
 from d2lib.models import BaseItemFamilyDTO, MiscGroupDTO
 
@@ -46,28 +50,6 @@ def _nearest_breakpoint_value(target: int, distinct: List[int]) -> int:
     return min(distinct, key=lambda value: (abs(value - target), value))
 
 
-def derive_area_level_breakpoints(area_levels: Iterable[int], *, max_options: int = 8) -> List[int]:
-    """Derives dynamic area minimum-level filter breakpoints from levels.txt."""
-    distinct = sorted({int(value) for value in area_levels if int(value) > 0})
-    if not distinct or len(distinct) <= max_options:
-        return distinct
-
-    multiples5 = [value for value in distinct if value % 5 == 0]
-    if distinct[-1] not in multiples5:
-        multiples5.append(distinct[-1])
-    if 2 <= len(multiples5) <= max_options:
-        return sorted(multiples5)
-
-    multiples10 = [value for value in distinct if value % 10 == 0]
-    if distinct[-1] not in multiples10:
-        multiples10.append(distinct[-1])
-    if 2 <= len(multiples10) <= max_options:
-        return sorted(multiples10)
-
-    step = max(1, (len(distinct) - 1) // max(1, max_options - 1))
-    return sorted({distinct[index] for index in range(0, len(distinct), step)} | {distinct[-1]})
-
-
 def derive_item_drop_level_breakpoints(drop_levels: Iterable[int], *, max_dense_options: int = 8) -> List[int]:
     """Derives dynamic item drop-level filter breakpoints from analyzed unique and set items."""
     values = sorted(int(value) for value in drop_levels if int(value) > 0)
@@ -92,11 +74,9 @@ def derive_item_drop_level_breakpoints(drop_levels: Iterable[int], *, max_dense_
 
 
 class AreaFarmingDataBuilder:
-    _KURAST_PRESET_PATHS = (
-        ("1", "act3/kurast/slums"),
-        ("2", "act3/kurast/burbs"),
-        ("3", "act3/kurast/metro"),
-    )
+    """Compatibility facade delegating area loading/analysis to Backend + Business layers."""
+
+    _read_ds1_objects = staticmethod(read_ds1_objects)
 
     def __init__(
         self,
@@ -109,636 +89,130 @@ class AreaFarmingDataBuilder:
         self.layout_data_dir = layout_data_dir
         self.retail_data_dir = retail_data_dir
         self.repository: D2RepositoryProtocol = repository or D2Repository(game_data_dir)
-        self.layout_roots = self._layout_roots()
+        self.layout_roots = discover_layout_roots(
+            game_data_dir,
+            layout_data_dir=layout_data_dir,
+            retail_data_dir=retail_data_dir,
+        )
         self._ds1_index: Optional[Dict[str, str]] = None
-
-    def build(self) -> List[Dict[str, Any]]:
-        levels = self.repository.get_excel_table("levels")
-        monsters = {
-            str(row.get("Id", "")).strip(): row
-            for row in self.repository.get_excel_table("monstats")
-            if str(row.get("Id", "")).strip()
-        }
-        maze_by_level_id = {
-            self._to_int(row.get("Level")): row
-            for row in self.repository.get_excel_table("lvlmaze")
-            if self._to_int(row.get("Level"))
-        }
-
-        immunity_element_labels = {
-            damage_type: resolve_element_name(self.repository, damage_type)
-            for damage_type, _ in DAMAGE_TYPES
-        }
-        immunity_descriptions = {
-            damage_type: resolve_immunity_label(self.repository, damage_type)
-            for damage_type, _ in DAMAGE_TYPES
-        }
-        super_chests_by_level_id, super_chest_counts_by_level_id = self._collect_super_chests_by_level_id(levels)
-        records = [
-            self._area_record(
-                row,
-                monsters,
-                super_chests_by_level_id,
-                super_chest_counts_by_level_id,
-                maze_by_level_id,
-                immunity_element_labels,
-                immunity_descriptions,
-            )
-            for row in levels
-        ]
-        records = [record for record in records if self._is_farmable_area(record)]
-
-        if not records:
-            return []
-
-        min_area_level = min(record["area_level"] for record in records)
-        max_area_level = max(record["area_level"] for record in records)
-        max_unique_level = max(record["unique_level"] for record in records)
-        top_tier_level = self._derive_top_tier_level(max_unique_level)
-        max_density = max([record["monster_density"] for record in records] or [1])
-        max_elite_avg = max([record["elite_avg"] for record in records] or [1])
-        max_density = max(max_density, 1)
-        max_elite_avg = max(max_elite_avg, 1)
-
-        for record in records:
-            record["can_drop_top_tier"] = bool(record["unique_level"] >= top_tier_level) if top_tier_level else False
-            record["farm_score"] = self._farm_score(
-                record,
-                min_area_level,
-                max_area_level,
-                max_density,
-                max_elite_avg,
-            )
-
-        return sorted(
-            records,
-            key=lambda record: (
-                -record["farm_score"],
-                -record["area_level"],
-                -record["monster_density"],
-                record["display_name"].lower(),
-            ),
-        )
-
-    def _area_record(
-        self,
-        row: Dict[str, str],
-        monsters: Dict[str, Dict[str, str]],
-        super_chests_by_level_id: Dict[int, List[Dict[str, Any]]],
-        super_chest_counts_by_level_id: Dict[int, int],
-        maze_by_level_id: Dict[int, Dict[str, str]],
-        immunity_element_labels: Dict[str, str],
-        immunity_descriptions: Dict[str, str],
-    ) -> Dict[str, Any]:
-        monster_pool = [
-            self._monster_record(monsters[monster_id])
-            for monster_id in self._monster_pool_ids(row)
-            if monster_id in monsters
-        ]
-        immunity_counts: Dict[str, int] = {damage_type: 0 for damage_type, _ in DAMAGE_TYPES}
-        for monster in monster_pool:
-            for immunity in monster["immunities"]:
-                immunity_counts[immunity] += 1
-        immunity_counts = {key: value for key, value in immunity_counts.items() if value}
-        possible_immunities = sorted(immunity_counts)
-        area_immunity_labels = {
-            code: immunity_element_labels[code]
-            for code in possible_immunities
-            if code in immunity_element_labels
-        }
-        area_immunity_descriptions = {
-            code: immunity_descriptions[code]
-            for code in possible_immunities
-            if code in immunity_descriptions
-        }
-
-        area_level = self._area_level(row)
-        level_id = self._to_int(row.get("Id"))
-        act_id = self._parse_act_id(row.get("Act"))
-        act_label = self._act_label(act_id)
-        elite_min = self._to_int(row.get("MonUMin(H)"))
-        elite_max = self._to_int(row.get("MonUMax(H)"))
-        elite_avg = (elite_min + elite_max) / 2
-        display_name = self._level_display_name(row)
-        super_chests = super_chests_by_level_id.get(level_id, [])
-        super_chest_count = super_chest_counts_by_level_id.get(level_id, len(super_chests))
-        maze_info = self._maze_info(row, maze_by_level_id.get(level_id))
-
-        return {
-            "display_name": display_name,
-            "internal_name": str(row.get("Name", "")).strip(),
-            "level_id": level_id,
-            "act_id": act_id,
-            "act": act_label,
-            "area_level": area_level,
-            "champion_level": area_level + 2 if area_level else 0,
-            "unique_level": area_level + 3 if area_level else 0,
-            "can_drop_top_tier": False,
-            "monster_density": self._to_int(row.get("MonDen(H)")),
-            "maze_rooms": maze_info["rooms"],
-            "maze_chunk_width": maze_info["chunk_width"],
-            "maze_chunk_height": maze_info["chunk_height"],
-            "maze_chunk_tiles": maze_info["chunk_tiles"],
-            "estimated_area_tiles": maze_info["estimated_area_tiles"],
-            "maze_source": maze_info["source"],
-            "elite_min": elite_min,
-            "elite_max": elite_max,
-            "elite_avg": elite_avg,
-            "possible_immunities": possible_immunities,
-            "immunity_counts": immunity_counts,
-            "immunity_labels": area_immunity_labels,
-            "immunity_descriptions": area_immunity_descriptions,
-            "has_super_chest": super_chest_count > 0,
-            "super_chest_count": super_chest_count,
-            "super_chest_sources": super_chests,
-            "monster_pool": monster_pool,
-            "farm_score": 0,
-            "search_text": self._search_text(
-                display_name,
-                act_label,
-                row,
-                monster_pool,
-                area_immunity_labels,
-                area_immunity_descriptions,
-                super_chests,
-                maze_info,
-            ),
-        }
-
-    def _monster_record(self, row: Dict[str, str]) -> Dict[str, Any]:
-        resistances = {damage_type: self._to_int(row.get(column)) for damage_type, column in DAMAGE_TYPES}
-        immunities = [damage_type for damage_type, value in resistances.items() if value >= 100]
-        name_key = str(row.get("NameStr", "")).strip()
-        display_name = self.repository.get_string(name_key) if name_key else ""
-        if not display_name or display_name == name_key:
-            display_name = name_key or str(row.get("Id", "")).strip()
-        return {
-            "id": str(row.get("Id", "")).strip(),
-            "name": display_name,
-            "min_group": self._to_int(row.get("MinGrp")),
-            "max_group": self._to_int(row.get("MaxGrp")),
-            "rarity": self._to_int(row.get("Rarity")),
-            "immunities": immunities,
-            "resistances": resistances,
-        }
-
-    def _area_level(self, row: Dict[str, str]) -> int:
-        return self._to_int(row.get("MonLvlEx(H)")) or self._to_int(row.get("MonLvl(H)"))
-
-    def _maze_info(self, level_row: Dict[str, str], maze_row: Optional[Dict[str, str]]) -> Dict[str, Any]:
-        drlg_type = str(level_row.get("DrlgType", "")).strip()
-        if maze_row and (not drlg_type or drlg_type == "1"):
-            rooms = self._positive_int(maze_row.get("Rooms(H)")) or self._positive_int(maze_row.get("Rooms"))
-            chunk_width = self._positive_int(maze_row.get("SizeX"))
-            chunk_height = self._positive_int(maze_row.get("SizeY"))
-            chunk_tiles = chunk_width * chunk_height if chunk_width > 0 and chunk_height > 0 else 0
-            estimated_area_tiles = rooms * chunk_tiles if rooms > 0 and chunk_tiles > 0 else 0
-            return {
-                "rooms": rooms if estimated_area_tiles > 0 else 0,
-                "chunk_width": chunk_width if chunk_tiles > 0 else 0,
-                "chunk_height": chunk_height if chunk_tiles > 0 else 0,
-                "chunk_tiles": chunk_tiles,
-                "estimated_area_tiles": estimated_area_tiles,
-                "source": "lvlmaze",
-            }
-
-        width = self._positive_int(level_row.get("SizeX(H)")) or self._positive_int(level_row.get("SizeX"))
-        height = self._positive_int(level_row.get("SizeY(H)")) or self._positive_int(level_row.get("SizeY"))
-        chunk_tiles = width * height if width > 0 and height > 0 else 0
-        return {
-            "rooms": 1 if chunk_tiles > 0 else 0,
-            "chunk_width": width if chunk_tiles > 0 else 0,
-            "chunk_height": height if chunk_tiles > 0 else 0,
-            "chunk_tiles": chunk_tiles,
-            "estimated_area_tiles": chunk_tiles,
-            "source": "levels",
-        }
-
-    def _level_display_name(self, row: Dict[str, str]) -> str:
-        for column in ("LevelName", "*StringName", "Name"):
-            key = str(row.get(column, "")).strip()
-            if not key:
-                continue
-            resolved = self.repository.get_string(key)
-            if resolved and resolved != key:
-                return resolved
-            if column != "LevelName":
-                return key
-        return str(row.get("LevelName", "")).strip() or "Unknown Area"
-
-    def _monster_pool_ids(self, row: Dict[str, str]) -> List[str]:
-        ids: List[str] = []
-        prefixes: Tuple[str, ...] = ("nmon",) if any(str(row.get(f"nmon{index}", "")).strip() for index in range(1, 26)) else ("mon", "umon")
-        for prefix in prefixes:
-            for index in range(1, 26):
-                monster_id = str(row.get(f"{prefix}{index}", "")).strip()
-                if monster_id and monster_id not in ids:
-                    ids.append(monster_id)
-        return ids
-
-    def _search_text(
-        self,
-        display_name: str,
-        act_label: str,
-        row: Dict[str, str],
-        monster_pool: List[Dict[str, Any]],
-        immunity_labels: Dict[str, str],
-        immunity_descriptions: Dict[str, str],
-        super_chests: List[Dict[str, Any]],
-        maze_info: Dict[str, Any],
-    ) -> str:
-        monsters = " ".join(
-            f"{monster['id']} {monster['name']} {' '.join(monster['immunities'])}"
-            for monster in monster_pool
-        )
-        immunity_terms = " ".join([*immunity_labels.values(), *immunity_descriptions.values()])
-        chest_text = " ".join(
-            f"{'sparkly chest' if source.get('chest_kind') == 'sparkly' else 'super chest'} {source.get('object_name', '')} {source.get('object_class', '')} {source.get('description', '')} {source.get('file', '')}"
-            for source in super_chests
-        )
-        maze_text = (
-            f"rooms {maze_info.get('rooms')} "
-            f"chunk {maze_info.get('chunk_width')}x{maze_info.get('chunk_height')} "
-            f"tiles {maze_info.get('estimated_area_tiles')}"
-        )
-        return (
-            f"{display_name} {act_label} {row.get('Name', '')} {row.get('*StringName', '')} "
-            f"{row.get('LevelName', '')} {monsters} {immunity_terms} {chest_text} {maze_text}"
-        )
-
-    def _layout_roots(self) -> List[str]:
-        roots = []
-        candidates = [
-            os.path.join(self.game_data_dir, "data", "global", "tiles"),
-            os.path.join(self.game_data_dir, "global", "tiles"),
-            self._tiles_root(self.layout_data_dir),
-            *[self._tiles_root(path) for path in _configured_data_dirs("D2R_LAYOUT_DATA_DIR", "D2R_DATA_DIR")],
-            self._tiles_root(self.retail_data_dir)
-            if self.retail_data_dir
-            else os.path.join(REPO_ROOT, "data", "retail", "global", "tiles"),
-        ]
-        for candidate in candidates:
-            if candidate and os.path.isdir(candidate):
-                normalized = os.path.normcase(os.path.abspath(candidate))
-                if normalized not in {os.path.normcase(os.path.abspath(root)) for root in roots}:
-                    roots.append(candidate)
-        return roots
-
-    @staticmethod
-    def _tiles_root(path: Optional[str]) -> Optional[str]:
-        if not path:
-            return None
-        if os.path.basename(os.path.normpath(path)).lower() == "tiles":
-            return path
-        direct = os.path.join(path, "global", "tiles")
-        if os.path.isdir(direct):
-            return direct
-        nested = os.path.join(path, "data", "global", "tiles")
-        if os.path.isdir(nested):
-            return nested
-        return direct
-
-    def _super_chests_by_level_id(self, levels: List[Dict[str, str]]) -> Dict[int, List[Dict[str, Any]]]:
-        return self._collect_super_chests_by_level_id(levels)[0]
-
-    def _collect_super_chests_by_level_id(
-        self,
-        levels: List[Dict[str, str]],
-    ) -> Tuple[Dict[int, List[Dict[str, Any]]], Dict[int, int]]:
-        if not self.layout_roots:
-            return {}, {}
-
-        objects_by_class, objects_by_id = self._super_chest_objects()
-        if not objects_by_class and not objects_by_id:
-            return {}, {}
-
-        preset_map = self._objpreset_map()
-        kurast_preset_ids = self._dynamic_kurast_preset_level_ids(levels)
-        level_act_by_id: Dict[int, int] = {}
-        for level_row in levels:
-            level_id = self._to_int(level_row.get("Id"))
-            act_id = self._parse_act_id(level_row.get("Act"))
-            if level_id > 0 and act_id is not None:
-                level_act_by_id[level_id] = act_id
-
-        chests_by_level_id: Dict[int, List[Dict[str, Any]]] = {}
-        preset_max_counts: Dict[Tuple[int, str], int] = {}
-        seen = set()
-        for row_idx, row in enumerate(self.repository.get_excel_table("lvlprest")):
-            level_ids = self._preset_level_ids(row, kurast_preset_ids)
-            if not level_ids:
-                continue
-
-            preset_key = str(row.get("Def", "")).strip() or str(row.get("Name", "")).strip() or f"row:{row_idx}"
-            for ds1_file in self._preset_files(row):
-                ds1_path = self._resolve_ds1_path(ds1_file)
-                if not ds1_path:
-                    continue
-                typed_objects = self._read_ds1_typed_objects(ds1_path)
-                for level_id in level_ids:
-                    act_id = level_act_by_id.get(level_id)
-                    per_object_counts: Dict[int, int] = {}
-                    sources_by_id: Dict[int, Dict[str, Any]] = {}
-                    variant_total = 0
-                    for object_type, ds1_object_id in typed_objects:
-                        if object_type != 2:
-                            continue
-                        source = self._resolve_preset_super_chest_object(
-                            ds1_object_id,
-                            act_id,
-                            preset_map,
-                            objects_by_class,
-                            objects_by_id,
-                        )
-                        if not source:
-                            continue
-                        obj_id = source["object_id"]
-                        variant_total += 1
-                        per_object_counts[obj_id] = per_object_counts.get(obj_id, 0) + 1
-                        sources_by_id.setdefault(obj_id, source)
-                    if variant_total <= 0:
-                        continue
-                    preset_count_key = (level_id, preset_key)
-                    if variant_total > preset_max_counts.get(preset_count_key, 0):
-                        preset_max_counts[preset_count_key] = variant_total
-                    for obj_id, source in sources_by_id.items():
-                        source_key = (level_id, obj_id, ds1_file)
-                        if source_key in seen:
-                            continue
-                        seen.add(source_key)
-                        chests_by_level_id.setdefault(level_id, []).append(
-                            {
-                                "object_id": obj_id,
-                                "object_class": source["object_class"],
-                                "object_name": source["object_name"],
-                                "chest_kind": source["chest_kind"],
-                                "description": source["description"],
-                                "file": ds1_file.replace("\\", "/"),
-                                "count": per_object_counts[obj_id],
-                            }
-                        )
-
-        for sources in chests_by_level_id.values():
-            sources.sort(key=lambda source: (source["object_class"], source["file"]))
-        counts_by_level_id: Dict[int, int] = {}
-        for (level_id, _preset_key), preset_count in preset_max_counts.items():
-            counts_by_level_id[level_id] = counts_by_level_id.get(level_id, 0) + preset_count
-        return chests_by_level_id, counts_by_level_id
-
-    def _objpreset_map(self) -> Dict[Tuple[int, int], str]:
-        mapping: Dict[Tuple[int, int], str] = {}
-        for row in self.repository.get_excel_table("objpreset"):
-            act = self._to_int(row.get("Act"))
-            index_raw = str(row.get("Index", "")).strip()
-            object_class = str(row.get("ObjectClass", "")).strip().lower()
-            if act <= 0 or not index_raw.isdigit() or not object_class:
-                continue
-            mapping[(act, int(index_raw))] = object_class
-        return mapping
-
-    def _dynamic_kurast_preset_level_ids(self, levels: List[Dict[str, str]]) -> List[Tuple[str, int]]:
-        """Derives Act 3 outdoor Kurast preset level IDs dynamically from levels.txt."""
-        by_slot: Dict[str, int] = {}
-        for row in levels:
-            if str(row.get("Act", "")).strip() != "2":
-                continue
-            drlg_type = str(row.get("DrlgType", "")).strip()
-            if drlg_type and drlg_type != "3":
-                continue
-            match = re.search(r"\bkurast\s+([123])\b", str(row.get("Name", "")).strip(), re.IGNORECASE)
-            if not match:
-                continue
-            level_id = self._to_int(row.get("Id"))
-            if level_id > 0:
-                by_slot.setdefault(match.group(1), level_id)
-        return [(path, by_slot[slot]) for slot, path in self._KURAST_PRESET_PATHS if slot in by_slot]
-
-    def _super_chest_objects(self) -> Tuple[Dict[str, Dict[str, Any]], Dict[int, Dict[str, Any]]]:
-        """Identifies engine-true sparkly/special chests from objects.txt via InitFn=57 or PlaceUniqueChest."""
-        by_class: Dict[str, Dict[str, Any]] = {}
-        by_id: Dict[int, Dict[str, Any]] = {}
-        for row in self.repository.get_excel_table("objects"):
-            object_class = str(row.get("Class", "")).strip()
-            init_fn = str(row.get("InitFn", "")).strip()
-            if init_fn != "57" and object_class.lower() != "placeuniquechest":
-                continue
-            object_id = self._to_int(row.get("*ID"))
-            class_label = object_class or f"Object {object_id}"
-            raw_name = str(row.get("Name", "")).strip()
-            object_name = (resolve_localized_string(self.repository, raw_name) if raw_name else "") or class_label
-            entry: Dict[str, Any] = {
-                "object_id": object_id,
-                "object_class": class_label,
-                "object_name": object_name,
-                "chest_kind": "sparkly" if (object_id == 397 or object_class.lower() == "consolationchest") else "super",
-                "description": str(row.get("*Description", "")).strip().strip('"'),
-            }
-            if object_class:
-                by_class[object_class.lower()] = entry
-            if object_id > 0:
-                by_id[object_id] = entry
-        return by_class, by_id
-
-    @staticmethod
-    def _resolve_preset_super_chest_object(
-        ds1_object_id: int,
-        act_id: Optional[int],
-        preset_map: Dict[Tuple[int, int], str],
-        objects_by_class: Dict[str, Dict[str, Any]],
-        objects_by_id: Dict[int, Dict[str, Any]],
-    ) -> Optional[Dict[str, Any]]:
-        if act_id is not None and preset_map:
-            key = (act_id + 1, ds1_object_id)
-            if key in preset_map:
-                return objects_by_class.get(preset_map[key])
-        return objects_by_id.get(ds1_object_id)
-
-    def _preset_level_ids(self, row: Dict[str, str], kurast_preset_ids: List[Tuple[str, int]]) -> List[int]:
-        level_ids = []
-        direct_level_id = self._to_int(row.get("LevelId"))
-        if direct_level_id:
-            level_ids.append(direct_level_id)
-
-        preset_text = " ".join(self._preset_files(row)).replace("\\", "/").lower()
-        for token, level_id in kurast_preset_ids:
-            if token in preset_text and level_id not in level_ids:
-                level_ids.append(level_id)
-        return level_ids
-
-    @staticmethod
-    def _preset_files(row: Dict[str, str]) -> List[str]:
-        files = []
-        for index in range(1, 7):
-            filename = str(row.get(f"File{index}", "")).strip()
-            if filename:
-                files.append(filename)
-        return files
-
-    def _build_ds1_index(self) -> Dict[str, str]:
-        index: Dict[str, str] = {}
-        for root in self.layout_roots:
-            for current_root, _, files in os.walk(root):
-                for filename in files:
-                    if not filename.lower().endswith(".ds1"):
-                        continue
-                    full_path = os.path.join(current_root, filename)
-                    rel_path = os.path.relpath(full_path, root).replace("\\", "/").lower()
-                    index.setdefault(rel_path, full_path)
-        return index
 
     def _resolve_ds1_path(self, ds1_file: str) -> Optional[str]:
         if self._ds1_index is None:
-            self._ds1_index = self._build_ds1_index()
+            self._ds1_index = build_ds1_index(self.layout_roots)
         key = ds1_file.replace("\\", "/").lstrip("/").lower()
         return self._ds1_index.get(key)
 
-    @classmethod
-    def _read_ds1_object_ids(cls, ds1_path: str) -> List[int]:
-        return [object_id for _, object_id in cls._read_ds1_typed_objects(ds1_path)]
-
-    @classmethod
-    def _read_ds1_typed_objects(cls, ds1_path: str) -> List[Tuple[int, int]]:
-        try:
-            with open(ds1_path, "rb") as f:
-                data = f.read()
-            objects = cls._read_ds1_objects(data)
-            return [(object_type, object_id) for object_type, object_id, _, _, _ in objects]
-        except (OSError, ValueError, struct.error):
+    def build(self) -> List[Dict[str, Any]]:
+        tables = load_areas_tables(
+            self.repository,
+            self.game_data_dir,
+            layout_data_dir=self.layout_data_dir,
+            retail_data_dir=self.retail_data_dir,
+        )
+        report = analyze_areas(tables)
+        if not report.areas:
             return []
 
-    @staticmethod
-    def _read_ds1_objects(data: bytes) -> List[Tuple[int, int, int, int, int]]:
-        def read_int(offset: int) -> Tuple[int, int]:
-            return struct.unpack_from("<i", data, offset)[0], offset + 4
-
-        def read_cstr(offset: int) -> int:
-            end = data.index(0, offset)
-            return end + 1
-
-        offset = 0
-        version, offset = read_int(offset)
-        width, offset = read_int(offset)
-        height, offset = read_int(offset)
-        width += 1
-        height += 1
-
-        if version >= 8:
-            _, offset = read_int(offset)
-
-        subst_method = 0
-        if version >= 10:
-            subst_method, offset = read_int(offset)
-
-        if version >= 3:
-            file_count, offset = read_int(offset)
-            for _ in range(file_count):
-                offset = read_cstr(offset)
-
-        if 9 <= version <= 13:
-            offset += 8
-
-        num_walls = 0
-        num_floors = 1
-        if version >= 4:
-            num_walls, offset = read_int(offset)
-            if version >= 16:
-                num_floors, offset = read_int(offset)
-
-        num_shadows = 1
-        num_substitutions = 1 if version >= 10 and subst_method in (1, 2) else 0
-        stream_count = num_walls * 2 + num_floors + num_shadows + num_substitutions if version >= 4 else 5
-        offset += stream_count * width * height * 4
-
-        objects = []
-        if version >= 3 and offset + 4 <= len(data):
-            object_count, offset = read_int(offset)
-            for _ in range(object_count):
-                object_type, offset = read_int(offset)
-                object_id, offset = read_int(offset)
-                x, offset = read_int(offset)
-                y, offset = read_int(offset)
-                flags, offset = read_int(offset)
-                objects.append((object_type, object_id, x, y, flags))
-        return objects
-
-    def _derive_top_tier_level(self, max_unique_level: int) -> int:
-        if max_unique_level <= 0:
-            return 0
-        candidates: List[int] = []
-        for table_name in ("weapons", "armor"):
-            for row in self.repository.get_excel_table(table_name):
-                level = self._to_int(row.get("level"))
-                if 0 < level <= max_unique_level:
-                    candidates.append(level)
-        for table_name in ("uniqueitems", "setitems"):
-            for row in self.repository.get_excel_table(table_name):
-                if str(row.get("disabled", "")).strip() in {"1", "true", "TRUE"}:
-                    continue
-                if str(row.get("spawnable", "1")).strip() == "0":
-                    continue
-                if str(row.get("enabled", "1")).strip() == "0":
-                    continue
-                level = self._to_int(row.get("lvl"))
-                if 0 < level <= max_unique_level:
-                    candidates.append(level)
-        return max(candidates) if candidates else max_unique_level
-
-    def _farm_score(
-        self,
-        record: Dict[str, Any],
-        min_area_level: int,
-        max_area_level: int,
-        max_density: int,
-        max_elite_avg: float,
-    ) -> int:
-        if max_area_level > min_area_level:
-            area_level_score = 40.0 * (record["area_level"] - min_area_level) / (max_area_level - min_area_level)
-        else:
-            area_level_score = 40.0
-        density_score = 35 * record["monster_density"] / max_density
-        elite_score = 25 * record["elite_avg"] / max_elite_avg
-        immunity_penalty = 3 * len(record["possible_immunities"])
-        return round(area_level_score + density_score + elite_score - immunity_penalty)
-
-    @staticmethod
-    def _is_farmable_area(record: Dict[str, Any]) -> bool:
-        return (
-            record["level_id"] > 0
-            and record["area_level"] > 0
-            and (
-                record["monster_density"] > 0
-                or record["elite_max"] > 0
-                or len(record["monster_pool"]) > 0
-            )
+        strings = resolve_area_strings(
+            self.repository,
+            report.string_keys,
+            report.act_ids,
+            report.immunity_codes,
+            area_name_chains=report.area_name_chains(),
         )
+        rows: List[Dict[str, Any]] = []
+        for area in report.areas:
+            display_name = strings.get(area.name_key, area.name_key or "Unknown Area")
+            act_label = (
+                strings.get(f"act.label.{area.act_id}", resolve_act_name(self.repository, area.act_id))
+                if area.act_id is not None and area.act_id >= 0
+                else "Unknown"
+            )
+            immunity_labels = {
+                code: strings.get(f"immunity.element.{code}", code)
+                for code in area.possible_immunities
+            }
+            immunity_descriptions = {
+                code: strings.get(f"immunity.label.{code}", code)
+                for code in area.possible_immunities
+            }
+            super_chests = [
+                {
+                    "object_id": src.object_id,
+                    "object_class": src.object_class,
+                    "object_name": strings.get(src.object_name_key, src.object_name_key),
+                    "chest_kind": src.chest_kind,
+                    "description": src.description,
+                    "file": src.file,
+                    "count": src.count,
+                }
+                for src in area.super_chest_sources
+            ]
+            monster_pool = [
+                {
+                    "id": m.id,
+                    "name": strings.get(m.name_key, m.name_key),
+                    "min_group": m.min_group,
+                    "max_group": m.max_group,
+                    "rarity": m.rarity,
+                    "immunities": list(m.immunities),
+                    "resistances": dict(m.resistances),
+                }
+                for m in area.monster_pool
+            ]
+            monsters_text = " ".join(
+                f"{m['id']} {m['name']} {' '.join(m['immunities'])}" for m in monster_pool
+            )
+            immunity_terms = " ".join([*immunity_labels.values(), *immunity_descriptions.values()])
+            chest_text = " ".join(
+                f"{'sparkly chest' if s['chest_kind'] == 'sparkly' else 'super chest'} {s['object_name']} {s['object_class']} {s['description']} {s['file']}"
+                for s in super_chests
+            )
+            maze_text = (
+                f"rooms {area.maze_rooms} "
+                f"chunk {area.maze_chunk_width}x{area.maze_chunk_height} "
+                f"tiles {area.estimated_area_tiles}"
+            )
+            search_text = (
+                f"{display_name} {act_label} {area.internal_name} {area.string_name_key} "
+                f"{area.level_name_key} {monsters_text} {immunity_terms} {chest_text} {maze_text}"
+            )
+            rows.append({
+                "display_name": display_name,
+                "internal_name": area.internal_name,
+                "level_id": area.level_id,
+                "act_id": area.act_id,
+                "act": act_label,
+                "area_level": area.area_level,
+                "champion_level": area.champion_level,
+                "unique_level": area.unique_level,
+                "can_drop_top_tier": area.can_drop_top_tier,
+                "monster_density": area.monster_density,
+                "maze_rooms": area.maze_rooms,
+                "maze_chunk_width": area.maze_chunk_width,
+                "maze_chunk_height": area.maze_chunk_height,
+                "maze_chunk_tiles": area.maze_chunk_tiles,
+                "estimated_area_tiles": area.estimated_area_tiles,
+                "maze_source": area.maze_source,
+                "elite_min": area.elite_min,
+                "elite_max": area.elite_max,
+                "elite_avg": area.elite_avg,
+                "possible_immunities": list(area.possible_immunities),
+                "immunity_counts": dict(area.immunity_counts),
+                "immunity_labels": immunity_labels,
+                "immunity_descriptions": immunity_descriptions,
+                "has_super_chest": area.has_super_chest,
+                "super_chest_count": area.super_chest_count,
+                "super_chest_sources": super_chests,
+                "monster_pool": monster_pool,
+                "farm_score": area.farm_score,
+                "search_text": search_text,
+            })
 
-    @staticmethod
-    def _parse_act_id(value: Optional[str]) -> Optional[int]:
-        text = str(value or "").strip()
-        if not text:
-            return None
-        try:
-            act = int(text)
-        except ValueError:
-            return None
-        return act if act >= 0 else None
-
-    def _act_label(self, act_id: Optional[int]) -> str:
-        if act_id is None or act_id < 0:
-            return "Unknown"
-        return resolve_act_name(self.repository, act_id)
-
-    @staticmethod
-    def _to_int(value: Optional[str]) -> int:
-        try:
-            return int(str(value or "").strip())
-        except ValueError:
-            return 0
-
-    @classmethod
-    def _positive_int(cls, value: Optional[str]) -> int:
-        parsed = cls._to_int(value)
-        return parsed if parsed > 0 else 0
+        return sorted(
+            rows,
+            key=lambda r: (-r["farm_score"], -r["area_level"], -r["monster_density"], r["display_name"].lower()),
+        )
 
 
 class ItemIconExporter:
