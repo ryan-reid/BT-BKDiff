@@ -159,11 +159,16 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "_load_monster_groups",
             "_load_area_entries",
             "_write_area_index_data",
+            "_load_drop_weight_groups",
+            "_load_drop_source_data",
+            "_drop_base_name_lookup",
+            "_quality_drop_weight_groups",
         ):
             self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
         self.assertNotIn("MechanicsAnalyzerService", text)
         self.assertNotIn("MonsterAnalyzerService", text)
         self.assertNotIn("AreaFarmingDataBuilder", text)
+        self.assertNotIn("DropSourceAnalyzerService", text)
         self.assertNotIn('get_excel_table, "hireling"', text)
         self.assertNotIn('get_excel_table("hireling")', text)
 

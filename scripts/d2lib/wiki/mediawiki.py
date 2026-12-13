@@ -476,6 +476,23 @@ class MediaWikiRenderer:
         return lines
 
     def _render_drops_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("drops_weights_data"):
+            groups = payload["drops_weights_data"].get("groups", [])
+            strings = payload.get("drops_strings") or {}
+            rows = []
+            for group in groups:
+                candidates = "; ".join(
+                    f"{strings.get(candidate.get('name_key', ''), candidate.get('fallback_name', candidate.get('id', '')))} ({candidate.get('chance', 0):.1f}%)"
+                    for candidate in group.get("candidates", [])
+                )
+                base_key = group.get("base_name_key", "")
+                rows.append([
+                    strings.get(base_key, group.get("base_code", "")),
+                    str(group.get("quality", "")).title(),
+                    group.get("total_weight", ""),
+                    candidates,
+                ])
+            return self._table(["Base", "Quality", "Total Weight", "Candidates"], rows)
         rows = []
         for group in payload.get("groups", []):
             candidates = "; ".join(f"{candidate.get('name')} ({candidate.get('chance_display')})" for candidate in group.get("candidates", []))

@@ -487,12 +487,13 @@ class TestReferenceAndMechanicsLocalization(unittest.TestCase):
                 "template_name": "drop_sources.html",
                 "category": "index",
                 "source_files": [],
-                "payload": {"summary": data["summary"], "rows": [by_tc["Countess"], by_tc["ROP (H)"]]},
+                "payload": {"summary": data["summary"]},
             },
             {"old_label": "Retail", "new_label": "BKDiablo", "locale": "enUS", "site_root": "../../", "ui_strings": WikiTranslator("enUS").strings},
         )
-        self.assertIn(", count 2", html_out)
-        self.assertIn(", weight 1", html_out)
+        self.assertIn('data-drop-sources-url="../../data/drop-sources.json"', html_out)
+        self.assertIn("assets/drops.js", html_out)
+        self.assertIn("<strong>12</strong>", html_out)
 
     def test_mechanics_includes_added_exp_skips_expansion_disambiguates_gamble_and_balances_summary(self):
         bk_tables = {

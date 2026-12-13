@@ -15,6 +15,8 @@ DIRECT_LOCALE_TEMPLATES = frozenset({
     "mechanics.html",
     "bestiary_index.html",
     "areas_index.html",
+    "drops_index.html",
+    "drop_sources.html",
 })
 SlotKey = tuple[Any, ...]
 SlotValues = dict[SlotKey, str]
