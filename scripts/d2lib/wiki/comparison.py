@@ -80,8 +80,7 @@ def skill_classic_context(
     skills_map = getattr(analyzer, "skills", {}) or {}
     missiles_map = getattr(analyzer, "missiles", {}) or {}
     skilldesc_map = getattr(analyzer, "skilldesc", {}) or {}
-    repo = getattr(analyzer, "repo", None)
-    weapons_table = repo.get_excel_table("weapons") if repo is not None else []
+    weapons_table = getattr(analyzer, "weapons", None) or []
     skill_aliases = _table_aliases(skills_map, "skill")
     missile_aliases = _table_aliases(missiles_map, "Missile")
 

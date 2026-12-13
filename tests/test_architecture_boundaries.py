@@ -18,7 +18,6 @@ SCRIPTS_D2LIB = REPO_ROOT / "scripts" / "d2lib"
 #: Legacy presentation modules still touching raw TSVs; shrink on each migrated slice.
 WIKI_EXCEL_TABLE_ALLOWLIST = frozenset({
     "builders.py",
-    "comparison.py",
     "history_comparison.py",
 })
 
@@ -178,6 +177,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "_item_drop_info",
             "_sets_lookup",
             "_set_display_name",
+            "_load_class_pages",
         ):
             self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
         self.assertNotIn("MechanicsAnalyzerService", text)
@@ -187,6 +187,9 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertNotIn("MiscAnalyzerService", text)
         self.assertNotIn("BaseItemAnalyzerService", text)
         self.assertNotIn("ItemAnalyzerService", text)
+        self.assertNotIn("SkillComparisonService", text)
+        self.assertNotIn("skill_card_context", text)
+        self.assertNotIn("skill_classic_context", text)
         self.assertNotIn("gem_rune_comparison_context", text)
         self.assertNotIn("base_item_comparison_context", text)
         self.assertNotIn("item_comparison_context", text)
