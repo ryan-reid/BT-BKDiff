@@ -629,14 +629,17 @@ class WikiContentBuilder:
         return report, references_strings, loc_pages, loc_coverage, loc_cards
 
     def _available_excel_tables(self) -> List[str]:
-        excel_dir = os.path.join(self.game_data_dir, "data", "global", "excel")
-        if not os.path.isdir(excel_dir):
-            return []
-        return sorted(
-            os.path.splitext(filename)[0]
-            for filename in os.listdir(excel_dir)
-            if filename.lower().endswith(".txt")
-        )
+        for excel_dir in (
+            os.path.join(self.game_data_dir, "data", "global", "excel"),
+            os.path.join(self.game_data_dir, "global", "excel"),
+        ):
+            if os.path.isdir(excel_dir):
+                return sorted(
+                    os.path.splitext(filename)[0]
+                    for filename in os.listdir(excel_dir)
+                    if filename.lower().endswith(".txt")
+                )
+        return []
 
     @staticmethod
     def _has_item_db_json(item_db_dir: Optional[str]) -> bool:

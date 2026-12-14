@@ -20,6 +20,7 @@ from d2lib.data.bases import (
     BaseItemTypeRecord,
     BaseTablesRecord,
 )
+from d2lib.services.resolver import collapse_raw_properties
 
 SCHEMA_VERSION = 1
 
@@ -492,7 +493,8 @@ def analyze_base_item(
             staffmod_class_code = t_rec.staff_mods_code.casefold()
             break
 
-    base_sockets = row.gem_sockets
+    inv_cap = (row.inv_width * row.inv_height) if (row.inv_width > 0 and row.inv_height > 0) else 0
+    base_sockets = min(row.gem_sockets, inv_cap) if inv_cap > 0 else row.gem_sockets
     type_sockets = (
         (item_type.max_sockets_1, item_type.max_sockets_2, item_type.max_sockets_3)
         if item_type is not None
@@ -514,8 +516,10 @@ def analyze_base_item(
         for p_row in automagic_by_group.get(row.auto_prefix, ()):
             if not _automagic_row_applies(p_row, chain_set):
                 continue
-            for mod in p_row.mods:
-                auto_prefix_raw.append((mod.as_tuple(),))
+            collapsed_mods = collapse_raw_properties([mod.as_tuple() for mod in p_row.mods])
+            for mod_tuple in collapsed_mods:
+                if mod_tuple and mod_tuple[0]:
+                    auto_prefix_raw.append((mod_tuple,))
     auto_prefix_collapsed = collapse_mod_groups(auto_prefix_raw)
 
     quality_cols = quality_columns_for_item_type(chain)
