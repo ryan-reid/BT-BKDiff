@@ -983,10 +983,10 @@ class PropertyResolverService:
                         labels.append(formatted[1])
             if parts:
                 text = " / ".join(parts)
-                cold_frames = self._parse_int(param, 0)
-                if cold_frames > 0:
+                duration = self.cold_duration(code_lower, param, actual_min, actual_max)
+                if duration:
                     len_dto = self._resolve_cold_length(
-                        "cold-len", "", str(cold_frames), str(cold_frames), str(cold_frames), str(cold_frames), ["coldlength"],
+                        "cold-len", "", str(duration[0]), str(duration[1]), str(duration[0]), str(duration[1]), ["coldlength"],
                     )
                     text += f" · {len_dto['resolved_text']}"
                 return self._make_dto(
@@ -1505,15 +1505,15 @@ class PropertyResolverService:
         self, code: str, param: str, min_val: str, max_val: str,
     ) -> Optional[Tuple[int, int, bool]]:
         """Return the duration bounds and set/add flag for a cold modifier."""
-        if code not in {"dmg-cold", "cold-len"}:
+        if code not in {"dmg-cold", "dmg-elem", "cold-len"}:
             return None
         definition = self.properties.get(code, {})
-        default_slot = 3 if code == "dmg-cold" else 1
+        default_slot = 3 if code == "dmg-cold" else (7 if code == "dmg-elem" else 1)
         slot = next(
             (index for index in range(1, 8) if definition.get(f"stat{index}") == "coldlength"),
             default_slot,
         )
-        function = definition.get(f"func{slot}") or ("17" if code == "dmg-cold" else "1")
+        function = definition.get(f"func{slot}") or ("17" if code in {"dmg-cold", "dmg-elem"} else "1")
         try:
             if function == "17" and int(param or "0"):
                 low = high = int(param)
