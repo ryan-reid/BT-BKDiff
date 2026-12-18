@@ -31,7 +31,7 @@ from d2lib.domain.history import (
     clean,
     digest,
 )
-from d2lib.services.resolver import _MISSING_PROPERTY_GROUP_FALLBACKS
+from d2lib.domain.properties import MISSING_PROPERTY_GROUP_FALLBACKS
 from d2lib.wiki.item_helpers import duplicate_item_discriminator
 
 
@@ -165,7 +165,7 @@ class Snapshot:
                 if sub_code and sub_code.lower() not in ('xxx', '0'):
                     self._validate_property_code(sub_code, seen)
             return
-        if code_lower in _MISSING_PROPERTY_GROUP_FALLBACKS and self.indexes.get('propertygroups'):
+        if code_lower in MISSING_PROPERTY_GROUP_FALLBACKS and self.indexes.get('propertygroups'):
             return
         self.require('properties', code_lower)
 

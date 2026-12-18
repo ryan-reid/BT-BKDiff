@@ -3,6 +3,19 @@
    Supports live search, category filters, and in-place wiki:localechange swaps
    without re-fetching data/recipes.json. */
 (() => {
+  const {
+    escapeHtml,
+    normalizeText,
+    tUi,
+    activeLocaleCode,
+    resolveString: resolveCommonString,
+    statusBadgeLabel,
+    createStringsLoader: createCommonStringsLoader,
+  } = globalThis.WikiCommon;
+
+  const resolveString = (stringsMap, key, fallback = "") => resolveCommonString(stringsMap, key, fallback, false);
+  const createStringsLoader = (stringsRoot) => createCommonStringsLoader(stringsRoot, "#recipes-strings");
+
   const PAGE_I18N = {
     all: {
       heading: ["recipes.all_group_heading", "Searchable Recipes"],
@@ -14,105 +27,9 @@
     },
   };
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
-
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let text = String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        text = text.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return text;
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
-  function resolveString(stringsMap, key, fallback = "") {
-    const clean = String(key ?? "").trim();
-    if (!clean) return String(fallback ?? "");
-    if (stringsMap && Object.prototype.hasOwnProperty.call(stringsMap, clean) && stringsMap[clean] !== undefined && stringsMap[clean] !== "") {
-      return String(stringsMap[clean]);
-    }
-    return String(fallback || "");
-  }
-
   function resolveList(stringsMap, keys) {
     if (!Array.isArray(keys)) return [];
     return keys.map((k) => resolveString(stringsMap, k, "")).filter(Boolean);
-  }
-
-  function statusBadgeLabel(statusVal, newLabel) {
-    const clean = String(statusVal || "unchanged").toLowerCase();
-    if (clean === "added") return tUi("status.mod_only", `${newLabel} Only`, { new_label: newLabel });
-    if (clean === "modified") return tUi("status.modified", "Modified");
-    if (clean === "removed") return tUi("status.removed", "Removed");
-    return tUi("status.unchanged", "Unchanged");
-  }
-
-  function createStringsLoader(stringsRoot) {
-    const cache = {};
-    const defaultLoc = defaultLocaleCode();
-    try {
-      const inline = typeof document !== "undefined" && typeof document.querySelector === "function"
-        ? document.querySelector("#recipes-strings")
-        : null;
-      if (inline && inline.textContent) {
-        const parsed = JSON.parse(inline.textContent);
-        if (parsed && typeof parsed === "object") {
-          cache[defaultLoc] = parsed;
-        }
-      }
-    } catch {}
-
-    return async (localeCode) => {
-      const code = String(localeCode || defaultLoc).trim() || defaultLoc;
-      if (cache[code]) return cache[code];
-      if (!stringsRoot || typeof fetch !== "function") return cache[defaultLoc] || {};
-      try {
-        const resp = await fetch(`${stringsRoot}${encodeURIComponent(code)}.json`);
-        if (resp && resp.ok) {
-          const pack = await resp.json();
-          if (pack && typeof pack === "object") {
-            cache[code] = pack;
-            return pack;
-          }
-        }
-      } catch {}
-      return cache[defaultLoc] || {};
-    };
   }
 
   function renderFilterBar(filters, activeFilter, labelResolver, ariaLabel) {

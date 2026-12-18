@@ -21,9 +21,9 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 from d2lib.data.skills import SKILL_TABLE_KEYS, SkillClassRecord, SkillsTablesRecord
 from d2lib.game_math import parse_param_pair
-from d2lib.services.skill_damage import ELEMENTS as DAMAGE_ELEMENTS, skill_damage_preview
-from d2lib.services.skill_mechanics import extract_skill_mechanics
-from d2lib.services.skill_procs import classify_skill_procs
+from d2lib.domain.skill_damage import ELEMENTS as DAMAGE_ELEMENTS, skill_damage_preview
+from d2lib.domain.skill_mechanics import extract_skill_mechanics
+from d2lib.domain.skill_procs import classify_skill_procs
 from d2lib.utils import slugify
 
 SCHEMA_VERSION = 1

@@ -4,101 +4,18 @@
    Supports live filtering and in-place wiki:localechange swaps without re-fetching
    data/references.json. */
 (() => {
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
+  const {
+    escapeHtml,
+    normalizeText,
+    tUi,
+    activeLocaleCode,
+    resolveString: resolveCommonString,
+    statusBadgeLabel,
+    createStringsLoader: createCommonStringsLoader,
+  } = globalThis.WikiCommon;
 
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let text = String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        text = text.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return text;
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
-  function resolveString(stringsMap, key, fallback = "") {
-    const clean = String(key ?? "").trim();
-    if (!clean) return String(fallback ?? "");
-    if (stringsMap && Object.prototype.hasOwnProperty.call(stringsMap, clean) && stringsMap[clean] !== undefined && stringsMap[clean] !== "") {
-      return String(stringsMap[clean]);
-    }
-    return String(fallback || "");
-  }
-
-  function createStringsLoader(stringsRoot) {
-    const cache = {};
-    const defaultLoc = defaultLocaleCode();
-    try {
-      const inline = typeof document !== "undefined" && typeof document.querySelector === "function"
-        ? document.querySelector("#references-strings")
-        : null;
-      if (inline && inline.textContent) {
-        const parsed = JSON.parse(inline.textContent);
-        if (parsed && typeof parsed === "object") {
-          cache[defaultLoc] = parsed;
-        }
-      }
-    } catch {}
-
-    return async (localeCode) => {
-      const code = String(localeCode || defaultLoc).trim() || defaultLoc;
-      if (cache[code]) return cache[code];
-      if (!stringsRoot || typeof fetch !== "function") return cache[defaultLoc] || {};
-      try {
-        const resp = await fetch(`${stringsRoot}${encodeURIComponent(code)}.json`);
-        if (resp && resp.ok) {
-          const pack = await resp.json();
-          if (pack && typeof pack === "object") {
-            cache[code] = pack;
-            return pack;
-          }
-        }
-      } catch {}
-      return cache[defaultLoc] || {};
-    };
-  }
-
-  function statusBadgeLabel(statusVal, newLabel) {
-    const clean = String(statusVal || "unchanged").toLowerCase();
-    if (clean === "added") return tUi("status.mod_only", `${newLabel} Only`, { new_label: newLabel });
-    if (clean === "modified" || clean === "changed") return tUi(`status.${clean}`, clean === "changed" ? "Changed" : "Modified");
-    if (clean === "removed") return tUi("status.removed", "Removed");
-    return tUi("status.unchanged", "Unchanged");
-  }
+  const resolveString = (stringsMap, key, fallback = "") => resolveCommonString(stringsMap, key, fallback, false);
+  const createStringsLoader = (stringsRoot) => createCommonStringsLoader(stringsRoot, "#references-strings");
 
   function highlightCellContent(value, other, side, status) {
     const cleanVal = String(value ?? "");
