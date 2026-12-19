@@ -100,4 +100,4 @@ Legacy code in `scripts/d2lib/services/` and `WikiContentBuilder` is being repla
 | **Items** (Uniques/Sets/Runewords) | Migrated | `d2lib/data/items.py` | `d2lib/domain/items.py` | `items.js`, `items_index.html`, `sets_index.html`, `runewords_index.html` |
 | **Skills** | Migrated | `d2lib/data/skills.py` | `d2lib/domain/skills.py` | `skills.js`, `classes_index.html`, `class.html`, `class_compact.html` |
 | **Recipes & References** | Migrated | `d2lib/data/recipes.py`, `d2lib/data/references.py` | `d2lib/domain/recipes.py`, `d2lib/domain/references.py` | `recipes.js`, `references.js`, `recipes_*.html`, `references_index.html`, `reference_table.html`, `affix_functions.html` |
-| **History & Catalog** | Legacy (`wiki/history*.py`) | Planned | Planned | `history.js` |
+| **History & Catalog** | Migrated | `d2lib/data/history.py`, `d2lib/data/catalog.py` | `d2lib/domain/history.py`, `d2lib/domain/catalog.py` | `history.js`, `home.html`, `patch_notes.html`, `reports_index.html` |

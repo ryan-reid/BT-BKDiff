@@ -16,6 +16,7 @@ from d2lib.data.areas import (
     read_ds1_objects,
     resolve_area_strings,
 )
+from d2lib.data.catalog import load_item_tier_tables
 from d2lib.domain.areas import analyze_areas, derive_area_level_breakpoints
 from d2lib.repository import (
     D2Repository,
@@ -574,26 +575,17 @@ class ItemIconExporter:
         except OSError:
             return []
 
-    def _load_item_table_rows(self, table_name: str, repository: Optional[D2RepositoryProtocol]) -> List[Dict[str, str]]:
-        if repository is not None:
-            return list(repository.get_excel_table(table_name))
-        candidates = [
-            os.path.join(self.game_data_dir, "data", "global", "excel", f"{table_name}.txt"),
-            os.path.join(self.retail_data_dir, "global", "excel", f"{table_name}.txt"),
-            *[
-                os.path.join(data_dir, "global", "excel", f"{table_name}.txt")
-                for data_dir in _configured_data_dirs("D2R_RETAIL_DATA_DIR", "D2R_DATA_DIR")
-            ],
-        ]
-        for path in candidates:
-            if os.path.isfile(path):
-                return self._read_excel_rows(path)
-        return []
-
     def _load_item_tiers(self, repository: Optional[D2RepositoryProtocol]) -> Dict[str, str]:
-        rows: List[Dict[str, str]] = []
-        for table_name in ("weapons", "armor"):
-            rows.extend(self._load_item_table_rows(table_name, repository))
+        fallback_dirs = (
+            self.game_data_dir,
+            self.retail_data_dir,
+            *_configured_data_dirs("D2R_RETAIL_DATA_DIR", "D2R_DATA_DIR"),
+        )
+        tables = load_item_tier_tables(repository, fallback_dirs=fallback_dirs)
+        rows: List[Dict[str, str]] = [
+            *tables.get("weapons", []),
+            *tables.get("armor", []),
+        ]
 
         tiers: Dict[str, str] = {}
         # Pass 1: infer tier from normcode / ubercode / ultracode relationships.
