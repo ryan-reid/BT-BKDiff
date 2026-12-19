@@ -3,12 +3,13 @@ from difflib import SequenceMatcher
 from itertools import zip_longest
 from typing import Any, Dict, List, Optional, Tuple
 
-from d2lib.models import ItemPropertySignature, PropertySignature, property_identity
+from d2lib.domain.skill_mechanics import extract_skill_mechanics
+from d2lib.domain.skill_procs import classify_skill_procs
+from d2lib.models import ItemPropertySignature, property_identity
 from d2lib.repository import resolve_localized_string
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties
-from d2lib.services.skill_mechanics import extract_skill_mechanics
-from d2lib.services.skill_procs import classify_skill_procs
 from d2lib.utils import slugify
+from d2lib.wiki.affix_functions import affix_card_contexts
 
 
 def skill_card_context(skill: Dict[str, Any], t=None) -> Dict[str, Any]:
@@ -222,173 +223,6 @@ def skill_classic_context(
         "skills": [skill for group in groups for skill in group["skills"]],
         "groups": groups,
     }
-
-
-def _affix_tier_match(old, new) -> int:
-    if (
-        "property_signatures" in old
-        and "property_signatures" in new
-        and "setting_signatures" in old
-        and "setting_signatures" in new
-    ):
-        if (
-            old["property_signatures"] == new["property_signatures"]
-            and old["setting_signatures"] == new["setting_signatures"]
-        ):
-            return 100
-    elif old["settings"] == new["settings"] and old["properties"] == new["properties"]:
-        return 100
-
-    before, after = old["identity"], new["identity"]
-    old_types, new_types = set(before["itype"]), set(after["itype"])
-    same_types = bool(old_types and old_types == new_types)
-    type_overlap = bool(old_types & new_types)
-    property_overlap = bool(set(before["properties"]) & set(after["properties"]))
-    same = {field for field, value in before.items() if value and value == after[field]}
-    if not (
-        ("level" in same and (type_overlap or "group" in same))
-        or (same_types and ("levelreq" in same or "group" in same or property_overlap))
-        or ({"level", "version"} <= same and property_overlap)
-    ):
-        return 0
-
-    return (
-        10 * same_types + 7 * ("level" in same) + 5 * ("version" in same)
-        + 4 * ("group" in same) + 3 * type_overlap + 3 * ("levelreq" in same)
-        + 2 * property_overlap + len(same & {"class", "etype", "spawnable"})
-    )
-
-
-def affix_card_contexts(entry: Dict[str, Any], t=None) -> List[Dict[str, Any]]:
-    def _visible_settings(roll):
-        entries = roll.get("setting_entries")
-        if entries:
-            return [text for key, text in entries if key not in {"group", "version"}]
-        return [
-            setting for setting in roll.get("settings", ())
-            if not setting.startswith(("Group ", "Version "))
-        ]
-
-    def _visible_setting_sigs(roll):
-        raw = roll.get("setting_signatures")
-        if not raw:
-            return None
-        return [tuple(sig) for sig in raw if sig and sig[0] not in {"group", "version"}]
-
-    def _align_rows(old_values, new_values, old_sigs, new_sigs, match_key_fn):
-        old_keys = [match_key_fn(sig) for sig in old_sigs]
-        new_keys = [match_key_fn(sig) for sig in new_sigs]
-        rows = []
-        for _, old_start, old_end, new_start, new_end in SequenceMatcher(None, old_keys, new_keys).get_opcodes():
-            for (o_txt, o_sig), (n_txt, n_sig) in zip_longest(
-                zip(old_values[old_start:old_end], old_sigs[old_start:old_end]),
-                zip(new_values[new_start:new_end], new_sigs[new_start:new_end]),
-                fillvalue=("", ()),
-            ):
-                if o_txt and n_txt:
-                    status = "same" if o_sig == n_sig else "changed"
-                elif n_txt:
-                    status = "added"
-                elif o_txt:
-                    status = "removed"
-                else:
-                    status = "same"
-                rows.append({"old": o_txt, "new": n_txt, "status": status})
-        return rows
-
-    def comparison_rows(old_roll, new_roll, field):
-        old_values, new_values = old_roll.get(field, ()), new_roll.get(field, ())
-        if field == "settings":
-            old_values, new_values = _visible_settings(old_roll), _visible_settings(new_roll)
-            old_sigs = _visible_setting_sigs(old_roll) if old_roll else []
-            new_sigs = _visible_setting_sigs(new_roll) if new_roll else []
-            if (
-                (old_roll.get("setting_signatures") is not None or new_roll.get("setting_signatures") is not None)
-                and (not old_roll or (old_sigs is not None and len(old_sigs) == len(old_values)))
-                and (not new_roll or (new_sigs is not None and len(new_sigs) == len(new_values)))
-            ):
-                return _align_rows(
-                    old_values,
-                    new_values,
-                    old_sigs or [],
-                    new_sigs or [],
-                    lambda sig: sig[0] if sig else "",
-                )
-        elif field == "properties":
-            old_raw_sigs = old_roll.get("property_signatures")
-            new_raw_sigs = new_roll.get("property_signatures")
-            old_sigs = [PropertySignature.from_dict(sig) for sig in old_raw_sigs] if old_raw_sigs is not None else []
-            new_sigs = [PropertySignature.from_dict(sig) for sig in new_raw_sigs] if new_raw_sigs is not None else []
-            if (
-                (old_raw_sigs is not None or new_raw_sigs is not None)
-                and (not old_roll or (old_raw_sigs is not None and len(old_sigs) == len(old_values)))
-                and (not new_roll or (new_raw_sigs is not None and len(new_sigs) == len(new_values)))
-            ):
-                return _align_rows(
-                    old_values,
-                    new_values,
-                    old_sigs,
-                    new_sigs,
-                    lambda sig: sig.identity,
-                )
-
-        rows = []
-        for _, old_start, old_end, new_start, new_end in SequenceMatcher(None, old_values, new_values).get_opcodes():
-            for old, new in zip_longest(old_values[old_start:old_end], new_values[new_start:new_end], fillvalue=""):
-                status = "same" if old == new else "changed" if old and new else "added" if new else "removed"
-                rows.append({"old": old, "new": new, "status": status})
-        return rows
-
-    def item_type_codes(rolls):
-        return "|".join(sorted({code for roll in rolls for code in roll.get("item_types", {})}))
-
-    cards = []
-    for old_roll, new_roll in _affix_roll_pairs(entry["old"], entry["new"]):
-        status = (
-            "Added" if not old_roll else "Removed" if not new_roll
-            else "Unchanged" if _affix_tier_match(old_roll, new_roll) == 100 else "Changed"
-        )
-        rolls = (old_roll, new_roll)
-        cards.append({
-            "title": entry["label"],
-            "summary": t("status." + status.lower()) if t else status,
-            "status": status.lower(),
-            "search_text": " ".join([
-                entry["label"], status,
-                *(value for roll in rolls for field in ("settings", "properties") for value in roll.get(field, ())),
-            ]),
-            "card_quality": "magic",
-            "item_type": item_type_codes(rolls),
-            "affix_spawnable": bool(new_roll.get("spawnable") or old_roll.get("spawnable")),
-            "rare_item_types": item_type_codes([new_roll]) if new_roll.get("can_roll_on_rares") else None,
-            "stat_rows": comparison_rows(old_roll, new_roll, "settings"),
-            "property_rows": comparison_rows(old_roll, new_roll, "properties"),
-        })
-    return cards
-
-
-def _affix_roll_pairs(old, new):
-    if len(old) <= 1 and len(new) <= 1:
-        return [(old[0] if old else {}, new[0] if new else {})]
-
-    # Match exact copies first, then use the strongest shared tier metadata.
-    # Source order only breaks ties between otherwise equivalent candidates.
-    candidates = sorted(
-        (-score, old_index, new_index)
-        for old_index, old_roll in enumerate(old)
-        for new_index, new_roll in enumerate(new)
-        if (score := _affix_tier_match(old_roll, new_roll))
-    )
-    matches = {}
-    used_old = set()
-    for _, old_index, new_index in candidates:
-        if old_index not in used_old and new_index not in matches:
-            matches[new_index] = old[old_index]
-            used_old.add(old_index)
-    pairs = [(matches.get(index, {}), roll) for index, roll in enumerate(new)]
-    pairs.extend((roll, {}) for index, roll in enumerate(old) if index not in used_old)
-
-    return pairs
 
 
 def item_diff_status(entry: Dict[str, Any], old_entry: Optional[Dict[str, Any]]) -> str:
