@@ -6,6 +6,17 @@
 
 This roadmap sequences the remaining engineering work to bring `BT-BKDiff` to strict 3-layer purity, true 1-pass multi-locale execution, swappable frontend cleanliness, and D2MOO / published-source (`diablo2.io`, Amazon Basin) parity across all 11 wiki domains.
 
+## Execution Status
+
+| Workstream | Scope | PR / Branch |
+|---|---|---|
+| **Workstream 1** | True 1-pass multi-locale pipeline (`D2Repository.with_locale`, `build_canonical` / `build_locale_overlay`) | `#150` (`arch/one-pass-multilocale-pipeline`) |
+| **Workstream 2A & 2C** | Pure `domain/`, shared `WikiCommon` (`common.js`), remaining JS i18n keys | `#151` (`arch/purify-domain-and-js-common`) |
+| **Workstream 3** | D2MOO rolled stats, shield `BlockFactor`, `dmg-elem` parity, rune summing, `test_retail_item_parity.py` | `#152` (`feat/d2moo-item-math-and-parity`) |
+| **Workstream 2B** | Modular `wiki/slices/` mixins, drain `builders.py` allowlist, retire dead `services/skill_*` shims, tightened AST checks | `#153` (`arch/modularize-wiki-and-drain-allowlist`) |
+| **Workstream 4** | Phases 1–6 Retail audit fixes (`func 19` charged scaling, `Darkfear` drop exclusion, `jaJP` skill tabs, 47/47 raw coverage) | `#154` (`fix/retail-domain-audit-phases-1-6`) |
+| **Workstream 5** | Steady-state `ARCHITECTURE.md`, audit completion docs, full Node `.cjs` CI gate | `#155` (`docs/architecture-steady-state-and-ci-gates`) |
+
 ---
 
 ## Workstream 1 — Wire True 1-Pass Multi-Locale Execution
