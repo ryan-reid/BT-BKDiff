@@ -469,25 +469,34 @@ def attach_locale_switch(
         }
 
 
+def _resolve_cli_path(raw: Optional[str], default_rel: Optional[str], repo_root: str) -> Optional[str]:
+    """Resolve an explicit CLI path against CWD, or fall back to a repo-root default."""
+    if raw is not None and str(raw).strip():
+        return os.path.normpath(os.path.abspath(str(raw).strip()))
+    if default_rel:
+        return os.path.normpath(os.path.join(repo_root, default_rel))
+    return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate a static HTML/CSS/JS wiki site from game data repositories.")
-    parser.add_argument("--item-db", default="", help="Optional legacy path to structured BK item database JSON exports")
-    parser.add_argument("--old-item-db", default="", help="Optional legacy path to structured comparison item database JSON exports")
-    parser.add_argument("--skill-trees", default="../output/skill_trees", help="Legacy compatibility argument; skills now come directly from game data")
-    parser.add_argument("--game-data", default="../mods/BKDiablo/bkdiablo.mpq", help="Path to the BK game data root")
-    parser.add_argument("--retail-data", default="../data/retail", help="Path to the Retail game data root")
+    parser.add_argument("--item-db", default=None, help="Optional legacy path to structured BK item database JSON exports")
+    parser.add_argument("--old-item-db", default=None, help="Optional legacy path to structured comparison item database JSON exports")
+    parser.add_argument("--skill-trees", default=None, help="Legacy compatibility argument; skills now come directly from game data (default: output/skill_trees)")
+    parser.add_argument("--game-data", default=None, help="Path to the BK game data root (default: mods/BKDiablo/bkdiablo.mpq)")
+    parser.add_argument("--retail-data", default=None, help="Path to the Retail game data root (default: data/retail)")
     parser.add_argument(
         "--layout-data",
-        default="",
+        default=None,
         help="Optional path to a data root or global/tiles folder for DS1 layout files (defaults to D2R_LAYOUT_DATA_DIR or D2R_DATA_DIR env var if set)",
     )
-    parser.add_argument("--out", default="../output/wiki", help="Output directory for generated wiki pages")
-    parser.add_argument("--mediawiki-out", default="", help="Optional output directory for generated MediaWiki wikitext files")
+    parser.add_argument("--out", default=None, help="Output directory for generated wiki pages (default: output/wiki)")
+    parser.add_argument("--mediawiki-out", default=None, help="Optional output directory for generated MediaWiki wikitext files")
     parser.add_argument("--old-label", default="Retail", help="Display label for the comparison source")
     parser.add_argument("--new-label", default="BKDiablo", help="Display label for the current export")
     parser.add_argument("--compare-bt", action="store_true", help="Build Retail and BTDiablo comparisons with a site-wide switch")
-    parser.add_argument("--bt-item-db", default="", help="Optional legacy path to structured BT item database JSON exports")
-    parser.add_argument("--bt-data", default="../mods/BTDiablo/btdiablo.mpq")
+    parser.add_argument("--bt-item-db", default=None, help="Optional legacy path to structured BT item database JSON exports")
+    parser.add_argument("--bt-data", default=None, help="Path to the BTDiablo game data root (default: mods/BTDiablo/btdiablo.mpq)")
     parser.add_argument("--locale", default="enUS", help="Target string locale code (e.g. enUS, deDE, koKR)")
     parser.add_argument("--locale-workers", type=int, default=1, help="Processes for rendering secondary wiki locales")
     parser.add_argument(
@@ -499,19 +508,20 @@ def main() -> None:
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
     scripts_root = os.path.dirname(script_dir)
-    item_db_dir = os.path.normpath(os.path.join(scripts_root, args.item_db)) if args.item_db else None
-    old_item_db_dir = os.path.normpath(os.path.join(scripts_root, args.old_item_db)) if args.old_item_db else None
-    skill_tree_dir = os.path.normpath(os.path.join(scripts_root, args.skill_trees))
-    game_data_dir = os.path.normpath(os.path.join(scripts_root, args.game_data))
-    retail_data_dir = os.path.normpath(os.path.join(scripts_root, args.retail_data))
+    repo_root = os.path.dirname(scripts_root)
+    item_db_dir = _resolve_cli_path(args.item_db, None, repo_root)
+    old_item_db_dir = _resolve_cli_path(args.old_item_db, None, repo_root)
+    skill_tree_dir = _resolve_cli_path(args.skill_trees, "output/skill_trees", repo_root)
+    game_data_dir = _resolve_cli_path(args.game_data, "mods/BKDiablo/bkdiablo.mpq", repo_root)
+    retail_data_dir = _resolve_cli_path(args.retail_data, "data/retail", repo_root)
     env_layout_data = os.environ.get("D2R_LAYOUT_DATA_DIR", "").strip() or os.environ.get("D2R_DATA_DIR", "").strip()
     layout_data_dir = (
-        os.path.normpath(os.path.join(scripts_root, args.layout_data))
+        _resolve_cli_path(args.layout_data, None, repo_root)
         if args.layout_data
         else (os.path.normpath(env_layout_data) if env_layout_data else None)
     )
-    output_dir = os.path.normpath(os.path.join(scripts_root, args.out))
-    mediawiki_output_dir = os.path.normpath(os.path.join(scripts_root, args.mediawiki_out)) if args.mediawiki_out else None
+    output_dir = _resolve_cli_path(args.out, "output/wiki", repo_root)
+    mediawiki_output_dir = _resolve_cli_path(args.mediawiki_out, None, repo_root)
     target_locales = parse_locales(args.locale, args.locales)
 
     run(
@@ -525,8 +535,8 @@ def main() -> None:
         old_label=args.old_label,
         new_label=args.new_label,
         mediawiki_output_dir=mediawiki_output_dir,
-        bt_item_db_dir=os.path.normpath(os.path.join(scripts_root, args.bt_item_db)) if (args.compare_bt and args.bt_item_db) else None,
-        bt_data_dir=os.path.normpath(os.path.join(scripts_root, args.bt_data)) if args.compare_bt else None,
+        bt_item_db_dir=_resolve_cli_path(args.bt_item_db, None, repo_root) if (args.compare_bt and args.bt_item_db) else None,
+        bt_data_dir=_resolve_cli_path(args.bt_data, "mods/BTDiablo/btdiablo.mpq", repo_root) if args.compare_bt else None,
         locale=target_locales[0],
         locales=target_locales,
         locale_workers=args.locale_workers,

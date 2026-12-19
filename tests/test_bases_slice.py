@@ -239,6 +239,83 @@ class TestBasesSlice(unittest.TestCase):
         self.assertIn("== Maul ==", wiki_text)
         self.assertIn("| Thunder Maul || Hammer || Exceptional || 65 || 6 || 20", wiki_text)
 
+    def test_inventory_cap_limits_1x2_orb_sockets_and_collapses_automagic_poison(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "mod"
+            excel = root / "data" / "global" / "excel"
+            _write_tsv(
+                excel / "itemtypes.txt",
+                ["ItemType", "Code", "Equiv1", "Equiv2", "StorePage", "UICategory", "Class", "StaffMods", "MaxSockets1", "MaxSockets2", "MaxSockets3"],
+                [
+                    ["Weapons", "weap", "", "", "weap", "weap", "", "", "3", "4", "6"],
+                    ["Orb", "orb", "weap", "", "weap", "orbs", "sor", "sor", "2", "3", "3"],
+                    ["Armor", "armo", "", "", "armo", "armor", "", "", "2", "3", "4"],
+                    ["Voodoo Heads", "head", "armo", "", "armo", "necr", "nec", "nec", "2", "2", "2"],
+                ],
+            )
+            _write_tsv(excel / "charstats.txt", ["class"], [["Sorceress"], ["Necromancer"]])
+            _write_tsv(
+                excel / "weapons.txt",
+                ["name", "namestr", "code", "type", "normcode", "ubercode", "ultracode", "invfile", "spawnable", "level", "levelreq", "reqstr", "mindam", "maxdam", "speed", "invwidth", "invheight", "magic lvl", "gemsockets"],
+                [
+                    ["Eagle Orb", "ob1", "ob1", "orb", "ob1", "ob6", "obb", "invob1", "1", "1", "0", "0", "2", "5", "-10", "1", "2", "1", "4"],
+                    ["Jared's Stone", "ob5", "ob5", "orb", "ob5", "oba", "obf", "invob5", "1", "24", "18", "0", "8", "18", "10", "1", "3", "1", "4"],
+                ],
+            )
+            _write_tsv(
+                excel / "armor.txt",
+                ["name", "namestr", "code", "type", "normcode", "ubercode", "ultracode", "invfile", "spawnable", "level", "levelreq", "minac", "maxac", "reqstr", "durability", "invwidth", "invheight", "magic lvl", "gemsockets", "auto prefix"],
+                [
+                    ["Preserved Head", "ne1", "ne1", "head", "ne1", "", "", "invne1", "1", "4", "3", "2", "5", "12", "20", "2", "2", "0", "2", "305"],
+                ],
+            )
+            _write_tsv(
+                excel / "automagic.txt",
+                ["group", "itype1", "etype1", "mod1code", "mod1param", "mod1min", "mod1max", "mod2code", "mod2param", "mod2min", "mod2max", "mod3code", "mod3param", "mod3min", "mod3max"],
+                [
+                    ["305", "armo", "", "pois-min", "", "8", "8", "pois-max", "", "24", "24", "pois-len", "", "75", "75"],
+                    ["305", "armo", "", "pois-min", "", "16", "16", "pois-max", "", "48", "48", "pois-len", "", "75", "75"],
+                    ["305", "armo", "", "pois-min", "", "32", "32", "pois-max", "", "72", "72", "pois-len", "", "100", "100"],
+                    ["305", "armo", "", "pois-min", "", "64", "64", "pois-max", "", "128", "128", "pois-len", "", "100", "100"],
+                ],
+            )
+            _write_tsv(excel / "qualityitems.txt", ["armor", "weapon", "mod1code"], [])
+            _write_tsv(excel / "properties.txt", ["code", "func1", "stat1"], [["dmg-pois", "15", "poisonmindam"]])
+            _write_tsv(excel / "itemstatcost.txt", ["Stat", "descfunc", "descval", "descstrpos"], [["poisonmindam", "19", "1", "strModPoisonDamage"]])
+            strings_dir = root / "data" / "local" / "lng" / "strings"
+            _write_strings(strings_dir / "item-names.json", [{"Key": "ob1", "enUS": "Eagle Orb"}, {"Key": "ob5", "enUS": "Jared's Stone"}, {"Key": "ne1", "enUS": "Preserved Head"}])
+            _write_strings(strings_dir / "item-modifiers.json", [
+                {"Key": "strModPoisonDamageRange", "enUS": "Adds %d-%d poison damage over %d seconds"},
+                {"Key": "strModPoisonDamage", "enUS": "+%d poison damage over %d seconds"},
+            ])
+
+            repo = D2Repository(str(root), locale="enUS")
+            tables = load_bases_tables(repo)
+            report = compare_bases(tables, None)
+            members = {m.code: m for fam in report.families for m in fam.members}
+
+            # 1x2 Eagle Orb capped at 2 sockets; 1x3 Jared's Stone keeps 3
+            self.assertEqual(2, members["ob1"].sockets)
+            self.assertEqual({"1-25": 2, "26-40": 2, "41+": 2}, members["ob1"].max_sockets_by_ilvl)
+            self.assertEqual(3, members["ob5"].sockets)
+
+            # Shrunken head automagic poison triple collapses to dmg-pois totals
+            resolver = PropertyResolverService(repo, property_groups=[])
+            strings = resolve_bases_strings(
+                repo,
+                report.string_keys,
+                type_codes={"orb", "head"},
+                loot_category_specs=report.loot_category_specs,
+                fx_specs=report.fx_specs,
+                resolve_props=lambda raw: [dto["resolved_text"] for dto in resolve_property_sequence(resolver, raw) if dto.get("resolved_text")],
+            )
+            auto_texts = [strings[k] for k in members["ne1"].auto_prefix_fx_keys]
+            self.assertEqual(
+                ["Adds 2-14 poison damage over 3 seconds", "Adds 13-50 poison damage over 4 seconds"],
+                auto_texts,
+            )
+
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -268,6 +268,20 @@ class TestMiscSlice(unittest.TestCase):
             self.assertIn("製作石板", mw)
             self.assertIn("恐懼裂片", mw)
 
+    def test_runes_sort_by_rune_code_number_within_same_level(self):
+        bk_tbls, rt_tbls = _sample_misc_tables()
+        bk_tbls["misc"].extend([
+            {"name": "Nef Rune", "namestr": "r04", "code": "r04", "type": "rune", "level": "13", "levelreq": "13", "spawnable": "1"},
+            {"name": "Tir Rune", "namestr": "r03", "code": "r03", "type": "rune", "level": "13", "levelreq": "13", "spawnable": "1"},
+        ])
+        report = compare_misc(
+            load_misc_tables(_FakeMiscRepo(bk_tbls, _locale_strings("enUS"), locale="enUS")),
+            load_misc_tables(_FakeMiscRepo(rt_tbls, _locale_strings("enUS"), locale="enUS")),
+        )
+        runes_group = next(g for g in report.gem_rune_groups if g.category_key == "runes")
+        self.assertEqual(["r01", "r03", "r04"], [m.code for m in runes_group.members])
+
+
 
 if __name__ == "__main__":
     unittest.main()

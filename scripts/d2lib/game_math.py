@@ -69,3 +69,21 @@ def diminishing_return(level: int, start: int, cap: int) -> int:
     inner = (110 * int(level)) // (int(level) + 6)
     value = start + ((cap - start) * inner) // 100
     return value if value <= cap else cap
+
+
+def calculate_dynamic_ctc_skill_level_range(
+    drop_level: int,
+    skill_reqlevel: int,
+    *,
+    max_ilvl: int = 99,
+    max_skill_level: int = 20,
+) -> Tuple[int, int]:
+    """Return ``(min_slvl, max_slvl)`` for D2 ``func 11`` dynamic CTC procs (``max == 0``).
+
+    Matches D2 1.10+ ``PROPERTIES_AssignFunc11``: when ``max == 0``, the spawned
+    skill level scales with item level as ``(ilvl - reqlevel) // 4 + 1``, clamped
+    between ``1`` and ``max_skill_level`` (20).
+    """
+    lo = min(max_skill_level, max(1, (int(drop_level) - int(skill_reqlevel)) // 4 + 1))
+    hi = min(max_skill_level, max(1, (int(max_ilvl) - int(skill_reqlevel)) // 4 + 1))
+    return (lo, hi) if lo <= hi else (hi, lo)

@@ -2251,6 +2251,34 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('<label class="filter-heading" for="item-type-filter">', items_html)
         self.assertIn('<label class="filter-heading" for="item-drop-level-filter">', items_html)
 
+    def test_retail_excel_discovery_and_cwd_relative_cli_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            retail_root = os.path.join(tmp, "retail")
+            os.makedirs(os.path.join(retail_root, "global", "excel"), exist_ok=True)
+            with open(os.path.join(retail_root, "global", "excel", "uniqueitems.txt"), "w", encoding="utf-8") as handle:
+                handle.write("index\tcode\n")
+            with open(os.path.join(retail_root, "global", "excel", "armor.txt"), "w", encoding="utf-8") as handle:
+                handle.write("name\tcode\n")
+
+            from d2lib.wiki.generator import WikiContentBuilder
+            from cli.generate_wiki import _resolve_cli_path
+
+            builder = WikiContentBuilder(None, "", os.path.join(tmp, "out"), game_data_dir=retail_root, retail_data_dir=retail_root)
+            self.assertEqual(["armor", "uniqueitems"], builder._available_excel_tables())
+
+            fake_repo = os.path.join(tmp, "repo")
+            # Explicit relative path resolves against CWD, not scripts_root
+            self.assertEqual(
+                os.path.normpath(os.path.abspath("data/retail")),
+                _resolve_cli_path("data/retail", "data/retail", fake_repo),
+            )
+            # Omitted CLI arg falls back to repo_root/default_rel
+            self.assertEqual(
+                os.path.normpath(os.path.join(fake_repo, "data/retail")),
+                _resolve_cli_path(None, "data/retail", fake_repo),
+            )
+
+
 
 if __name__ == "__main__":
     unittest.main()

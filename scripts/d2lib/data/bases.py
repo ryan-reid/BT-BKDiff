@@ -134,6 +134,8 @@ class BaseItemRawRecord:
     throw_damage_max: Optional[int]
     is_2handed: bool
     is_1or2handed: bool
+    inv_width: int = 0
+    inv_height: int = 0
 
 
 @dataclass(frozen=True)
@@ -224,6 +226,8 @@ def parse_base_item_row(row: Dict[str, str], source_table: str = "") -> Optional
         throw_damage_max=_opt_int(row, "maxmisdam"),
         is_2handed=str(row.get("2handed", "") or "").strip() == "1",
         is_1or2handed=str(row.get("1or2handed", "") or "").strip() == "1",
+        inv_width=_to_int(row.get("invwidth")),
+        inv_height=_to_int(row.get("invheight")),
     )
 
 

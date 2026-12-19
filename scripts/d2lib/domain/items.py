@@ -11,7 +11,7 @@ Contains zero ``D2Repository`` calls, zero locale parameters, zero pre-baked
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha1
 import json
 import re
@@ -30,6 +30,8 @@ from d2lib.data.items import (
     SetItemRawRecord,
     UniqueItemRawRecord,
 )
+from d2lib.game_math import calculate_dynamic_ctc_skill_level_range
+from d2lib.services.resolver import _MISSING_PROPERTY_GROUP_FALLBACKS
 from d2lib.utils import slugify
 
 SCHEMA_VERSION = 1
@@ -131,15 +133,82 @@ def collapse_raw_props_pure(
     return tuple(entries)
 
 
-def _valid_prop_slots(raw_props: Sequence[ItemPropSlotRaw]) -> Tuple[ItemPropSlotRaw, ...]:
+_CTC_PROP_CODES = frozenset({
+    "hit-skill", "gethit-skill", "att-skill",
+    "kill-skill", "death-skill", "levelup-skill",
+})
+
+
+def _valid_prop_slots(
+    raw_props: Sequence[ItemPropSlotRaw],
+    missing_pg_codes: Iterable[str] = (),
+) -> Tuple[ItemPropSlotRaw, ...]:
+    missing_set = frozenset(missing_pg_codes)
     collapsed = collapse_raw_props_pure(raw_props)
     result: List[ItemPropSlotRaw] = []
     for p in collapsed:
         c = p.code.strip()
         if not c or c.lower() == "xxx" or c == "0" or c.startswith("*"):
             continue
+        if missing_set and c.lower() in missing_set:
+            continue
         result.append(p)
     return tuple(result)
+
+
+def _base_max_sockets(
+    base: Optional[BaseLookupRecord],
+    item_types_by_code: Mapping[str, ItemTypeMetaRecord],
+) -> int:
+    if base is None:
+        return 0
+    cap = base.gem_sockets
+    if base.inv_width > 0 and base.inv_height > 0:
+        cap = min(cap, base.inv_width * base.inv_height)
+    t_rec = item_types_by_code.get(base.type_code)
+    if t_rec is not None:
+        max_cap = max(t_rec.max_sockets_1, t_rec.max_sockets_2, t_rec.max_sockets_3)
+        if max_cap > 0:
+            cap = min(cap, max_cap)
+    return max(0, cap)
+
+
+def _normalize_item_props(
+    props: Tuple[ItemPropSlotRaw, ...],
+    *,
+    base_max_sockets: int,
+    drop_level: int,
+    skill_reqlevels: Mapping[str, int],
+) -> Tuple[ItemPropSlotRaw, ...]:
+    normalized: List[ItemPropSlotRaw] = []
+    for slot in props:
+        if not slot.pre_resolved_text:
+            code_l = slot.code.strip().lower()
+            if code_l == "sock" and base_max_sockets > 0:
+                par_clean = slot.param.strip()
+                min_clean = slot.min_val.strip()
+                max_clean = slot.max_val.strip()
+                if par_clean and not min_clean and not max_clean:
+                    try:
+                        slot = replace(slot, param=str(min(int(par_clean), base_max_sockets)))
+                    except ValueError:
+                        pass
+                elif min_clean or max_clean:
+                    try:
+                        lo = min(int(min_clean or max_clean), base_max_sockets)
+                        hi = min(int(max_clean or min_clean), base_max_sockets)
+                        if lo > hi:
+                            lo, hi = hi, lo
+                        slot = replace(slot, min_val=str(lo), max_val=str(hi))
+                    except ValueError:
+                        pass
+            elif code_l in _CTC_PROP_CODES and slot.max_val.strip() == "0" and drop_level > 0:
+                skill_req = skill_reqlevels.get(slot.param.strip().lower(), 0)
+                lo, hi = calculate_dynamic_ctc_skill_level_range(drop_level, skill_req)
+                lvl_text = str(lo) if lo == hi else f"{lo}-{hi}"
+                slot = replace(slot, max_val=lvl_text)
+        normalized.append(slot)
+    return tuple(normalized)
 
 
 def type_chain(
@@ -256,14 +325,7 @@ def _matching_bases_for_runeword(
     matched: List[BaseLookupRecord] = []
     for base in tables.bases:
         chain_set = set(type_chain(item_types_by_code, base.type_code, base.type2_code))
-        t_rec = item_types_by_code.get(base.type_code)
-        caps = (
-            (t_rec.max_sockets_1, t_rec.max_sockets_2, t_rec.max_sockets_3)
-            if t_rec
-            else (0, 0, 0)
-        )
-        max_cap = max(caps)
-        capacity = min(base.gem_sockets, max_cap) if max_cap > 0 else base.gem_sockets
+        capacity = _base_max_sockets(base, item_types_by_code)
         if (chain_set & included) and not (chain_set & excluded) and capacity >= sockets:
             matched.append(base)
     return matched
@@ -286,8 +348,8 @@ def _runeword_term_codes(
 
 
 def _should_include_unique(u: UniqueItemRawRecord) -> bool:
-    if u.raw_props:
-        return True
+    if u.has_spawnable_col and u.spawnable == "0":
+        return False
     raw_id = (u.index or "").strip().lower()
     if raw_id in {"charm blank", "blank charm", "expansion"}:
         return False
@@ -295,6 +357,10 @@ def _should_include_unique(u: UniqueItemRawRecord) -> bool:
         code_l = (u.base_code or "").strip().lower()
         if not code_l or code_l == "expansion":
             return False
+        if not u.raw_props and u.lvl <= 0:
+            return False
+    elif u.raw_props:
+        return True
     elif not u.index:
         title_l = (u.fallback_name or "").strip().lower()
         base_l = (u.fallback_base_name or "").strip().lower()
@@ -566,6 +632,18 @@ def compare_items(
     base_bases = {b.code: b for b in base_tables.bases}
     cur_gems = {g.code: g for g in current.gems}
     base_gems = {g.code: g for g in base_tables.gems}
+    cur_skill_reqs = dict(current.skill_reqlevels)
+    base_skill_reqs = dict(base_tables.skill_reqlevels)
+    cur_missing_pg = (
+        frozenset(_MISSING_PROPERTY_GROUP_FALLBACKS) - frozenset(current.property_group_codes)
+        if current.property_group_codes
+        else frozenset()
+    )
+    base_missing_pg = (
+        frozenset(_MISSING_PROPERTY_GROUP_FALLBACKS) - frozenset(base_tables.property_group_codes)
+        if base_tables.property_group_codes
+        else frozenset()
+    )
 
     cur_sets_by_id: Dict[str, SetDefinitionRawRecord] = {}
     for s in current.sets:
@@ -668,11 +746,13 @@ def compare_items(
         types_map: Mapping[str, ItemTypeMetaRecord],
         sets_map: Mapping[str, SetDefinitionRawRecord],
         members_by_set: Mapping[str, List[SetItemRawRecord]],
+        skill_reqs: Mapping[str, int],
+        missing_pg: frozenset[str],
     ) -> Dict[str, Any]:
         base = bases_map.get(rec.base_code)
         t_code = (base.type_code if base else "") or rec.fallback_type_code
         t_rec = types_map.get(t_code) if t_code else None
-        props = _valid_prop_slots(rec.raw_props)
+        props = _valid_prop_slots(rec.raw_props, missing_pg)
         partials: List[Dict[str, Any]] = []
 
         if family == "set":
@@ -681,7 +761,7 @@ def compare_items(
                 partners = [m for m in members_by_set.get(set_id, ()) if m.index != rec.index]
                 merged_props = list(props)
                 for idx_num, slot_group in rec.raw_aprops:
-                    valid_ap = _valid_prop_slots(slot_group)
+                    valid_ap = _valid_prop_slots(slot_group, missing_pg)
                     if not valid_ap:
                         continue
                     if rec.add_func in ("", "0"):
@@ -709,7 +789,7 @@ def compare_items(
                 props = tuple(merged_props)
             elif rec.pre_partial_bonuses:
                 for pb in rec.pre_partial_bonuses:
-                    valid_ap = _valid_prop_slots(pb.props)
+                    valid_ap = _valid_prop_slots(pb.props, missing_pg)
                     if not valid_ap:
                         continue
                     if pb.partner_id:
@@ -759,6 +839,26 @@ def compare_items(
         item_level = rec.lvl
         base_level = base.level if base else 0
         drop_level = max(item_level, base_level) if (rec.base_code or base_level) else 0
+        base_max_sock = _base_max_sockets(base, types_map)
+        props = _normalize_item_props(
+            props,
+            base_max_sockets=base_max_sock,
+            drop_level=drop_level,
+            skill_reqlevels=skill_reqs,
+        )
+        for pb in partials:
+            pb["props"] = _normalize_item_props(
+                pb["props"],
+                base_max_sockets=base_max_sock,
+                drop_level=drop_level,
+                skill_reqlevels=skill_reqs,
+            )
+
+        if base is not None:
+            raw_lvl_req = _parse_int_safe(rec.lvl_req, 0)
+            eff_lvl_req = str(max(raw_lvl_req, base.level_req))
+        else:
+            eff_lvl_req = rec.lvl_req or "0"
 
         return {
             "raw": rec,
@@ -772,7 +872,7 @@ def compare_items(
             "loot_category_code": cat_code,
             "loot_category_fallback": ui_fallback,
             "group_code": grp_code,
-            "lvl_req": rec.lvl_req or "0",
+            "lvl_req": eff_lvl_req,
             "item_level": item_level,
             "base_level": base_level,
             "drop_level": drop_level,
@@ -789,8 +889,13 @@ def compare_items(
         bases_map: Mapping[str, BaseLookupRecord],
         types_map: Mapping[str, ItemTypeMetaRecord],
         gems_map: Mapping[str, GemSocketModsRecord],
+        missing_pg: frozenset[str],
     ) -> Dict[str, Any]:
-        props = _valid_prop_slots(rw.raw_props)
+        props = tuple(
+            p
+            for p in _valid_prop_slots(rw.raw_props, missing_pg)
+            if p.code.strip().lower() != "ethereal"
+        )
         if rw.has_raw_itypes_col and rw.itypes:
             base_type_codes = tuple(c for c in rw.itypes if c)
             base_type_fallbacks = tuple((types_map[c].item_type_name if c in types_map else c) for c in base_type_codes)
@@ -888,15 +993,15 @@ def compare_items(
 
     # Build baseline indices
     base_u_analyzed = {
-        uid: _analyze_unique_or_set(rec, "unique", base_bases, base_types, base_sets_by_id, base_set_members_all)
+        uid: _analyze_unique_or_set(rec, "unique", base_bases, base_types, base_sets_by_id, base_set_members_all, base_skill_reqs, base_missing_pg)
         for uid, rec in zip(base_u_ids, base_uniques)
     }
     base_s_analyzed = {
-        sid: _analyze_unique_or_set(rec, "set", base_bases, base_types, base_sets_by_id, base_set_members_all)
+        sid: _analyze_unique_or_set(rec, "set", base_bases, base_types, base_sets_by_id, base_set_members_all, base_skill_reqs, base_missing_pg)
         for sid, rec in zip(base_s_ids, base_set_items)
     }
     base_rw_analyzed = {
-        rwid: _analyze_runeword_one(rec, base_tables, base_bases, base_types, base_gems)
+        rwid: _analyze_runeword_one(rec, base_tables, base_bases, base_types, base_gems, base_missing_pg)
         for rwid, rec in zip(base_rw_ids, base_runewords)
     }
 
@@ -1129,7 +1234,7 @@ def compare_items(
             _build_us_entry(
                 uid,
                 "unique",
-                _analyze_unique_or_set(rec, "unique", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all),
+                _analyze_unique_or_set(rec, "unique", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all, cur_skill_reqs, cur_missing_pg),
                 base_u_analyzed.get(uid),
             )
             for uid, rec in zip(cur_u_ids, cur_uniques)
@@ -1141,7 +1246,7 @@ def compare_items(
         _build_us_entry(
             sid,
             "set",
-            _analyze_unique_or_set(rec, "set", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all),
+            _analyze_unique_or_set(rec, "set", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all, cur_skill_reqs, cur_missing_pg),
             base_s_analyzed.get(sid),
         )
         for sid, rec in zip(cur_s_ids, cur_set_items)
@@ -1150,7 +1255,7 @@ def compare_items(
 
     # Runewords analysis + comparison
     def _build_rw_entry(identity: str, rw: RunewordRawRecord) -> Dict[str, Any]:
-        cur_info = _analyze_runeword_one(rw, current, cur_bases, cur_types, cur_gems)
+        cur_info = _analyze_runeword_one(rw, current, cur_bases, cur_types, cur_gems, cur_missing_pg)
         old_info = base_rw_analyzed.get(identity)
 
         _reg_str(cur_info["name_key"], cur_info.get("fallback_name", ""))
@@ -1318,8 +1423,8 @@ def compare_items(
         set_members_by_id.setdefault(entry["set_id"] or "Unknown Set", []).append(entry)
 
     def _align_set_bonuses(rt_slots: Sequence[ItemPropSlotRaw], bk_slots: Sequence[ItemPropSlotRaw]) -> List[Dict[str, Any]]:
-        rt_valid = _valid_prop_slots(rt_slots)
-        bk_valid = _valid_prop_slots(bk_slots)
+        rt_valid = _valid_prop_slots(rt_slots, base_missing_pg)
+        bk_valid = _valid_prop_slots(bk_slots, cur_missing_pg)
         rt_sigs = [_prop_signature(p) for p in rt_valid]
         bk_sigs = [_prop_signature(p) for p in bk_valid]
 

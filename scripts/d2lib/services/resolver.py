@@ -29,12 +29,14 @@ _MISSING_PROPERTY_GROUP_FALLBACKS: Dict[str, str] = {
     "virulent-affix5": "(Missing Affix 5 data)",
     "breaching-affix5": "(Missing Affix 5 data)",
     "mystical-affix5": "(Missing Affix 5 data)",
+    "roguesbow-affix1": "(Missing Rogue's Bow Affix 1 data)",
 }
 
 from d2lib.game_math import (
     FRAMES_PER_SECOND,
     POISON_BITRATE_DIVISOR,
     apply_hitshift,
+    calculate_dynamic_ctc_skill_level_range,
     calculate_poison_damage_total,
     format_poison_duration_seconds,
     round_poison_damage_total,
@@ -445,6 +447,19 @@ class PropertyResolverService:
             dto["base_text"] = base_text
         return dto
 
+    def _ctc_chance_text(self, min_val: str) -> str:
+        clean = str(min_val or "").strip()
+        return "5" if clean in ("", "0") else clean
+
+    def _ctc_level_text(self, param: str, min_val: str, max_val: str) -> str:
+        clean_max = str(max_val or "").strip()
+        if clean_max == "0":
+            skill_row = self._resolve_skill_row(param) or {}
+            reqlevel = self._parse_int(skill_row.get("reqlevel", "0"), 0)
+            lo, hi = calculate_dynamic_ctc_skill_level_range(reqlevel, reqlevel)
+            return str(lo) if lo == hi else f"{lo}-{hi}"
+        return clean_max or str(min_val or "").strip() or "1"
+
     def _resolve_skill_row(self, skill_name_or_id: str) -> Optional[Dict[str, str]]:
         clean = str(skill_name_or_id).strip()
         if not clean or clean == "0":
@@ -557,10 +572,10 @@ class PropertyResolverService:
                 str(param).strip(),
             )
 
-        # 3. Howl / monster flee percentage (descfunc 5): 128 == 100%
+        # 3. Howl / monster flee percentage (descfunc 5): 128 == 100%, integer truncation in D2
         if desc_func == "5":
-            scaled_min = round(v_min * 100 / 128)
-            scaled_max = round(v_max * 100 / 128)
+            scaled_min = (v_min * 100) // 128
+            scaled_max = (v_max * 100) // 128
             scaled_range = str(scaled_min) if scaled_min == scaled_max else f"{scaled_min}-{scaled_max}"
             text = self._substitute_numeric(fmt_string, scaled_range, scaled_min)
             return text, self.label_from_template(fmt_string), [float(scaled_min)] if scaled_min == scaled_max else [float(scaled_min), float(scaled_max)], ""
@@ -594,8 +609,8 @@ class PropertyResolverService:
             if "%" not in fmt_string:
                 return fmt_string, self.label_from_template(fmt_string), self._parse_numeric_values(min_val, max_val), ""
             skill_name = self.resolve_skill_name(param)
-            chance = min_val or "0"
-            level = max_val or min_val or "1"
+            chance = self._ctc_chance_text(min_val)
+            level = self._ctc_level_text(param, min_val, max_val)
             pos_text = self._substitute_positional(fmt_string, (chance, level, skill_name))
             if pos_text is not None:
                 text = pos_text
@@ -1422,11 +1437,11 @@ class PropertyResolverService:
         prop = self.properties.get(code_lower)
         if not prop:
             if code_lower in _MISSING_PROPERTY_GROUP_FALLBACKS:
+                if self.property_groups:
+                    return self._make_dto(code_orig, param, min_val, max_val, "", canonical_code=code_lower)
                 fb_text = _MISSING_PROPERTY_GROUP_FALLBACKS[code_lower]
-                range_str = self._range_text(min_val, max_val)
-                resolved = f"{fb_text} ({range_str})" if range_str else fb_text
                 return self._make_dto(
-                    code_orig, param, min_val, max_val, resolved,
+                    code_orig, param, min_val, max_val, fb_text,
                     canonical_code=code_lower, stats=[code_lower],
                     label=fb_text, numeric_values=self._parse_numeric_values(min_val, max_val),
                 )
@@ -1506,23 +1521,30 @@ class PropertyResolverService:
         }
         if code_lower in skill_codes:
             skill_name = self.resolve_skill_name(param)
+            chance = self._ctc_chance_text(min_val)
+            level = self._ctc_level_text(param, min_val, max_val)
             templates = {
                 "oskill": f"+{range_str} to {skill_name}",
                 "skill": f"+{range_str} to {skill_name}",
                 "aura": f"Level {range_str} {skill_name} Aura When Equipped",
-                "hit-skill": f"{min_val}% Chance to cast Level {max_val} {skill_name} on striking",
-                "att-skill": f"{min_val}% Chance to cast Level {max_val} {skill_name} on attack",
-                "gethit-skill": f"{min_val}% Chance to cast Level {max_val} {skill_name} when struck",
-                "kill-skill": f"{min_val}% Chance to cast Level {max_val} {skill_name} when you Kill an Enemy",
-                "death-skill": f"{min_val}% Chance to cast Level {max_val} {skill_name} when you Die",
-                "levelup-skill": f"{min_val}% Chance to cast Level {max_val} {skill_name} when you Level-Up",
+                "hit-skill": f"{chance}% Chance to cast Level {level} {skill_name} on striking",
+                "att-skill": f"{chance}% Chance to cast Level {level} {skill_name} on attack",
+                "gethit-skill": f"{chance}% Chance to cast Level {level} {skill_name} when struck",
+                "kill-skill": f"{chance}% Chance to cast Level {level} {skill_name} when you Kill an Enemy",
+                "death-skill": f"{chance}% Chance to cast Level {level} {skill_name} when you Die",
+                "levelup-skill": f"{chance}% Chance to cast Level {level} {skill_name} when you Level-Up",
             }
             text = templates[code_lower]
+            num_vals = (
+                self._parse_numeric_values(chance, level)
+                if code_lower not in {"oskill", "skill", "aura"}
+                else self._parse_numeric_values(min_val, max_val)
+            )
             return self._make_dto(
                 code_orig, param, min_val, max_val, text,
                 canonical_code=code_lower, stats=stats or [code_lower],
                 label=self.label_from_template(text, protected_names=[skill_name]),
-                numeric_values=self._parse_numeric_values(min_val, max_val),
+                numeric_values=num_vals,
                 parameter_key=self.canonical_skill_key(param),
             )
 
