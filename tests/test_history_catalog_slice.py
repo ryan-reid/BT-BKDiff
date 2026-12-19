@@ -221,7 +221,8 @@ class TestHistoryCatalogSlice(unittest.TestCase):
             self.assertRegex((multi_out / WikiRoutes.home_output_path()).read_text(encoding="utf-8"), r'<h1 data-t="\d+">')
             self.assertRegex((multi_out / WikiRoutes.patch_notes_output_path()).read_text(encoding="utf-8"), r'<h1 data-t="\d+">')
             self.assertRegex((multi_out / WikiRoutes.reports_index_output_path()).read_text(encoding="utf-8"), r'<h1 data-t="\d+">')
-            self.assertTrue((multi_out / "assets" / "locales" / "kokr.json").is_file())
+            self.assertTrue((multi_out / "assets" / "locales" / "koKR.json").is_file())
+            self.assertIn("koKR.json", os.listdir(multi_out / "assets" / "locales"))
 
 
 if __name__ == "__main__":
