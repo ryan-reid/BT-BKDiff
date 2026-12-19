@@ -7,7 +7,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
 from d2lib.repository import D2Repository
-from d2lib.services.skill_mechanics import extract_skill_mechanics
+from d2lib.domain.skill_mechanics import extract_skill_mechanics
 from d2lib.services.skills import SkillAnalyzerService, _convert_ternaries
 from d2lib.wiki.comparison import skill_classic_context
 from d2lib.wiki.routes import WikiRoutes
