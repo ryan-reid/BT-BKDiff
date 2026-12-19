@@ -1790,7 +1790,7 @@ class TestWikiGenerator(unittest.TestCase):
                 html = handle.read()
             with open(os.path.join(root, "data", "references.json"), encoding="utf-8") as handle:
                 refs_data = json.load(handle)
-            with open(os.path.join(root, "assets", "locales", "references", "enUS.json"), encoding="utf-8") as handle:
+            with open(os.path.join(self.output, "assets", "locales", "references", "enUS.json"), encoding="utf-8") as handle:
                 refs_strings = json.load(handle)
 
             card_counterpart = "../" + counterpart.replace("/affixes/", "/affixes/cards/")

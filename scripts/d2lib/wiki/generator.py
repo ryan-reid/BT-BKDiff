@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dataclasses import dataclass
 import json
 import html
 import os
@@ -61,6 +62,42 @@ def _normalize_source_files(source_files: List[str]) -> List[str]:
     return normalized
 
 
+@dataclass
+class _CanonicalWikiAnalysis:
+    """Locale-neutral Backend tables and Business domain reports shared across locales."""
+
+    repo_primary: D2Repository
+    retail_repo_primary: D2Repository
+    bk_prop_groups: Any
+    retail_prop_groups: Any
+    history_config: Dict[str, Any]
+    history_collector: WikiHistoryCollector
+    history_artifact: Dict[str, Any]
+    history_aliases: Dict[str, Any]
+    bases_report: Any
+    base_comparison_rows_by_code: Dict[str, Any]
+    items_report: Any
+    misc_report: Any
+    mercenaries_report: Any
+    monsters_report: Any
+    areas_report: Any
+    mechanics_report: Any
+    drop_weights_report: Any
+    drop_sources_report: Any
+    skills_report: Any
+    classic_eff_labels: Dict[str, str]
+    recipes_report: Any
+    canon_recipe_groups: List[CubeRecipeGroupDTO]
+    canon_recipe_pages: Dict[str, Any]
+    references_report: Any
+    available_excel_tables: List[str]
+    canon_ref_pages: List[Dict[str, Any]]
+    canon_ref_coverage: Dict[str, Any]
+    canon_ref_cards: Dict[str, Dict[str, Any]]
+    report_entries: List[Dict[str, str]]
+    rune_icons: Dict[str, str]
+
+
 class WikiContentBuilder:
     def __init__(
         self,
@@ -107,7 +144,12 @@ class WikiContentBuilder:
         self._repo: Optional[D2Repository] = repo
         self._retail_repo: Optional[D2Repository] = retail_repo
 
-    def build(self) -> WikiSiteDTO:
+    def _init_runtime(
+        self,
+        *,
+        bk_prop_groups: Any = None,
+        retail_prop_groups: Any = None,
+    ) -> None:
         self.site = empty_wiki_site(
             self.old_label,
             self.new_label,
@@ -128,13 +170,25 @@ class WikiContentBuilder:
         else:
             self._retail_repo = D2Repository(self.retail_data_dir, locale=self.locale)
         # One resolution facade per repo — resolver + taxonomy + base-item names shared.
-        bk_prop_groups = load_property_groups(self._repo)
-        retail_prop_groups = load_property_groups(self._retail_repo) or bk_prop_groups
+        if bk_prop_groups is None:
+            bk_prop_groups = load_property_groups(self._repo)
+        if retail_prop_groups is None:
+            retail_prop_groups = load_property_groups(self._retail_repo) or bk_prop_groups
+        self._bk_prop_groups = bk_prop_groups
+        self._retail_prop_groups = retail_prop_groups
         self._item_data = ItemDataService(self._repo, bk_prop_groups)
         self._retail_item_data = ItemDataService(self._retail_repo, retail_prop_groups)
         self._taxonomy = self._item_data.taxonomy
         self._translator = WikiTranslator(self.locale, repo=self._repo)
         self.site["ui_strings"] = dict(self._translator.strings)
+
+    def build(self) -> WikiSiteDTO:
+        site, _ = self.build_canonical()
+        return site
+
+    def build_canonical(self) -> Tuple[WikiSiteDTO, _CanonicalWikiAnalysis]:
+        """Run Backend loading and Business domain analysis once and emit the full primary site."""
+        self._init_runtime()
 
         from d2lib.data.history import load_history_config
         from d2lib.domain.history import summarize_history_artifact
@@ -148,27 +202,63 @@ class WikiContentBuilder:
             "data/history-summary.json",
             json.dumps(summarize_history_artifact(self._history).to_dict(), ensure_ascii=True),
         )
-        bases_report, bases_strings, history_base_groups, base_history_by_code, base_comparison_rows_by_code = self._build_bases_slice()
-        items_report, items_strings, history_items_by_family, item_history_by_id = self._build_items_slice(base_comparison_rows_by_code)
-        misc_report, misc_strings, history_misc_groups, gem_history_by_code = self._build_misc_slice()
-        recipes_report, recipes_strings, recipe_groups, recipe_pages_data = self._build_recipes_slice()
-        references_report, references_strings, reference_pages, reference_coverage, reference_card_bundles = self._build_references_slice()
-        write_history_comparisons(history_collector, self._history, self._repo, history_items_by_family, history_base_groups,
-                                  history_misc_groups, self.writer, self.old_label, new_label=self.new_label,
-                                  shared=self._shared_revisions)
 
+        # 1. Analyze every domain once (locale-neutral).
+        bases_report, base_comparison_rows_by_code = self._analyze_bases_report()
+        items_report = self._analyze_items_report(base_comparison_rows_by_code)
+        misc_report = self._analyze_misc_report()
+        mercenaries_report = self._analyze_mercenaries_report()
+        monsters_report = self._analyze_monsters_report()
+        areas_report = self._analyze_areas_report()
+        mechanics_report = self._analyze_mechanics_report()
+        drop_weights_report, drop_sources_report = self._analyze_drops_reports()
+        skills_report, classic_eff_labels = self._analyze_skills_report()
+        recipes_report, canon_recipe_groups, canon_recipe_pages = self._analyze_recipes_report()
+        (
+            references_report,
+            available_excel_tables,
+            canon_ref_pages,
+            canon_ref_coverage,
+            canon_ref_cards,
+        ) = self._analyze_references_report()
+
+        # 2. Resolve primary-locale strings and history links.
+        bases_strings, history_base_groups, base_history_by_code = self._resolve_bases_slice(bases_report)
+        items_strings, history_items_by_family, item_history_by_id = self._resolve_items_slice(items_report)
+        misc_strings, history_misc_groups, gem_history_by_code = self._resolve_misc_slice(misc_report)
+        recipes_strings, recipe_groups, recipe_pages_data = self._resolve_recipes_overlay(
+            recipes_report, canon_recipe_groups, canon_recipe_pages,
+        )
+        references_strings, reference_pages, reference_coverage, reference_card_bundles = self._resolve_references_overlay(
+            references_report, available_excel_tables, canon_ref_pages, canon_ref_coverage, canon_ref_cards,
+        )
+        skills_strings = self._resolve_skills_strings(skills_report, classic_eff_labels)
+
+        write_history_comparisons(
+            history_collector, self._history, self._repo, history_items_by_family, history_base_groups,
+            history_misc_groups, self.writer, self.old_label, new_label=self.new_label,
+            shared=self._shared_revisions,
+        )
+
+        # 3. Emit assets, data/*.json, domain string packs, and pages.
         self._write_assets()
-        family_counts = self._write_items_pages(items_report, items_strings, item_history_by_id)
-        class_entries, skills_payload, skills_strings, skills_strings_json = self._write_skills_pages()
+        family_counts, rune_icons = self._write_items_pages(
+            items_report, items_strings, item_history_by_id, return_rune_icons=True,
+        )
+        class_entries, skills_payload, skills_strings, skills_strings_json = self._write_skills_pages(
+            skills_report, skills_strings,
+        )
         base_family_count = self._write_bases_pages(bases_report, bases_strings, base_history_by_code)
         self._write_recipe_pages(recipes_report, recipes_strings, recipe_groups, recipe_pages_data)
-        monster_count = self._write_bestiary_pages()
-        area_count = self._write_areas_pages()
+        monster_count = self._write_bestiary_pages(monsters_report)
+        area_count = self._write_areas_pages(areas_report)
         misc_count, gem_rune_count = self._write_misc_and_gems_pages(misc_report, misc_strings, gem_history_by_code)
-        self._write_mechanics_pages()
-        self._write_mercenary_pages()
-        drop_weight_count = self._write_drops_pages()
-        self._write_reference_pages(references_report, references_strings, reference_pages, reference_coverage, reference_card_bundles)
+        self._write_mechanics_pages(mechanics_report)
+        self._write_mercenary_pages(mercenaries_report)
+        drop_weight_count = self._write_drops_pages(drop_weights_report, drop_sources_report)
+        self._write_reference_pages(
+            references_report, references_strings, reference_pages, reference_coverage, reference_card_bundles,
+        )
         report_entries = self._publish_reports()
         self._write_indexes(
             family_counts,
@@ -188,17 +278,191 @@ class WikiContentBuilder:
         )
         self._write_patch_notes_draft(family_counts, class_entries)
         self._write_manifest()
+
+        canonical = _CanonicalWikiAnalysis(
+            repo_primary=self._repo,
+            retail_repo_primary=self._retail_repo,
+            bk_prop_groups=self._bk_prop_groups,
+            retail_prop_groups=self._retail_prop_groups,
+            history_config=history_config,
+            history_collector=history_collector,
+            history_artifact=self._history,
+            history_aliases=self._history_aliases,
+            bases_report=bases_report,
+            base_comparison_rows_by_code=base_comparison_rows_by_code,
+            items_report=items_report,
+            misc_report=misc_report,
+            mercenaries_report=mercenaries_report,
+            monsters_report=monsters_report,
+            areas_report=areas_report,
+            mechanics_report=mechanics_report,
+            drop_weights_report=drop_weights_report,
+            drop_sources_report=drop_sources_report,
+            skills_report=skills_report,
+            classic_eff_labels=classic_eff_labels,
+            recipes_report=recipes_report,
+            canon_recipe_groups=canon_recipe_groups,
+            canon_recipe_pages=canon_recipe_pages,
+            references_report=references_report,
+            available_excel_tables=available_excel_tables,
+            canon_ref_pages=canon_ref_pages,
+            canon_ref_coverage=canon_ref_coverage,
+            canon_ref_cards=canon_ref_cards,
+            report_entries=report_entries,
+            rune_icons=rune_icons,
+        )
+        return self.site, canonical
+
+    def build_locale_overlay(self, canonical: _CanonicalWikiAnalysis) -> WikiSiteDTO:
+        """Resolve strings and slotted page contexts for a secondary locale without re-running analysis."""
+        if (
+            self._provided_repo is None
+            or getattr(self._provided_repo, "locale", self.locale) != self.locale
+        ) and hasattr(canonical.repo_primary, "with_locale"):
+            self._provided_repo = canonical.repo_primary.with_locale(self.locale)
+        if (
+            (
+                self._provided_retail_repo is None
+                or getattr(self._provided_retail_repo, "locale", self.locale) != self.locale
+            )
+            and canonical.retail_repo_primary is not None
+            and hasattr(canonical.retail_repo_primary, "with_locale")
+        ):
+            self._provided_retail_repo = canonical.retail_repo_primary.with_locale(self.locale)
+        self._init_runtime(
+            bk_prop_groups=canonical.bk_prop_groups,
+            retail_prop_groups=canonical.retail_prop_groups,
+        )
+        self._history = canonical.history_artifact
+        self._history_aliases = canonical.history_aliases
+        has_history_items = bool(canonical.history_artifact.get("items"))
+
+        bases_strings, history_base_groups, base_history_by_code = self._resolve_bases_slice(
+            canonical.bases_report, include_history=has_history_items,
+        )
+        items_strings, history_items_by_family, item_history_by_id = self._resolve_items_slice(
+            canonical.items_report, include_history=has_history_items,
+        )
+        misc_strings, history_misc_groups, gem_history_by_code = self._resolve_misc_slice(
+            canonical.misc_report, include_history=has_history_items,
+        )
+        recipes_strings, recipe_groups, recipe_pages_data = self._resolve_recipes_overlay(
+            canonical.recipes_report, canonical.canon_recipe_groups, canonical.canon_recipe_pages,
+        )
+        references_strings, reference_pages, reference_coverage, reference_card_bundles = self._resolve_references_overlay(
+            canonical.references_report,
+            canonical.available_excel_tables,
+            canonical.canon_ref_pages,
+            canonical.canon_ref_coverage,
+            canonical.canon_ref_cards,
+        )
+        if self.locale == canonical.repo_primary.locale:
+            classic_eff_labels = canonical.classic_eff_labels
+        elif self._repo is not None:
+            _, classic_eff_labels = SkillAnalyzerService(self._repo, self_only=True).extract_classic_effects_and_labels()
+        else:
+            classic_eff_labels = {}
+        skills_strings = self._resolve_skills_strings(canonical.skills_report, classic_eff_labels)
+
+        if has_history_items:
+            write_history_comparisons(
+                canonical.history_collector,
+                canonical.history_artifact,
+                self._repo,
+                history_items_by_family,
+                history_base_groups,
+                history_misc_groups,
+                self.writer,
+                self.old_label,
+                new_label=self.new_label,
+                shared=self._shared_revisions,
+            )
+
+        family_counts = self._write_items_pages(
+            canonical.items_report,
+            items_strings,
+            item_history_by_id,
+            emit_data_files=False,
+            rune_icons=canonical.rune_icons,
+        )
+        class_entries, skills_payload, skills_strings, skills_strings_json = self._write_skills_pages(
+            canonical.skills_report,
+            skills_strings,
+            emit_data_files=False,
+        )
+        base_family_count = self._write_bases_pages(
+            canonical.bases_report,
+            bases_strings,
+            base_history_by_code,
+            emit_data_files=False,
+        )
+        self._write_recipe_pages(
+            canonical.recipes_report,
+            recipes_strings,
+            recipe_groups,
+            recipe_pages_data,
+            emit_data_files=False,
+        )
+        monster_count = self._write_bestiary_pages(canonical.monsters_report, emit_data_files=False)
+        area_count = self._write_areas_pages(canonical.areas_report, emit_data_files=False)
+        misc_count, gem_rune_count = self._write_misc_and_gems_pages(
+            canonical.misc_report,
+            misc_strings,
+            gem_history_by_code,
+            emit_data_files=False,
+        )
+        self._write_mechanics_pages(canonical.mechanics_report, emit_data_files=False)
+        self._write_mercenary_pages(canonical.mercenaries_report, emit_data_files=False)
+        drop_weight_count = self._write_drops_pages(
+            canonical.drop_weights_report,
+            canonical.drop_sources_report,
+            emit_data_files=False,
+        )
+        self._write_reference_pages(
+            canonical.references_report,
+            references_strings,
+            reference_pages,
+            reference_coverage,
+            reference_card_bundles,
+            emit_data_files=False,
+        )
+        self._write_indexes(
+            family_counts,
+            class_entries,
+            canonical.report_entries,
+            area_count,
+            base_family_count,
+            recipe_groups,
+            monster_count,
+            misc_count,
+            gem_rune_count,
+            drop_weight_count,
+            reference_pages,
+            skills_data=skills_payload,
+            skills_strings=skills_strings,
+            skills_strings_json=skills_strings_json,
+            emit_data_files=False,
+        )
+        self._write_patch_notes_draft(family_counts, class_entries)
         return self.site
 
     # ── Data loaders ────────────────────────────────────────────────────────
 
-    def _build_bases_slice(self):
-        from d2lib.data.bases import load_bases_tables, resolve_bases_strings
+    def _analyze_bases_report(self):
+        from d2lib.data.bases import load_bases_tables
         from d2lib.domain.bases import compare_bases
 
         current_tables = load_bases_tables(self._repo)
         baseline_tables = load_bases_tables(self._retail_repo)
         report = compare_bases(current_tables, baseline_tables)
+        base_comparison_rows_by_code = {
+            code: self._format_item_base_comparison_rows(comp.stat_rows)
+            for code, comp in report.all_member_comparisons.items()
+        }
+        return report, base_comparison_rows_by_code
+
+    def _resolve_bases_slice(self, report, *, include_history: bool = True):
+        from d2lib.data.bases import resolve_bases_strings
 
         cur_resolver = self._item_data.resolver if hasattr(self, "_item_data") else PropertyResolverService(self._repo)
         ret_resolver = (
@@ -258,27 +522,28 @@ class WikiContentBuilder:
                 if fx_key in baseline_fx_strings:
                     bases_strings[fx_key] = baseline_fx_strings[fx_key]
 
-        history_artifact = getattr(self, "_history", {"items": {}})
-        history_aliases = getattr(self, "_history_aliases", {})
         base_history_by_code: Dict[str, Dict[str, Any]] = {}
         history_base_groups: List[Dict[str, Any]] = []
-        for fam in report.families:
-            members_for_history = []
-            for member in fam.members:
-                record = item_history(history_artifact, "base", {"code": member.code}, history_aliases)
-                base_history_by_code[member.code] = record
-                members_for_history.append({
-                    "code": member.code,
-                    "name": bases_strings.get(member.name_key, member.fallback_name),
-                    "history": record,
-                })
-            history_base_groups.append({"members": members_for_history})
+        if include_history:
+            history_artifact = getattr(self, "_history", {"items": {}})
+            history_aliases = getattr(self, "_history_aliases", {})
+            for fam in report.families:
+                members_for_history = []
+                for member in fam.members:
+                    record = item_history(history_artifact, "base", {"code": member.code}, history_aliases)
+                    base_history_by_code[member.code] = record
+                    members_for_history.append({
+                        "code": member.code,
+                        "name": bases_strings.get(member.name_key, member.fallback_name),
+                        "history": record,
+                    })
+                history_base_groups.append({"members": members_for_history})
 
-        base_comparison_rows_by_code = {
-            code: self._format_item_base_comparison_rows(comp.stat_rows)
-            for code, comp in report.all_member_comparisons.items()
-        }
+        return bases_strings, history_base_groups, base_history_by_code
 
+    def _build_bases_slice(self):
+        report, base_comparison_rows_by_code = self._analyze_bases_report()
+        bases_strings, history_base_groups, base_history_by_code = self._resolve_bases_slice(report)
         return report, bases_strings, history_base_groups, base_history_by_code, base_comparison_rows_by_code
 
     @staticmethod
@@ -309,13 +574,16 @@ class WikiContentBuilder:
             })
         return formatted
 
-    def _build_misc_slice(self):
-        from d2lib.data.misc import load_misc_tables, resolve_misc_strings
+    def _analyze_misc_report(self):
+        from d2lib.data.misc import load_misc_tables
         from d2lib.domain.misc import compare_misc
 
         current_tables = load_misc_tables(self._repo)
         baseline_tables = load_misc_tables(self._retail_repo)
-        report = compare_misc(current_tables, baseline_tables)
+        return compare_misc(current_tables, baseline_tables)
+
+    def _resolve_misc_slice(self, report, *, include_history: bool = True):
+        from d2lib.data.misc import resolve_misc_strings
 
         cur_resolver = self._item_data.resolver if hasattr(self, "_item_data") else PropertyResolverService(self._repo)
         ret_resolver = (
@@ -359,31 +627,48 @@ class WikiContentBuilder:
                 if fx_key in baseline_fx_strings:
                     misc_strings[fx_key] = baseline_fx_strings[fx_key]
 
-        history_artifact = getattr(self, "_history", {"items": {}})
-        history_aliases = getattr(self, "_history_aliases", {})
         gem_history_by_code: Dict[str, Dict[str, Any]] = {}
         history_misc_groups: List[Dict[str, Any]] = []
-        for group in report.gem_rune_groups:
-            members_for_history = []
-            for member in group.members:
-                record = item_history(history_artifact, "base", {"code": member.code}, history_aliases)
-                gem_history_by_code[member.code] = record
-                members_for_history.append({
-                    "code": member.code,
-                    "name": misc_strings.get(member.name_key, member.fallback_name),
-                    "history": record,
-                })
-            history_misc_groups.append({"members": members_for_history})
+        if include_history:
+            history_artifact = getattr(self, "_history", {"items": {}})
+            history_aliases = getattr(self, "_history_aliases", {})
+            for group in report.gem_rune_groups:
+                members_for_history = []
+                for member in group.members:
+                    record = item_history(history_artifact, "base", {"code": member.code}, history_aliases)
+                    gem_history_by_code[member.code] = record
+                    members_for_history.append({
+                        "code": member.code,
+                        "name": misc_strings.get(member.name_key, member.fallback_name),
+                        "history": record,
+                    })
+                history_misc_groups.append({"members": members_for_history})
 
+        return misc_strings, history_misc_groups, gem_history_by_code
+
+    def _build_misc_slice(self):
+        report = self._analyze_misc_report()
+        misc_strings, history_misc_groups, gem_history_by_code = self._resolve_misc_slice(report)
         return report, misc_strings, history_misc_groups, gem_history_by_code
 
-    def _write_mercenary_pages(self) -> None:
-        from d2lib.data.mercenaries import load_hireling_records, resolve_mercenary_strings
+    def _analyze_mercenaries_report(self):
+        from d2lib.data.mercenaries import load_hireling_records
         from d2lib.domain.mercenaries import compare_mercenaries
 
         current_records = load_hireling_records(self._repo)
         baseline_records = load_hireling_records(self._retail_repo)
-        report = compare_mercenaries(current_records, baseline_records)
+        return compare_mercenaries(current_records, baseline_records)
+
+    def _write_mercenary_pages(
+        self,
+        report=None,
+        *,
+        emit_data_files: bool = True,
+    ) -> None:
+        from d2lib.data.mercenaries import resolve_mercenary_strings
+
+        if report is None:
+            report = self._analyze_mercenaries_report()
         payload = report.to_dict()
 
         merc_strings = resolve_mercenary_strings(
@@ -392,14 +677,19 @@ class WikiContentBuilder:
             fallback_repos=(self._retail_repo,),
         )
         self.site.setdefault("domain_strings", {})["mercenaries"] = merc_strings
-        merc_strings_json = json.dumps(merc_strings, ensure_ascii=False).replace("</", "<\\/")
+        merc_strings_json = (
+            json.dumps(merc_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        self.writer.write_text("data/mercenaries.json", json.dumps(payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/mercenaries/{self.locale}.json",
-                json.dumps(merc_strings, ensure_ascii=False),
-            )
+        if emit_data_files:
+            self.writer.write_text("data/mercenaries.json", json.dumps(payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/mercenaries/{self.locale}.json",
+                    json.dumps(merc_strings, ensure_ascii=False),
+                )
 
         for group in payload["groups"]:
             for entry in group["types"]:
@@ -469,28 +759,37 @@ class WikiContentBuilder:
             ItemDataService(canon_retail, retail_groups),
         )
 
-    def _build_recipes_slice(self) -> Tuple[Any, Dict[str, str], List[CubeRecipeGroupDTO], Dict[str, Any]]:
-        from d2lib.data.recipes import load_recipes_tables, resolve_recipes_strings
-        from d2lib.domain.recipes import align_recipe_strings, normalize_recipes_report
+    def _analyze_recipes_report(self):
+        from d2lib.data.recipes import load_recipes_tables
+        from d2lib.domain.recipes import normalize_recipes_report
 
         recipes_tables = load_recipes_tables(self._repo)
-        loc_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
-        loc_groups = loc_service.analyze_all_recipes()
-        loc_raw = loc_service.analyze_raw_recipes(include_removed=False)
-        loc_pages = RecipePresentationBuilder(loc_service, loc_raw, loc_groups).build()
-
         canon_repo, canon_retail, canon_item_data, _ = self._canonical_repo_pair()
-        if canon_repo is self._repo:
-            canon_groups = loc_groups
-            canon_pages = loc_pages
-            report = normalize_recipes_report(canon_pages, canon_groups, tables=recipes_tables)
+        canon_service = CubeAnalyzerService(canon_repo, canon_retail, resolver=canon_item_data.resolver)
+        canon_groups = canon_service.analyze_all_recipes()
+        canon_raw = canon_service.analyze_raw_recipes(include_removed=False)
+        canon_pages = RecipePresentationBuilder(canon_service, canon_raw, canon_groups).build()
+        report = normalize_recipes_report(canon_pages, canon_groups, tables=recipes_tables)
+        return report, canon_groups, canon_pages
+
+    def _resolve_recipes_overlay(
+        self,
+        report: Any,
+        canon_groups: List[CubeRecipeGroupDTO],
+        canon_pages: Dict[str, Any],
+    ) -> Tuple[Dict[str, str], List[CubeRecipeGroupDTO], Dict[str, Any]]:
+        from d2lib.data.recipes import resolve_recipes_strings
+        from d2lib.domain.recipes import align_recipe_strings
+
+        if self.locale == "enUS" or not getattr(self._repo, "canonical_strings", None):
+            loc_groups = canon_groups
+            loc_pages = canon_pages
             aligned = dict(report.canonical_strings)
         else:
-            canon_service = CubeAnalyzerService(canon_repo, canon_retail, resolver=canon_item_data.resolver)
-            canon_groups = canon_service.analyze_all_recipes()
-            canon_raw = canon_service.analyze_raw_recipes(include_removed=False)
-            canon_pages = RecipePresentationBuilder(canon_service, canon_raw, canon_groups).build()
-            report = normalize_recipes_report(canon_pages, canon_groups, tables=recipes_tables)
+            loc_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
+            loc_groups = loc_service.analyze_all_recipes()
+            loc_raw = loc_service.analyze_raw_recipes(include_removed=False)
+            loc_pages = RecipePresentationBuilder(loc_service, loc_raw, loc_groups).build()
             aligned = align_recipe_strings(canon_pages, loc_pages, canon_groups, loc_groups)
 
         recipes_strings = resolve_recipes_strings(
@@ -499,120 +798,140 @@ class WikiContentBuilder:
             aligned_strings=aligned,
             fallbacks=report.canonical_strings,
         )
+        return recipes_strings, loc_groups, loc_pages
+
+    def _build_recipes_slice(self) -> Tuple[Any, Dict[str, str], List[CubeRecipeGroupDTO], Dict[str, Any]]:
+        report, canon_groups, canon_pages = self._analyze_recipes_report()
+        recipes_strings, loc_groups, loc_pages = self._resolve_recipes_overlay(
+            report, canon_groups, canon_pages,
+        )
         return report, recipes_strings, loc_groups, loc_pages
 
-    def _build_references_slice(
+    def _collect_reference_views(
         self,
-    ) -> Tuple[Any, Dict[str, str], List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
-        from d2lib.data.references import load_references_tables, resolve_references_strings
-        from d2lib.domain.references import (
-            CORE_RAW_TABLE_COVERAGE,
-            align_reference_strings,
-            normalize_references_report,
-        )
+        service: ReferenceAnalyzerService,
+        baseline: ReferenceAnalyzerService,
+        table_names: List[str],
+        core_coverage_spec: Any,
+        *,
+        card_t=None,
+        localize_section_titles: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
+        pages = service.build_pages(table_names, baseline=baseline)
+        coverage = service.build_coverage(pages, table_names, core_coverage_spec)
+        affixes = next(page for page in pages if page["slug"] == "affixes")
+        groups = affix_function_groups(service)
+        pages.insert(pages.index(affixes) + 1, {
+            "slug": AFFIX_FUNCTIONS_SLUG,
+            "title": "Affixes by Function",
+            "description": "Browse spawnable prefixes and suffixes by effect, sorted by roll range.",
+            "sections": groups,
+            "row_count": sum(len(group["rows"]) for group in groups),
+            "source_tables": affixes["source_tables"],
+            "search_text": "Affixes by Function effect prefix suffix affix level magicprefix magicsuffix",
+        })
+        card_bundles: Dict[str, Dict[str, Any]] = {}
+        for page in pages:
+            comparison_sections = [s for s in page.get("sections", ()) if "comparison_rows" in s]
+            if not comparison_sections:
+                continue
+            card_bundles[page["slug"]] = {
+                "source_tables": list(page.get("source_tables", ()) or ()),
+                "sections": [
+                    {
+                        "table": sec["table"],
+                        "title": (
+                            self._translator.t_or(f"references.table.{sec['table']}", sec["title"])
+                            if localize_section_titles
+                            else sec["title"]
+                        ),
+                        "item_types": {
+                            code: label
+                            for row in sec["comparison_rows"]
+                            for roll in row["old"] + row["new"]
+                            for code, label in roll["item_types"].items()
+                        },
+                        "cards": [
+                            {"family": sec["table"], **card}
+                            for row in sec["comparison_rows"]
+                            for card in affix_card_contexts(row, t=card_t)
+                        ],
+                    }
+                    for sec in comparison_sections
+                ],
+            }
+        return pages, coverage, card_bundles
+
+    def _analyze_references_report(self):
+        from d2lib.data.references import load_references_tables
+        from d2lib.domain.references import CORE_RAW_TABLE_COVERAGE, normalize_references_report
 
         table_names = self._available_excel_tables()
         refs_tables = load_references_tables(self._repo, available_tables=table_names)
-
-        def _collect(
-            service: ReferenceAnalyzerService,
-            baseline: ReferenceAnalyzerService,
-            *,
-            card_t=None,
-            localize_section_titles: bool = False,
-        ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
-            pages = service.build_pages(table_names, baseline=baseline)
-            coverage = service.build_coverage(pages, table_names, CORE_RAW_TABLE_COVERAGE)
-            affixes = next(page for page in pages if page["slug"] == "affixes")
-            groups = affix_function_groups(service)
-            pages.insert(pages.index(affixes) + 1, {
-                "slug": AFFIX_FUNCTIONS_SLUG,
-                "title": "Affixes by Function",
-                "description": "Browse spawnable prefixes and suffixes by effect, sorted by roll range.",
-                "sections": groups,
-                "row_count": sum(len(group["rows"]) for group in groups),
-                "source_tables": affixes["source_tables"],
-                "search_text": "Affixes by Function effect prefix suffix affix level magicprefix magicsuffix",
-            })
-            card_bundles: Dict[str, Dict[str, Any]] = {}
-            for page in pages:
-                comparison_sections = [s for s in page.get("sections", ()) if "comparison_rows" in s]
-                if not comparison_sections:
-                    continue
-                card_bundles[page["slug"]] = {
-                    "source_tables": list(page.get("source_tables", ()) or ()),
-                    "sections": [
-                        {
-                            "table": sec["table"],
-                            "title": (
-                                self._translator.t_or(f"references.table.{sec['table']}", sec["title"])
-                                if localize_section_titles
-                                else sec["title"]
-                            ),
-                            "item_types": {
-                                code: label
-                                for row in sec["comparison_rows"]
-                                for roll in row["old"] + row["new"]
-                                for code, label in roll["item_types"].items()
-                            },
-                            "cards": [
-                                {"family": sec["table"], **card}
-                                for row in sec["comparison_rows"]
-                                for card in affix_card_contexts(row, t=card_t)
-                            ],
-                        }
-                        for sec in comparison_sections
-                    ],
-                }
-            return pages, coverage, card_bundles
-
-        loc_service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
-        loc_baseline = ReferenceAnalyzerService(self._retail_repo, self._retail_item_data.resolver)
         canon_repo, canon_retail, canon_item_data, canon_retail_data = self._canonical_repo_pair()
-        if canon_repo is self._repo:
-            canon_pages, canon_coverage, canon_cards = _collect(loc_service, loc_baseline, card_t=None, localize_section_titles=False)
-            if self.locale == "enUS":
-                loc_pages, loc_coverage = canon_pages, canon_coverage
-                loc_cards = {
-                    slug: {
-                        **bundle,
-                        "sections": [
-                            {
-                                **sec,
-                                "title": self._translator.t_or(f"references.table.{sec['table']}", sec["title"]),
-                                "cards": [
-                                    {"family": sec["table"], **card}
-                                    for row in next(p for p in loc_pages if p["slug"] == slug)["sections"]
-                                    if row["table"] == sec["table"]
-                                    for comp_row in row["comparison_rows"]
-                                    for card in affix_card_contexts(comp_row, t=self._translator.t)
-                                ],
-                            }
-                            for sec in bundle["sections"]
-                        ],
-                    }
-                    for slug, bundle in canon_cards.items()
-                }
-            else:
-                loc_pages, loc_coverage, loc_cards = _collect(
-                    loc_service, loc_baseline, card_t=self._translator.t, localize_section_titles=True
-                )
-        else:
-            canon_service = ReferenceAnalyzerService(canon_repo, canon_item_data.resolver)
-            canon_baseline = ReferenceAnalyzerService(canon_retail, canon_retail_data.resolver)
-            canon_pages, canon_coverage, canon_cards = _collect(
-                canon_service, canon_baseline, card_t=None, localize_section_titles=False
-            )
-            loc_pages, loc_coverage, loc_cards = _collect(
-                loc_service, loc_baseline, card_t=self._translator.t, localize_section_titles=True
-            )
-
+        canon_service = ReferenceAnalyzerService(canon_repo, canon_item_data.resolver)
+        canon_baseline = ReferenceAnalyzerService(canon_retail, canon_retail_data.resolver)
+        canon_pages, canon_coverage, canon_cards = self._collect_reference_views(
+            canon_service,
+            canon_baseline,
+            table_names,
+            CORE_RAW_TABLE_COVERAGE,
+            card_t=None,
+            localize_section_titles=False,
+        )
         report = normalize_references_report(
             canon_pages,
             canon_coverage,
             canon_affix_cards_by_slug=canon_cards,
             tables=refs_tables,
         )
+        return report, table_names, canon_pages, canon_coverage, canon_cards
+
+    def _resolve_references_overlay(
+        self,
+        report: Any,
+        table_names: List[str],
+        canon_pages: List[Dict[str, Any]],
+        canon_coverage: Dict[str, Any],
+        canon_cards: Dict[str, Dict[str, Any]],
+    ) -> Tuple[Dict[str, str], List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
+        from d2lib.data.references import resolve_references_strings
+        from d2lib.domain.references import CORE_RAW_TABLE_COVERAGE, align_reference_strings
+
+        if self.locale == "enUS":
+            loc_pages, loc_coverage = canon_pages, canon_coverage
+            loc_cards = {
+                slug: {
+                    **bundle,
+                    "sections": [
+                        {
+                            **sec,
+                            "title": self._translator.t_or(f"references.table.{sec['table']}", sec["title"]),
+                            "cards": [
+                                {"family": sec["table"], **card}
+                                for row in next(p for p in loc_pages if p["slug"] == slug)["sections"]
+                                if row["table"] == sec["table"]
+                                for comp_row in row["comparison_rows"]
+                                for card in affix_card_contexts(comp_row, t=self._translator.t)
+                            ],
+                        }
+                        for sec in bundle["sections"]
+                    ],
+                }
+                for slug, bundle in canon_cards.items()
+            }
+        else:
+            loc_service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
+            loc_baseline = ReferenceAnalyzerService(self._retail_repo, self._retail_item_data.resolver)
+            loc_pages, loc_coverage, loc_cards = self._collect_reference_views(
+                loc_service,
+                loc_baseline,
+                table_names,
+                CORE_RAW_TABLE_COVERAGE,
+                card_t=self._translator.t,
+                localize_section_titles=True,
+            )
+
         aligned = align_reference_strings(
             canon_pages,
             loc_pages,
@@ -625,6 +944,15 @@ class WikiContentBuilder:
             report.string_keys,
             aligned_strings=aligned,
             fallbacks=report.canonical_strings,
+        )
+        return references_strings, loc_pages, loc_coverage, loc_cards
+
+    def _build_references_slice(
+        self,
+    ) -> Tuple[Any, Dict[str, str], List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
+        report, table_names, canon_pages, canon_coverage, canon_cards = self._analyze_references_report()
+        references_strings, loc_pages, loc_coverage, loc_cards = self._resolve_references_overlay(
+            report, table_names, canon_pages, canon_coverage, canon_cards,
         )
         return report, references_strings, loc_pages, loc_coverage, loc_cards
 
@@ -654,12 +982,11 @@ class WikiContentBuilder:
                     return True
         return False
 
-    def _build_items_slice(self, base_comparison_rows_by_code: Optional[Mapping[str, Any]] = None):
+    def _analyze_items_report(self, base_comparison_rows_by_code: Optional[Mapping[str, Any]] = None):
         from d2lib.data.items import (
             ItemsTablesRecord,
             load_items_tables,
             load_items_tables_from_json,
-            resolve_items_strings,
         )
         from d2lib.domain.items import compare_items
 
@@ -676,11 +1003,14 @@ class WikiContentBuilder:
         else:
             baseline_tables = ItemsTablesRecord()
 
-        report = compare_items(
+        return compare_items(
             current_tables,
             baseline_tables,
             base_stats_by_code=base_comparison_rows_by_code,
         )
+
+    def _resolve_items_slice(self, report, *, include_history: bool = True):
+        from d2lib.data.items import resolve_items_strings
 
         cur_resolver = self._item_data.resolver if hasattr(self, "_item_data") else PropertyResolverService(self._repo)
         ret_resolver = (
@@ -726,32 +1056,38 @@ class WikiContentBuilder:
                 if fx_key in baseline_fx_strings:
                     items_strings[fx_key] = baseline_fx_strings[fx_key]
 
-        history_artifact = getattr(self, "_history", {"items": {}})
-        history_aliases = getattr(self, "_history_aliases", {})
         history_items_by_family: Dict[str, List[Dict[str, Any]]] = {family: [] for family in ITEM_FAMILIES}
         item_history_by_id: Dict[str, Dict[str, Any]] = {}
-        for target in report.history_targets:
-            if target.family == "runeword":
-                lookup_row: Dict[str, Any] = {"Name": target.lookup_key}
-            elif target.family == "set":
-                lookup_row = {"index": target.lookup_key}
-            else:
-                lookup_row = {"index": target.lookup_key, "code": target.lookup_code}
-                if target.has_prop_cols:
-                    for idx, prop_code in enumerate(target.prop_codes, start=1):
-                        lookup_row[f"prop{idx}"] = prop_code
+        if include_history:
+            history_artifact = getattr(self, "_history", {"items": {}})
+            history_aliases = getattr(self, "_history_aliases", {})
+            for target in report.history_targets:
+                if target.family == "runeword":
+                    lookup_row: Dict[str, Any] = {"Name": target.lookup_key}
+                elif target.family == "set":
+                    lookup_row = {"index": target.lookup_key}
                 else:
-                    lookup_row["properties"] = [{"code": pc} for pc in target.prop_codes]
-            record = item_history(history_artifact, target.family, lookup_row, history_aliases)
-            item_history_by_id[target.identity] = record
-            resolved_name = items_strings.get(target.lookup_key, target.fallback_title) or target.fallback_title
-            hist_entry: Dict[str, Any] = {"id": target.lookup_key, "history": record}
-            if target.family == "runeword":
-                hist_entry["name"] = resolved_name
-            else:
-                hist_entry["display_name"] = resolved_name
-            history_items_by_family[target.family].append(hist_entry)
+                    lookup_row = {"index": target.lookup_key, "code": target.lookup_code}
+                    if target.has_prop_cols:
+                        for idx, prop_code in enumerate(target.prop_codes, start=1):
+                            lookup_row[f"prop{idx}"] = prop_code
+                    else:
+                        lookup_row["properties"] = [{"code": pc} for pc in target.prop_codes]
+                record = item_history(history_artifact, target.family, lookup_row, history_aliases)
+                item_history_by_id[target.identity] = record
+                resolved_name = items_strings.get(target.lookup_key, target.fallback_title) or target.fallback_title
+                hist_entry: Dict[str, Any] = {"id": target.lookup_key, "history": record}
+                if target.family == "runeword":
+                    hist_entry["name"] = resolved_name
+                else:
+                    hist_entry["display_name"] = resolved_name
+                history_items_by_family[target.family].append(hist_entry)
 
+        return items_strings, history_items_by_family, item_history_by_id
+
+    def _build_items_slice(self, base_comparison_rows_by_code: Optional[Mapping[str, Any]] = None):
+        report = self._analyze_items_report(base_comparison_rows_by_code)
+        items_strings, history_items_by_family, item_history_by_id = self._resolve_items_slice(report)
         return report, items_strings, history_items_by_family, item_history_by_id
 
     # ── Writers ─────────────────────────────────────────────────────────────
@@ -806,6 +1142,8 @@ class WikiContentBuilder:
         report=None,
         bases_strings: Optional[Dict[str, str]] = None,
         base_history_by_code: Optional[Dict[str, Dict[str, Any]]] = None,
+        *,
+        emit_data_files: bool = True,
     ) -> int:
         if report is None or bases_strings is None or base_history_by_code is None:
             report, bases_strings, _, base_history_by_code, _ = self._build_bases_slice()
@@ -815,25 +1153,32 @@ class WikiContentBuilder:
             self._taxonomy = ItemTypeTaxonomy(self._repo)
 
         self.site.setdefault("domain_strings", {})["bases"] = bases_strings
-        bases_strings_json = json.dumps(bases_strings, ensure_ascii=False).replace("</", "<\\/")
+        bases_strings_json = (
+            json.dumps(bases_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        payload = report.to_dict()
-        icon_exporter = self._get_icon_exporter()
-        for family in payload["families"]:
-            for member in family["members"]:
-                member["icon_src"] = icon_exporter.export_icon(
-                    output_key=str(member.get("code", "") or member.get("icon_key", "")),
-                    item_code=str(member.get("code", "")),
-                    icon_key=str(member.get("icon_key", "")),
+        if emit_data_files:
+            payload = report.to_dict()
+            icon_exporter = self._get_icon_exporter()
+            for family in payload["families"]:
+                for member in family["members"]:
+                    member["icon_src"] = icon_exporter.export_icon(
+                        output_key=str(member.get("code", "") or member.get("icon_key", "")),
+                        item_code=str(member.get("code", "")),
+                        icon_key=str(member.get("icon_key", "")),
+                    )
+                    member["history"] = self._compact_history(base_history_by_code.get(member["code"]))
+
+            self.writer.write_text("data/bases.json", json.dumps(payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/bases/{self.locale}.json",
+                    json.dumps(bases_strings, ensure_ascii=False),
                 )
-                member["history"] = self._compact_history(base_history_by_code.get(member["code"]))
-
-        self.writer.write_text("data/bases.json", json.dumps(payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/bases/{self.locale}.json",
-                json.dumps(bases_strings, ensure_ascii=False),
-            )
+        else:
+            payload = {}
 
         canon_class_labels = {
             code: resolve_canonical_string(self._repo, code) or code
@@ -898,15 +1243,23 @@ class WikiContentBuilder:
         recipes_strings: Dict[str, str],
         groups: List[CubeRecipeGroupDTO],
         recipe_pages: Dict[str, Any],
+        *,
+        emit_data_files: bool = True,
     ) -> None:
-        self.writer.write_text("data/recipes.json", json.dumps(report.to_dict(), ensure_ascii=True))
-        self.writer.write_text(f"assets/locales/recipes/{self.locale}.json", json.dumps(recipes_strings, ensure_ascii=False))
-        self.writer.write_text("data/recipes-overview.json", json.dumps(recipe_pages["overview"], indent=2))
-        self.writer.write_text("data/recipes-crafting.json", json.dumps(recipe_pages["crafting"], indent=2))
-        self.writer.write_text("data/recipes-all.json", json.dumps(recipe_pages["all"], indent=2))
-        self.writer.write_text("data/recipes-raw.json", json.dumps(recipe_pages["raw"], indent=2))
+        self.site.setdefault("domain_strings", {})["recipes"] = recipes_strings
+        if emit_data_files:
+            self.writer.write_text("data/recipes.json", json.dumps(report.to_dict(), ensure_ascii=True))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/recipes/{self.locale}.json",
+                    json.dumps(recipes_strings, ensure_ascii=False),
+                )
+            self.writer.write_text("data/recipes-overview.json", json.dumps(recipe_pages["overview"], indent=2))
+            self.writer.write_text("data/recipes-crafting.json", json.dumps(recipe_pages["crafting"], indent=2))
+            self.writer.write_text("data/recipes-all.json", json.dumps(recipe_pages["all"], indent=2))
+            self.writer.write_text("data/recipes-raw.json", json.dumps(recipe_pages["raw"], indent=2))
 
-        recipes_strings_json = json.dumps(recipes_strings, ensure_ascii=False)
+        recipes_strings_json = json.dumps(recipes_strings, ensure_ascii=False) if emit_data_files else "{}"
         common_ctx = {
             "recipes_data_url": "data/recipes.json",
             "recipes_strings_json": recipes_strings_json,
@@ -921,14 +1274,25 @@ class WikiContentBuilder:
         self._write_page(title=f"All Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_all_output_path(), template_name="recipes_all.html", category="index", source_files=cubemain_src, page=recipe_pages["all"], **common_ctx)
         self._write_page(title=f"Raw Cube Recipes | {self.new_label} Wiki", output_path=WikiRoutes.recipes_raw_output_path(), template_name="recipes_raw.html", category="index", source_files=cubemain_src, page=recipe_pages["raw"], **common_ctx)
 
-    def _write_bestiary_pages(self) -> int:
-        from d2lib.data.monsters import load_monsters_tables, resolve_monster_strings
+    def _analyze_monsters_report(self):
+        from d2lib.data.monsters import load_monsters_tables
         from d2lib.domain.monsters import compare_monsters
 
         current_tables = load_monsters_tables(self._repo)
         baseline_tables = load_monsters_tables(self._retail_repo)
-        report = compare_monsters(current_tables, baseline_tables)
-        payload = report.to_dict()
+        return compare_monsters(current_tables, baseline_tables)
+
+    def _write_bestiary_pages(
+        self,
+        report=None,
+        *,
+        emit_data_files: bool = True,
+    ) -> int:
+        from d2lib.data.monsters import resolve_monster_strings
+
+        if report is None:
+            report = self._analyze_monsters_report()
+        payload = report.to_dict() if emit_data_files else {}
 
         bestiary_strings = resolve_monster_strings(
             self._repo,
@@ -937,14 +1301,19 @@ class WikiContentBuilder:
             fallback_repos=(self._retail_repo,),
         )
         self.site.setdefault("domain_strings", {})["bestiary"] = bestiary_strings
-        bestiary_strings_json = json.dumps(bestiary_strings, ensure_ascii=False).replace("</", "<\\/")
+        bestiary_strings_json = (
+            json.dumps(bestiary_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        self.writer.write_text("data/bestiary.json", json.dumps(payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/bestiary/{self.locale}.json",
-                json.dumps(bestiary_strings, ensure_ascii=False),
-            )
+        if emit_data_files:
+            self.writer.write_text("data/bestiary.json", json.dumps(payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/bestiary/{self.locale}.json",
+                    json.dumps(bestiary_strings, ensure_ascii=False),
+                )
 
         self._write_page(
             title=f"Bestiary | {self.new_label} Wiki",
@@ -957,12 +1326,12 @@ class WikiContentBuilder:
             ],
             bestiary_strings_json=bestiary_strings_json,
             bestiary_data=payload,
-            bestiary_strings=bestiary_strings,
+            bestiary_strings=bestiary_strings if emit_data_files else {},
         )
         return report.summary["total"]
 
-    def _write_areas_pages(self) -> int:
-        from d2lib.data.areas import AreasTablesRecord, load_areas_tables, resolve_area_strings
+    def _analyze_areas_report(self):
+        from d2lib.data.areas import AreasTablesRecord, load_areas_tables
         from d2lib.domain.areas import analyze_areas
 
         if os.path.isdir(self.game_data_dir):
@@ -975,8 +1344,19 @@ class WikiContentBuilder:
         else:
             tables = AreasTablesRecord()
 
-        report = analyze_areas(tables)
-        payload = report.to_dict()
+        return analyze_areas(tables)
+
+    def _write_areas_pages(
+        self,
+        report=None,
+        *,
+        emit_data_files: bool = True,
+    ) -> int:
+        from d2lib.data.areas import resolve_area_strings
+
+        if report is None:
+            report = self._analyze_areas_report()
+        payload = report.to_dict() if emit_data_files else {}
 
         area_strings = resolve_area_strings(
             self._repo,
@@ -987,14 +1367,19 @@ class WikiContentBuilder:
             fallback_repos=(self._retail_repo,),
         )
         self.site.setdefault("domain_strings", {})["areas"] = area_strings
-        areas_strings_json = json.dumps(area_strings, ensure_ascii=False).replace("</", "<\\/")
+        areas_strings_json = (
+            json.dumps(area_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        self.writer.write_text("data/areas.json", json.dumps(payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/areas/{self.locale}.json",
-                json.dumps(area_strings, ensure_ascii=False),
-            )
+        if emit_data_files:
+            self.writer.write_text("data/areas.json", json.dumps(payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/areas/{self.locale}.json",
+                    json.dumps(area_strings, ensure_ascii=False),
+                )
 
         area_act_options = [
             {
@@ -1026,42 +1411,52 @@ class WikiContentBuilder:
         report=None,
         misc_strings: Optional[Dict[str, str]] = None,
         gem_history_by_code: Optional[Dict[str, Dict[str, Any]]] = None,
+        *,
+        emit_data_files: bool = True,
     ) -> Tuple[int, int]:
         if report is None or misc_strings is None or gem_history_by_code is None:
             report, misc_strings, _, gem_history_by_code = self._build_misc_slice()
 
         self.site.setdefault("domain_strings", {})["misc"] = misc_strings
-        misc_strings_json = json.dumps(misc_strings, ensure_ascii=False).replace("</", "<\\/")
+        misc_strings_json = (
+            json.dumps(misc_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        icon_exporter = self._get_icon_exporter()
-        icon_by_code: Dict[str, str] = {
-            member.code: icon_exporter.export_icon(
-                output_key=member.code or member.icon_key,
-                item_code=member.code,
-                icon_key=member.icon_key,
-            )
-            for group in (*report.material_groups, *report.gem_rune_groups)
-            for member in group.members
-        }
+        if emit_data_files:
+            icon_exporter = self._get_icon_exporter()
+            icon_by_code: Dict[str, str] = {
+                member.code: icon_exporter.export_icon(
+                    output_key=member.code or member.icon_key,
+                    item_code=member.code,
+                    icon_key=member.icon_key,
+                )
+                for group in (*report.material_groups, *report.gem_rune_groups)
+                for member in group.members
+            }
 
-        materials_payload = report.materials_payload()
-        for group in materials_payload["groups"]:
-            for member in group["members"]:
-                member["icon_src"] = icon_by_code.get(member["code"], "")
+            materials_payload = report.materials_payload()
+            for group in materials_payload["groups"]:
+                for member in group["members"]:
+                    member["icon_src"] = icon_by_code.get(member["code"], "")
 
-        gems_payload = report.gems_runes_payload()
-        for group in gems_payload["groups"]:
-            for member in group["members"]:
-                member["icon_src"] = icon_by_code.get(member["code"], "")
-                member["history"] = self._compact_history(gem_history_by_code.get(member["code"]))
+            gems_payload = report.gems_runes_payload()
+            for group in gems_payload["groups"]:
+                for member in group["members"]:
+                    member["icon_src"] = icon_by_code.get(member["code"], "")
+                    member["history"] = self._compact_history(gem_history_by_code.get(member["code"]))
 
-        self.writer.write_text("data/misc.json", json.dumps(materials_payload, indent=2))
-        self.writer.write_text("data/gems-runes.json", json.dumps(gems_payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/misc/{self.locale}.json",
-                json.dumps(misc_strings, ensure_ascii=False),
-            )
+            self.writer.write_text("data/misc.json", json.dumps(materials_payload, indent=2))
+            self.writer.write_text("data/gems-runes.json", json.dumps(gems_payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/misc/{self.locale}.json",
+                    json.dumps(misc_strings, ensure_ascii=False),
+                )
+        else:
+            materials_payload = {}
+            gems_payload = {}
 
         self._write_page(
             title=f"Materials | {self.new_label} Wiki",
@@ -1070,7 +1465,7 @@ class WikiContentBuilder:
             category="index",
             source_files=[os.path.join(self.game_data_dir, "data", "global", "excel", "misc.txt")],
             misc_groups_data=materials_payload,
-            misc_strings=misc_strings,
+            misc_strings=misc_strings if emit_data_files else {},
             misc_strings_json=misc_strings_json,
         )
         self._write_page(
@@ -1083,19 +1478,29 @@ class WikiContentBuilder:
                 os.path.join(self.game_data_dir, "data", "global", "excel", "gems.txt"),
             ],
             misc_groups_data=gems_payload,
-            misc_strings=misc_strings,
+            misc_strings=misc_strings if emit_data_files else {},
             misc_strings_json=misc_strings_json,
         )
         return report.summary["material_items"], report.summary["gem_rune_items"]
 
-    def _write_mechanics_pages(self) -> None:
-        from d2lib.data.mechanics import load_mechanics_tables, resolve_mechanics_strings
+    def _analyze_mechanics_report(self):
+        from d2lib.data.mechanics import load_mechanics_tables
         from d2lib.domain.mechanics import compare_mechanics
 
         current_tables = load_mechanics_tables(self._repo)
         baseline_tables = load_mechanics_tables(self._retail_repo)
-        report = compare_mechanics(current_tables, baseline_tables)
-        payload = report.to_dict()
+        return compare_mechanics(current_tables, baseline_tables)
+
+    def _write_mechanics_pages(
+        self,
+        report=None,
+        *,
+        emit_data_files: bool = True,
+    ) -> None:
+        from d2lib.data.mechanics import resolve_mechanics_strings
+
+        if report is None:
+            report = self._analyze_mechanics_report()
 
         mech_strings = resolve_mechanics_strings(
             self._repo,
@@ -1103,14 +1508,20 @@ class WikiContentBuilder:
             fallback_repos=(self._retail_repo,),
         )
         self.site.setdefault("domain_strings", {})["mechanics"] = mech_strings
-        mechanics_strings_json = json.dumps(mech_strings, ensure_ascii=False).replace("</", "<\\/")
+        mechanics_strings_json = (
+            json.dumps(mech_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        self.writer.write_text("data/mechanics.json", json.dumps(payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/mechanics/{self.locale}.json",
-                json.dumps(mech_strings, ensure_ascii=False),
-            )
+        if emit_data_files:
+            payload = report.to_dict()
+            self.writer.write_text("data/mechanics.json", json.dumps(payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/mechanics/{self.locale}.json",
+                    json.dumps(mech_strings, ensure_ascii=False),
+                )
 
         self._write_page(
             title=f"Mechanics & Progression | {self.new_label} Wiki",
@@ -1125,15 +1536,26 @@ class WikiContentBuilder:
             mechanics_strings_json=mechanics_strings_json,
         )
 
-    def _write_drops_pages(self) -> int:
-        from d2lib.data.drops import load_drops_tables, resolve_drops_strings
+    def _analyze_drops_reports(self):
+        from d2lib.data.drops import load_drops_tables
         from d2lib.domain.drops import analyze_drop_sources, analyze_drop_weights
 
         tables = load_drops_tables(self._repo)
-        weights_report = analyze_drop_weights(tables)
-        sources_report = analyze_drop_sources(tables)
-        weights_payload = weights_report.to_dict()
-        sources_payload = sources_report.to_dict()
+        return analyze_drop_weights(tables), analyze_drop_sources(tables)
+
+    def _write_drops_pages(
+        self,
+        weights_report=None,
+        sources_report=None,
+        *,
+        emit_data_files: bool = True,
+    ) -> int:
+        from d2lib.data.drops import resolve_drops_strings
+
+        if weights_report is None or sources_report is None:
+            weights_report, sources_report = self._analyze_drops_reports()
+        weights_payload = weights_report.to_dict() if emit_data_files else {}
+        sources_payload = sources_report.to_dict() if emit_data_files else {}
 
         merged_keys = set(weights_report.string_keys) | set(sources_report.string_keys)
         merged_chains_by_code = {
@@ -1148,15 +1570,20 @@ class WikiContentBuilder:
             fallback_repos=(self._retail_repo,),
         )
         self.site.setdefault("domain_strings", {})["drops"] = drops_strings
-        drops_strings_json = json.dumps(drops_strings, ensure_ascii=False).replace("</", "<\\/")
+        drops_strings_json = (
+            json.dumps(drops_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        self.writer.write_text("data/drop-weights.json", json.dumps(weights_payload, indent=2))
-        self.writer.write_text("data/drop-sources.json", json.dumps(sources_payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/drops/{self.locale}.json",
-                json.dumps(drops_strings, ensure_ascii=False),
-            )
+        if emit_data_files:
+            self.writer.write_text("data/drop-weights.json", json.dumps(weights_payload, indent=2))
+            self.writer.write_text("data/drop-sources.json", json.dumps(sources_payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/drops/{self.locale}.json",
+                    json.dumps(drops_strings, ensure_ascii=False),
+                )
 
         self._write_page(
             title=f"Drops | {self.new_label} Wiki",
@@ -1171,7 +1598,7 @@ class WikiContentBuilder:
             unique_group_count=weights_report.summary.unique_pools,
             total_group_count=weights_report.summary.total_pools,
             drops_weights_data=weights_payload,
-            drops_strings=drops_strings,
+            drops_strings=drops_strings if emit_data_files else {},
             drops_strings_json=drops_strings_json,
         )
         self._write_page(
@@ -1186,9 +1613,9 @@ class WikiContentBuilder:
                     "weapons.txt", "armor.txt", "misc.txt", "uniqueitems.txt", "setitems.txt",
                 )
             ],
-            summary=sources_payload["summary"],
+            summary=sources_payload.get("summary", {}) if emit_data_files else {},
             drops_sources_data=sources_payload,
-            drops_strings=drops_strings,
+            drops_strings=drops_strings if emit_data_files else {},
             drops_strings_json=drops_strings_json,
         )
         return weights_report.summary.total_pools
@@ -1200,12 +1627,20 @@ class WikiContentBuilder:
         pages: List[Dict[str, Any]],
         coverage: Dict[str, Any],
         card_bundles: Dict[str, Dict[str, Any]],
+        *,
+        emit_data_files: bool = True,
     ) -> None:
-        self.writer.write_text("data/references.json", json.dumps(report.to_dict(), ensure_ascii=True))
-        self.writer.write_text(f"assets/locales/references/{self.locale}.json", json.dumps(references_strings, ensure_ascii=False))
-        self.writer.write_text("data/references-raw-coverage.json", json.dumps(coverage, indent=2))
+        self.site.setdefault("domain_strings", {})["references"] = references_strings
+        if emit_data_files:
+            self.writer.write_text("data/references.json", json.dumps(report.to_dict(), ensure_ascii=True))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/references/{self.locale}.json",
+                    json.dumps(references_strings, ensure_ascii=False),
+                )
+            self.writer.write_text("data/references-raw-coverage.json", json.dumps(coverage, indent=2))
 
-        references_strings_json = json.dumps(references_strings, ensure_ascii=False)
+        references_strings_json = json.dumps(references_strings, ensure_ascii=False) if emit_data_files else "{}"
         common_ctx = {
             "references_data_url": "data/references.json",
             "references_strings_json": references_strings_json,
@@ -1236,7 +1671,8 @@ class WikiContentBuilder:
         )
 
         for page in pages:
-            self.writer.write_text(f"data/references-{page['slug']}.json", json.dumps(page, indent=2))
+            if emit_data_files:
+                self.writer.write_text(f"data/references-{page['slug']}.json", json.dumps(page, indent=2))
             source_files = [
                 os.path.join(self.game_data_dir, "data", "global", "excel", f"{table}.txt")
                 for table in page["source_tables"]
@@ -1303,7 +1739,8 @@ class WikiContentBuilder:
                 }
             ],
         }
-        self.writer.write_text("data/references-raw-coverage-page.json", json.dumps(coverage_page, indent=2))
+        if emit_data_files:
+            self.writer.write_text("data/references-raw-coverage-page.json", json.dumps(coverage_page, indent=2))
         self._write_page(
             title=f"Raw Coverage | {self.new_label} Wiki",
             output_path=WikiRoutes.reference_output_path("raw-coverage"),
@@ -1322,7 +1759,11 @@ class WikiContentBuilder:
         report=None,
         items_strings: Optional[Dict[str, str]] = None,
         item_history_by_id: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> Dict[str, int]:
+        *,
+        emit_data_files: bool = True,
+        rune_icons: Optional[Dict[str, str]] = None,
+        return_rune_icons: bool = False,
+    ):
         if report is None or items_strings is None or item_history_by_id is None:
             report, items_strings, _, item_history_by_id = self._build_items_slice()
 
@@ -1331,53 +1772,63 @@ class WikiContentBuilder:
             self._taxonomy = ItemTypeTaxonomy(self._repo)
 
         self.site.setdefault("domain_strings", {})["items"] = items_strings
-        items_strings_json = json.dumps(items_strings, ensure_ascii=False).replace("</", "<\\/")
+        items_strings_json = (
+            json.dumps(items_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
 
-        icon_exporter = self._get_icon_exporter()
-        rune_icons: Dict[str, str] = {
-            rc: icon_exporter.export_icon(output_key=f"rune-{rc}", item_code=rc, icon_key=rc)
-            for rc in report.rune_codes
-        }
+        if emit_data_files:
+            icon_exporter = self._get_icon_exporter()
+            rune_icons_map: Dict[str, str] = {
+                rc: icon_exporter.export_icon(output_key=f"rune-{rc}", item_code=rc, icon_key=rc)
+                for rc in report.rune_codes
+            }
 
-        items_payload = report.items_payload()
-        items_payload["rune_icons"] = rune_icons
-        member_icon_by_id: Dict[str, str] = {}
-        for fam in ("unique", "set", "runeword"):
-            for entry in items_payload["families"].get(fam, []):
-                if fam in ("unique", "set"):
-                    q_key = str(entry.get("quality_key") or entry.get("fallback_name") or entry.get("base_code") or "").strip()
-                    b_code = str(entry.get("base_code") or "").strip()
-                    i_key = str(entry.get("icon_key") or "").strip()
-                    icon_src = icon_exporter.export_icon(
-                        output_key=f"{fam}-{q_key or b_code or i_key}",
-                        item_code=b_code,
-                        icon_key=i_key,
-                        quality_family=fam,
-                        quality_key=q_key,
-                    )
-                    entry["icon_src"] = icon_src
-                    member_icon_by_id[entry["identity"]] = icon_src
-                entry["history"] = self._compact_history(item_history_by_id.get(entry["identity"]))
+            items_payload = report.items_payload()
+            items_payload["rune_icons"] = rune_icons_map
+            member_icon_by_id: Dict[str, str] = {}
+            for fam in ("unique", "set", "runeword"):
+                for entry in items_payload["families"].get(fam, []):
+                    if fam in ("unique", "set"):
+                        q_key = str(entry.get("quality_key") or entry.get("fallback_name") or entry.get("base_code") or "").strip()
+                        b_code = str(entry.get("base_code") or "").strip()
+                        i_key = str(entry.get("icon_key") or "").strip()
+                        icon_src = icon_exporter.export_icon(
+                            output_key=f"{fam}-{q_key or b_code or i_key}",
+                            item_code=b_code,
+                            icon_key=i_key,
+                            quality_family=fam,
+                            quality_key=q_key,
+                        )
+                        entry["icon_src"] = icon_src
+                        member_icon_by_id[entry["identity"]] = icon_src
+                    entry["history"] = self._compact_history(item_history_by_id.get(entry["identity"]))
 
-        sets_payload = report.sets_payload()
-        for set_fam in sets_payload["sets"]:
-            for member in set_fam["members"]:
-                member["icon_src"] = member_icon_by_id.get(member["identity"], "")
-                member["history"] = self._compact_history(item_history_by_id.get(member["identity"]))
+            sets_payload = report.sets_payload()
+            for set_fam in sets_payload["sets"]:
+                for member in set_fam["members"]:
+                    member["icon_src"] = member_icon_by_id.get(member["identity"], "")
+                    member["history"] = self._compact_history(item_history_by_id.get(member["identity"]))
 
-        runewords_payload = report.runewords_payload()
-        runewords_payload["rune_icons"] = rune_icons
-        for rw in runewords_payload["runewords"]:
-            rw["history"] = self._compact_history(item_history_by_id.get(rw["identity"]))
+            runewords_payload = report.runewords_payload()
+            runewords_payload["rune_icons"] = rune_icons_map
+            for rw in runewords_payload["runewords"]:
+                rw["history"] = self._compact_history(item_history_by_id.get(rw["identity"]))
 
-        self.writer.write_text("data/items.json", json.dumps(items_payload, indent=2))
-        self.writer.write_text("data/sets.json", json.dumps(sets_payload, indent=2))
-        self.writer.write_text("data/runewords.json", json.dumps(runewords_payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/items/{self.locale}.json",
-                json.dumps(items_strings, ensure_ascii=False),
-            )
+            self.writer.write_text("data/items.json", json.dumps(items_payload, indent=2))
+            self.writer.write_text("data/sets.json", json.dumps(sets_payload, indent=2))
+            self.writer.write_text("data/runewords.json", json.dumps(runewords_payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/items/{self.locale}.json",
+                    json.dumps(items_strings, ensure_ascii=False),
+                )
+        else:
+            rune_icons_map = dict(rune_icons or {})
+            items_payload = {}
+            sets_payload = {}
+            runewords_payload = {}
 
         # Build filter shell option lists
         loot_group_options = self._taxonomy.loot_group_options(include_accessories=True)
@@ -1410,7 +1861,7 @@ class WikiContentBuilder:
                         {"code": type_code, "label": type_label}
                     )
 
-        family_counts = {fam: len(items_payload["families"].get(fam, [])) for fam in ITEM_FAMILIES}
+        family_counts = {fam: len(report.items_by_family.get(fam, ())) for fam in ITEM_FAMILIES}
         self._write_page(
             title=f"All Items | {self.new_label} Data Wiki",
             output_path=WikiRoutes.items_index_output_path(),
@@ -1422,7 +1873,7 @@ class WikiContentBuilder:
                 "data/global/excel/runes.txt",
             ],
             items_data=items_payload,
-            items_strings=items_strings,
+            items_strings=items_strings if emit_data_files else {},
             items_strings_json=items_strings_json,
             family_counts=family_counts,
             item_groups=list(groups_by_code.values()),
@@ -1437,9 +1888,9 @@ class WikiContentBuilder:
             category="index",
             source_files=["data/global/excel/sets.txt", "data/global/excel/setitems.txt"],
             sets_data=sets_payload,
-            items_strings=items_strings,
+            items_strings=items_strings if emit_data_files else {},
             items_strings_json=items_strings_json,
-            set_count=len(sets_payload["sets"]),
+            set_count=len(report.sets),
         )
 
         # Runewords shell page
@@ -1454,7 +1905,7 @@ class WikiContentBuilder:
             rune_options.append({
                 "code": rc,
                 "name": short_name,
-                "icon_src": rune_icons.get(rc, ""),
+                "icon_src": rune_icons_map.get(rc, ""),
                 "filter_terms": "|".join(terms),
             })
 
@@ -1480,16 +1931,18 @@ class WikiContentBuilder:
             category="index",
             source_files=[os.path.join(self.game_data_dir, "data", "global", "excel", "runes.txt")],
             runewords_data=runewords_payload,
-            items_strings=items_strings,
+            items_strings=items_strings if emit_data_files else {},
             items_strings_json=items_strings_json,
-            runeword_count=len(runewords_payload["runewords"]),
+            runeword_count=len(report.runewords),
             rune_options=rune_options,
             base_options=sorted(base_options, key=_base_option_sort),
         )
+        if return_rune_icons:
+            return family_counts, rune_icons_map
         return family_counts
 
-    def _build_skills_slice(self):
-        from d2lib.data.skills import load_skills_tables, resolve_skills_strings
+    def _analyze_skills_report(self):
+        from d2lib.data.skills import load_skills_tables
         from d2lib.domain.skills import compare_skills
 
         current_tables = load_skills_tables(self._repo)
@@ -1506,7 +1959,12 @@ class WikiContentBuilder:
             classic_by_skill=classic_by_skill,
             calc_analyzer=analyzer,
         )
-        skills_strings = resolve_skills_strings(
+        return report, classic_eff_labels
+
+    def _resolve_skills_strings(self, report, classic_eff_labels: Dict[str, str]) -> Dict[str, str]:
+        from d2lib.data.skills import resolve_skills_strings
+
+        return resolve_skills_strings(
             self._repo,
             report.string_keys,
             tooltip_keys=report.tooltip_keys,
@@ -1517,26 +1975,37 @@ class WikiContentBuilder:
             string_fallbacks=dict(report.string_fallbacks),
             fallback_repos=(getattr(self, "_retail_repo", None),),
         )
+
+    def _build_skills_slice(self):
+        report, classic_eff_labels = self._analyze_skills_report()
+        skills_strings = self._resolve_skills_strings(report, classic_eff_labels)
         return report, skills_strings
 
     def _write_skills_pages(
         self,
         report=None,
         skills_strings: Optional[Dict[str, str]] = None,
+        *,
+        emit_data_files: bool = True,
     ) -> Tuple[List[Dict[str, str]], Dict[str, Any], Dict[str, str], str]:
         if report is None or skills_strings is None:
             report, skills_strings = self._build_skills_slice()
 
         self.site.setdefault("domain_strings", {})["skills"] = skills_strings
-        skills_strings_json = json.dumps(skills_strings, ensure_ascii=False).replace("</", "<\\/")
-        payload = report.to_dict()
+        skills_strings_json = (
+            json.dumps(skills_strings, ensure_ascii=False).replace("</", "<\\/")
+            if emit_data_files
+            else "{}"
+        )
+        payload = report.to_dict() if emit_data_files else {}
 
-        self.writer.write_text("data/skills.json", json.dumps(payload, indent=2))
-        if self.emit_shared_assets:
-            self.writer.write_text(
-                f"assets/locales/skills/{self.locale}.json",
-                json.dumps(skills_strings, ensure_ascii=False),
-            )
+        if emit_data_files:
+            self.writer.write_text("data/skills.json", json.dumps(payload, indent=2))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/skills/{self.locale}.json",
+                    json.dumps(skills_strings, ensure_ascii=False),
+                )
 
         class_nav = [
             {
@@ -1546,12 +2015,12 @@ class WikiContentBuilder:
                 "compact_href": WikiRoutes.route_from_output_path(WikiRoutes.class_output_path(cls["class_slug"])),
                 "cards_href": WikiRoutes.route_from_output_path(WikiRoutes.class_cards_output_path(cls["class_slug"])),
             }
-            for cls in payload["classes"]
+            for cls in report.classes
         ]
 
         entries: List[Dict[str, str]] = []
         translator = getattr(self, "_translator", None)
-        for cls in payload["classes"]:
+        for cls in report.classes:
             class_id = cls["class_id"]
             class_slug = cls["class_slug"]
             title = skills_strings.get(cls["name_key"], cls["fallback_name"])
@@ -1567,7 +2036,7 @@ class WikiContentBuilder:
                 source_files=cls.get("source_files", []),
                 skills_data_url="data/skills.json",
                 skills_data=payload,
-                skills_strings=skills_strings,
+                skills_strings=skills_strings if emit_data_files else {},
                 skills_strings_json=skills_strings_json,
                 class_id=class_id,
                 class_slug=class_slug,
@@ -1585,7 +2054,7 @@ class WikiContentBuilder:
                 source_files=cls.get("source_files", []),
                 skills_data_url="data/skills.json",
                 skills_data=payload,
-                skills_strings=skills_strings,
+                skills_strings=skills_strings if emit_data_files else {},
                 skills_strings_json=skills_strings_json,
                 class_id=class_id,
                 class_slug=class_slug,
@@ -1682,31 +2151,33 @@ class WikiContentBuilder:
         skills_data: Optional[Dict[str, Any]] = None,
         skills_strings: Optional[Dict[str, str]] = None,
         skills_strings_json: str = "{}",
+        emit_data_files: bool = True,
     ) -> None:
         from d2lib.domain.catalog import build_catalog_report
 
         recipe_count = sum(len(g["recipes"]) for g in recipe_groups)
         reference_count = sum(page["slug"] != AFFIX_FUNCTIONS_SLUG for page in reference_pages) + 1
         total_items = sum(family_counts.values())
-        catalog_report = build_catalog_report(
-            {
-                "unique": family_counts.get("unique", 0),
-                "set": family_counts.get("set", 0),
-                "runeword": family_counts.get("runeword", 0),
-                "total_items": total_items,
-                "class_count": len(class_entries),
-                "area_count": area_count,
-                "base_family_count": base_family_count,
-                "recipe_count": recipe_count,
-                "monster_count": monster_count,
-                "misc_count": misc_count,
-                "gem_rune_count": gem_rune_count,
-                "drop_weight_count": drop_weight_count,
-                "reference_count": reference_count,
-            },
-            report_entries,
-        )
-        self.writer.write_text("data/catalog.json", json.dumps(catalog_report.to_dict(), ensure_ascii=True))
+        if emit_data_files:
+            catalog_report = build_catalog_report(
+                {
+                    "unique": family_counts.get("unique", 0),
+                    "set": family_counts.get("set", 0),
+                    "runeword": family_counts.get("runeword", 0),
+                    "total_items": total_items,
+                    "class_count": len(class_entries),
+                    "area_count": area_count,
+                    "base_family_count": base_family_count,
+                    "recipe_count": recipe_count,
+                    "monster_count": monster_count,
+                    "misc_count": misc_count,
+                    "gem_rune_count": gem_rune_count,
+                    "drop_weight_count": drop_weight_count,
+                    "reference_count": reference_count,
+                },
+                report_entries,
+            )
+            self.writer.write_text("data/catalog.json", json.dumps(catalog_report.to_dict(), ensure_ascii=True))
 
         self._write_page(
             title=f"{self.new_label} Data Wiki",
@@ -1866,7 +2337,7 @@ class WikiGenerator:
         self.emit_shared_assets = emit_shared_assets
         self.shared_revisions = shared_revisions
 
-    def build_site(self) -> WikiSiteDTO:
+    def _content_builder(self) -> WikiContentBuilder:
         return WikiContentBuilder(
             self.item_db_dir,
             self.skill_tree_dir,
@@ -1883,7 +2354,16 @@ class WikiGenerator:
             asset_root_prefix=self.asset_root_prefix,
             emit_shared_assets=self.emit_shared_assets,
             shared_revisions=self.shared_revisions,
-        ).build()
+        )
+
+    def build_canonical(self) -> Tuple[WikiSiteDTO, _CanonicalWikiAnalysis]:
+        return self._content_builder().build_canonical()
+
+    def build_locale_overlay(self, canonical: _CanonicalWikiAnalysis) -> WikiSiteDTO:
+        return self._content_builder().build_locale_overlay(canonical)
+
+    def build_site(self) -> WikiSiteDTO:
+        return self._content_builder().build()
 
     def generate(self) -> WikiSiteDTO:
         site = self.build_site()
