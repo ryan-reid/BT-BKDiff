@@ -68,6 +68,10 @@ def _clean_tab_label(raw: str) -> str:
     text = str(raw or "").strip()
     text = re.sub(r"^[+-]?%\+?d\s*(?:to\s+)?", "", text, flags=re.I).strip()
     text = re.sub(r"\s*[+-]?%\+?d$", "", text, flags=re.I).strip()
+    text = re.sub(r"\s*[（(]\s*[+-]?%\+?[di]\s*[)）]\s*$", "", text, flags=re.I).strip()
+    match = re.match(r"^〈([^〉]+)〉", text)
+    if match:
+        text = match.group(1).strip()
     return text
 
 
