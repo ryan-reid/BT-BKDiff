@@ -13,7 +13,7 @@ import hashlib
 import json
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from d2lib.services.resolver import collapse_raw_properties
+from d2lib.domain.properties import collapse_raw_properties
 
 SCHEMA_VERSION = 1
 

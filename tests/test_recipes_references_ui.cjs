@@ -102,7 +102,11 @@ function makeHarness(scriptSrc, extraIds = {}) {
       return fetchHandler(url);
     },
   };
-  vm.runInNewContext(scriptSrc, ctx);
+const COMMON_JS = fs.readFileSync(
+  path.join(__dirname, "../scripts/d2lib/wiki_assets/common.js"),
+  "utf8"
+);
+vm.runInNewContext(`${COMMON_JS}\n${scriptSrc}`, ctx);
   return {
     window: windowObj,
     document: documentObj,

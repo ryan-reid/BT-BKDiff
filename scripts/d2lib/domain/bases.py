@@ -20,7 +20,7 @@ from d2lib.data.bases import (
     BaseItemTypeRecord,
     BaseTablesRecord,
 )
-from d2lib.services.resolver import collapse_raw_properties
+from d2lib.domain.properties import collapse_raw_properties
 
 SCHEMA_VERSION = 1
 

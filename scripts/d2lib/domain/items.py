@@ -31,7 +31,7 @@ from d2lib.data.items import (
     UniqueItemRawRecord,
 )
 from d2lib.game_math import calculate_dynamic_ctc_skill_level_range
-from d2lib.services.resolver import _MISSING_PROPERTY_GROUP_FALLBACKS
+from d2lib.domain.properties import MISSING_PROPERTY_GROUP_FALLBACKS
 from d2lib.utils import slugify
 
 SCHEMA_VERSION = 1
@@ -635,12 +635,12 @@ def compare_items(
     cur_skill_reqs = dict(current.skill_reqlevels)
     base_skill_reqs = dict(base_tables.skill_reqlevels)
     cur_missing_pg = (
-        frozenset(_MISSING_PROPERTY_GROUP_FALLBACKS) - frozenset(current.property_group_codes)
+        frozenset(MISSING_PROPERTY_GROUP_FALLBACKS) - frozenset(current.property_group_codes)
         if current.property_group_codes
         else frozenset()
     )
     base_missing_pg = (
-        frozenset(_MISSING_PROPERTY_GROUP_FALLBACKS) - frozenset(base_tables.property_group_codes)
+        frozenset(MISSING_PROPERTY_GROUP_FALLBACKS) - frozenset(base_tables.property_group_codes)
         if base_tables.property_group_codes
         else frozenset()
     )

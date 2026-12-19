@@ -72,7 +72,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
     def test_business_domain_layer_is_pure_and_locale_neutral(self):
         domain_dir = SCRIPTS_D2LIB / "domain"
         self.assertTrue(domain_dir.is_dir(), "Expected Business scripts/d2lib/domain directory")
-        forbidden_modules = ("d2lib.wiki", "jinja2", "markupsafe", "html")
+        forbidden_modules = ("d2lib.services", "d2lib.wiki", "jinja2", "markupsafe", "html")
         forbidden_symbols = frozenset({
             "D2Repository",
             "get_excel_table",
