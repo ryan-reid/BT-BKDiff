@@ -185,3 +185,31 @@ def calculate_shield_block(
 ) -> int:
     """Return D2 shield Chance to Block capped at 75% (``base + CharStats.BlockFactor + bonus``)."""
     return min(75, max(0, int(base_block) + int(block_factor) + int(bonus_block)))
+
+
+def calculate_dynamic_charged_skill_range(
+    raw_charges: int,
+    raw_level: int,
+) -> Tuple[Tuple[int, int], Tuple[int, int]]:
+    """Return ``((lvl_lo, lvl_hi), (chg_lo, chg_hi))`` per D2MOO ``ITEMS_SetItemChargedSkill`` (func 19).
+
+    In ``magicprefix.txt`` and ``magicsuffix.txt``, negative values denote dynamic
+    skill level range ``1..abs(raw_level)`` and level-scaled charge count
+    ``abs(raw_charges) + (abs(raw_charges) * sLvl) // 8``.
+    """
+    lvl_i = int(raw_level)
+    chg_i = int(raw_charges)
+    if lvl_i < 0:
+        lvl_lo, lvl_hi = 1, abs(lvl_i)
+    elif lvl_i == 0:
+        lvl_lo = lvl_hi = 1
+    else:
+        lvl_lo = lvl_hi = lvl_i
+
+    if chg_i < 0:
+        base = abs(chg_i)
+        chg_lo = base + (base * lvl_lo) // 8
+        chg_hi = base + (base * lvl_hi) // 8
+    else:
+        chg_lo = chg_hi = max(0, chg_i)
+    return (lvl_lo, lvl_hi), (chg_lo, chg_hi)
