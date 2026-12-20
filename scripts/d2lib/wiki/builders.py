@@ -261,22 +261,6 @@ class ItemIconExporter:
                     icon_key=str(item.get("icon_key", "")),
                 )
 
-    def export_entry_icon(self, entry: Dict[str, Any], family: str) -> str:
-        if family == "runeword":
-            return ""
-
-        raw_row = entry.get("raw_row", {})
-        item_code = str(raw_row.get("item" if family == "set" else "code", "")).strip()
-        icon_key = str(raw_row.get("invfile", "")).strip()
-        quality_key = str(raw_row.get("index", "") or entry.get("display_name", "")).strip()
-        return self.export_icon(
-            output_key=f"{family}-{quality_key or item_code or icon_key}",
-            item_code=item_code,
-            icon_key=icon_key,
-            quality_family=family,
-            quality_key=quality_key,
-        )
-
     def export_icon(
         self,
         output_key: str,

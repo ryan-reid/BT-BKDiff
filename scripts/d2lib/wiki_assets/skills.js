@@ -2,6 +2,23 @@
    Supports both the 3-layer client-side JSON + locale pack architecture (#classes-root /
    #skills-root[data-skills-url]) and legacy SSR progressive enhancement. */
 (() => {
+  const {
+    escapeHtml,
+    normalizeText,
+    tUi,
+    activeLocaleCode,
+    siteRootPath,
+    resolveString,
+    statusBadgeLabel,
+    highlightComparison: highlightCommonComparison,
+    createStringsLoader: createCommonStringsLoader,
+  } = globalThis.WikiCommon;
+
+  const createStringsLoader = (stringsRoot) => createCommonStringsLoader(stringsRoot, "#skills-strings");
+  const highlightComparison = (value, baseline, side, status) => (
+    highlightCommonComparison(value, baseline, side, status, { highlightSingleSide: false })
+  );
+
   const FACT_LABELS = {
     reqlevel: ["skills.fact.reqlevel", "Required level"],
     maxlvl: ["skills.fact.maxlvl", "Maximum hard points"],
@@ -21,121 +38,6 @@
     on_kill: ["skills.fact.proc_on_kill", "Chance to Cast on Kill"],
   };
 
-  const i18n = (() => {
-    try {
-      const el = typeof document !== "undefined" && typeof document.querySelector === "function"
-        ? document.querySelector("#wiki-i18n")
-        : null;
-      if (el && el.textContent) {
-        const parsed = JSON.parse(el.textContent);
-        return parsed && typeof parsed === "object" ? parsed : {};
-      }
-    } catch {}
-    return {};
-  })();
-
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
-
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let template = Object.prototype.hasOwnProperty.call(i18n, key) && i18n[key]
-      ? String(i18n[key])
-      : String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        template = template.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return template;
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
-  function resolveString(stringsMap, key, fallback = "") {
-    const clean = String(key ?? "").trim();
-    if (!clean) return String(fallback ?? "");
-    if (stringsMap && Object.prototype.hasOwnProperty.call(stringsMap, clean) && stringsMap[clean] !== undefined && stringsMap[clean] !== "") {
-      return String(stringsMap[clean]);
-    }
-    return String(fallback || clean);
-  }
-
-  function siteRootPath() {
-    if (typeof document === "undefined" || !document.body || !document.body.dataset) return "../";
-    return document.body.dataset.siteRoot || "../";
-  }
-
-  function createStringsLoader(stringsRoot) {
-    const cache = {};
-    const defaultLoc = defaultLocaleCode();
-    try {
-      const inline = typeof document !== "undefined" && typeof document.querySelector === "function"
-        ? document.querySelector("#skills-strings")
-        : null;
-      if (inline && inline.textContent) {
-        const parsed = JSON.parse(inline.textContent);
-        if (parsed && typeof parsed === "object") {
-          cache[defaultLoc] = parsed;
-        }
-      }
-    } catch {}
-
-    return async (localeCode) => {
-      const code = String(localeCode || defaultLoc).trim() || defaultLoc;
-      if (cache[code]) return cache[code];
-      if (!stringsRoot || typeof fetch !== "function") return cache[defaultLoc] || {};
-      try {
-        const resp = await fetch(`${stringsRoot}${encodeURIComponent(code)}.json`);
-        if (resp && resp.ok) {
-          const pack = await resp.json();
-          if (pack && typeof pack === "object") {
-            cache[code] = pack;
-            return pack;
-          }
-        }
-      } catch {}
-      return cache[defaultLoc] || {};
-    };
-  }
-
-  function statusBadgeLabel(statusVal, newLabel) {
-    if (statusVal === "added") return tUi("status.mod_only", `${newLabel} Only`, { new_label: newLabel });
-    if (statusVal === "modified") return tUi("status.modified", "Modified");
-    if (statusVal === "removed") return tUi("status.removed", "Removed");
-    return tUi("status.unchanged", "Unchanged");
-  }
-
   function skillOneLiner(descText, limit = 110) {
     for (const line of String(descText || "").split(/\r?\n/)) {
       const clean = line.trim().replace(/\s+/g, " ");
@@ -143,60 +45,6 @@
       return clean.length <= limit ? clean : `${clean.slice(0, limit - 1).trimEnd()}…`;
     }
     return "";
-  }
-
-  function tokenizeComparison(text) {
-    return String(text || "").match(/\d+(?:[.\-]\d+)*%?|\p{L}+|\s+|./gu) || [];
-  }
-
-  function highlightComparison(value, baseline, side, status) {
-    const text = String(value ?? "");
-    const other = String(baseline ?? "");
-    if (!text) return '<span class="diff-empty">&mdash;</span>';
-    if (status === "added" || status === "removed" || status === "same" || status === "unchanged" || !other || text === other) {
-      return escapeHtml(text);
-    }
-    const oldTokens = tokenizeComparison(side === "old" ? text : other);
-    const newTokens = tokenizeComparison(side === "new" ? text : other);
-    const n = oldTokens.length;
-    const m = newTokens.length;
-    if (n * m > 8000) return escapeHtml(text);
-
-    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-    for (let i = n - 1; i >= 0; i -= 1) {
-      for (let j = m - 1; j >= 0; j -= 1) {
-        dp[i][j] = oldTokens[i] === newTokens[j]
-          ? 1 + dp[i + 1][j + 1]
-          : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
-    }
-    const out = [];
-    let i = 0;
-    let j = 0;
-    const cls = side === "old" ? "diff-token-old" : "diff-token-new";
-    while (i < n && j < m) {
-      if (oldTokens[i] === newTokens[j]) {
-        if (side === "old") out.push(escapeHtml(oldTokens[i]));
-        else out.push(escapeHtml(newTokens[j]));
-        i += 1;
-        j += 1;
-      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-        if (side === "old") out.push(`<mark class="diff-token ${cls}">${escapeHtml(oldTokens[i])}</mark>`);
-        i += 1;
-      } else {
-        if (side === "new") out.push(`<mark class="diff-token ${cls}">${escapeHtml(newTokens[j])}</mark>`);
-        j += 1;
-      }
-    }
-    while (i < n) {
-      if (side === "old") out.push(`<mark class="diff-token ${cls}">${escapeHtml(oldTokens[i])}</mark>`);
-      i += 1;
-    }
-    while (j < m) {
-      if (side === "new") out.push(`<mark class="diff-token ${cls}">${escapeHtml(newTokens[j])}</mark>`);
-      j += 1;
-    }
-    return out.join("");
   }
 
   function formatDamageSide(sideDamage, points, maxSynergies, stringsMap) {
@@ -313,14 +161,14 @@
         visibleSkills.push({ slug: sk.slug, name });
         const flags = sk.proc_flags || {};
         const pills = [];
-        if (flags.melee_splash === "1") pills.push('<span class="slvl-pill is-proc">Splash</span>');
-        if (flags.on_striking === "1") pills.push('<span class="slvl-pill is-proc">On Strike</span>');
-        if (flags.on_attack === "1") pills.push('<span class="slvl-pill is-proc">On Attack</span>');
-        if (flags.on_kill === "1") pills.push('<span class="slvl-pill is-proc">On Kill</span>');
+        if (flags.melee_splash === "1") pills.push(`<span class="slvl-pill is-proc">${escapeHtml(tUi("skills.pill.splash", "Splash"))}</span>`);
+        if (flags.on_striking === "1") pills.push(`<span class="slvl-pill is-proc">${escapeHtml(tUi("skills.pill.on_strike", "On Strike"))}</span>`);
+        if (flags.on_attack === "1") pills.push(`<span class="slvl-pill is-proc">${escapeHtml(tUi("skills.pill.on_attack", "On Attack"))}</span>`);
+        if (flags.on_kill === "1") pills.push(`<span class="slvl-pill is-proc">${escapeHtml(tUi("skills.pill.on_kill", "On Kill"))}</span>`);
         if (flags.melee_splash === "unknown") {
-          pills.push('<span class="slvl-pill is-proc-warn">Procs?</span>');
+          pills.push(`<span class="slvl-pill is-proc-warn">${escapeHtml(tUi("skills.pill.procs_unknown", "Procs?"))}</span>`);
         } else if (sk.proc_blocked_notable && flags.melee_splash !== "1" && flags.on_striking !== "1" && flags.on_attack !== "1" && flags.on_kill !== "1") {
-          pills.push('<span class="slvl-pill is-proc-no">No Procs</span>');
+          pills.push(`<span class="slvl-pill is-proc-no">${escapeHtml(tUi("skills.pill.no_procs", "No Procs"))}</span>`);
         }
 
         const oneliner = skillOneLiner(desc);
@@ -328,15 +176,15 @@
         if (oneliner) {
           subtitleHtml = `<span class="skill-oneliner">${escapeHtml(oneliner)}</span>`;
         } else if (sk.work_in_progress) {
-          subtitleHtml = '<span class="skill-oneliner" style="color:var(--faint)">Scaling data pending</span>';
+          subtitleHtml = `<span class="skill-oneliner" style="color:var(--faint)">${escapeHtml(tUi("skills.wip_subtitle", "Scaling data pending"))}</span>`;
         } else if (effects.length) {
-          subtitleHtml = `<span class="skill-oneliner">${effects.length} tracked effects</span>`;
+          subtitleHtml = `<span class="skill-oneliner">${escapeHtml(tUi("skills.tracked_effects", "{count} tracked effects", { count: effects.length }))}</span>`;
         }
 
         let bodyHtml = "";
         if (desc) bodyHtml += `<p class="skill-desc">${escapeHtml(desc)}</p>`;
         if (sk.work_in_progress) {
-          bodyHtml += '<p class="wip-note">Scaling data for this skill is still being compiled and may be incomplete.</p>';
+          bodyHtml += `<p class="wip-note">${escapeHtml(tUi("skills.wip_body", "Scaling data for this skill is still being compiled and may be incomplete."))}</p>`;
         }
         if (effects.length) {
           const effRowsHtml = effects.map((eff) => {
@@ -356,9 +204,9 @@
           }).join("");
           bodyHtml += (
             `<div class="table-wrap"><table class="scale-table"><thead><tr>`
-            + `<th>Effect</th><th>Scaling</th><th>L1</th><th>L10</th><th>L20</th>`
-            + `<th title="20 hard points + 10 soft skills (L30) with maxed hard-point synergies — synergies are not boosted by soft skills; before mastery &amp; gear">L20 +10 Soft (Max Syn)</th>`
-            + `<th title="Maximum possible value">Cap</th><th class="formula-col">Formula</th>`
+            + `<th>${escapeHtml(tUi("skills.table.effect", "Effect"))}</th><th>${escapeHtml(tUi("skills.table.scaling", "Scaling"))}</th><th>L1</th><th>L10</th><th>L20</th>`
+            + `<th title="20 hard points + 10 soft skills (L30) with maxed hard-point synergies — synergies are not boosted by soft skills; before mastery &amp; gear">${escapeHtml(tUi("skills.table.l20_soft10", "L20 +10 Soft (Max Syn)"))}</th>`
+            + `<th title="Maximum possible value">${escapeHtml(tUi("skills.table.cap", "Cap"))}</th><th class="formula-col">${escapeHtml(tUi("skills.table.formula", "Formula"))}</th>`
             + `</tr></thead><tbody>${effRowsHtml}</tbody></table></div>`
           );
         }
@@ -382,7 +230,7 @@
             + `<dd class="mech-value">${escapeHtml(m.value)}</dd>`
             + `</div>`
           )).join("");
-          bodyHtml += `<div><p class="section-kicker">Mechanics &amp; notes</p><dl class="mech-list">${rowsHtml}</dl></div>`;
+          bodyHtml += `<div><p class="section-kicker">${escapeHtml(tUi("skills.section.mechanics", "Mechanics & notes"))}</p><dl class="mech-list">${rowsHtml}</dl></div>`;
         }
         if (synRows.length) {
           const synChips = synRows.map((s) => {

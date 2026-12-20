@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
+const COMMON_JS_CODE = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/common.js'), 'utf8');
 const SKILLS_JS_PATH = path.join(__dirname, '../scripts/d2lib/wiki_assets/skills.js');
 const SKILLS_JS_CODE = fs.readFileSync(SKILLS_JS_PATH, 'utf8');
 
@@ -192,7 +193,7 @@ function createSandbox({ selectors, selectorAll = {}, search = '', payload, enPa
     },
   };
   sandbox.window.document = sandbox.document;
-  vm.runInNewContext(SKILLS_JS_CODE, sandbox);
+  vm.runInNewContext(`${COMMON_JS_CODE}\n${SKILLS_JS_CODE}`, sandbox);
 
   async function dispatchLocaleChange(nextLocale) {
     activeLocale = nextLocale;

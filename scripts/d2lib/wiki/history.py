@@ -31,8 +31,14 @@ from d2lib.domain.history import (
     clean,
     digest,
 )
-from d2lib.services.resolver import _MISSING_PROPERTY_GROUP_FALLBACKS
-from d2lib.wiki.item_helpers import duplicate_item_discriminator
+from d2lib.domain.items import duplicate_discriminator
+from d2lib.domain.properties import MISSING_PROPERTY_GROUP_FALLBACKS
+
+
+def _unique_row_discriminator(row):
+    code = str(row.get("code", "") or "").strip()
+    props = [str(row.get(f"prop{i}", "") or "").strip().lower() for i in range(1, 13) if row.get(f"prop{i}")]
+    return duplicate_discriminator(code, props)
 
 
 def _has_damage(row):
@@ -63,10 +69,10 @@ def disambiguated_table_keys(table, rows, key_col):
         if not identity or identity.lower() in ('expansion', 'null') or len(group) <= 1:
             resolved.append((identity, row))
             continue
-        distinct_discs = {duplicate_item_discriminator(candidate, 'unique') for candidate in group}
+        distinct_discs = {_unique_row_discriminator(candidate) for candidate in group}
         distinct_discs.discard('')
         if len(distinct_discs) > 1:
-            disc = duplicate_item_discriminator(row, 'unique')
+            disc = _unique_row_discriminator(row)
             resolved.append((f'{identity}|{disc}' if disc else identity, row))
         else:
             resolved.append((identity, row))
@@ -165,7 +171,7 @@ class Snapshot:
                 if sub_code and sub_code.lower() not in ('xxx', '0'):
                     self._validate_property_code(sub_code, seen)
             return
-        if code_lower in _MISSING_PROPERTY_GROUP_FALLBACKS and self.indexes.get('propertygroups'):
+        if code_lower in MISSING_PROPERTY_GROUP_FALLBACKS and self.indexes.get('propertygroups'):
             return
         self.require('properties', code_lower)
 
@@ -563,7 +569,7 @@ def item_history(artifact, family, row, aliases=None):
     key = row.get('code' if family == 'base' else 'Name' if family == 'runeword' else 'index', '')
     candidates = []
     if family == 'unique':
-        disc = duplicate_item_discriminator(row, 'unique')
+        disc = _unique_row_discriminator(row)
         if disc:
             candidates.append(f'{family}:{key}|{disc}')
     candidates.append(f'{family}:{key}')

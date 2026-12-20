@@ -2123,8 +2123,8 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertEqual("uber", exporter._item_code_tier("8ss"))
         self.assertEqual("ultra", exporter._item_code_tier("6ss"))
 
-        norm_icon = exporter.export_entry_icon({"raw_row": {"code": "a01", "index": "Test Sprite Blade"}}, "unique")
-        uber_icon = exporter.export_entry_icon({"raw_row": {"code": "b02", "index": "Test Sprite Blade"}}, "unique")
+        norm_icon = exporter.export_icon(output_key="unique-Test Sprite Blade", item_code="a01", quality_family="unique", quality_key="Test Sprite Blade")
+        uber_icon = exporter.export_icon(output_key="unique-Test Sprite Blade", item_code="b02", quality_family="unique", quality_key="Test Sprite Blade")
         # Separate quality keys verify distinct PNG payloads are chosen by base tier rather than cached output_key.
         norm_bytes_path = os.path.join(out_dir, norm_icon)
         uber_Direct = exporter.export_icon("test-sprite-uber-b02", item_code="b02", quality_family="unique", quality_key="Test Sprite Blade")

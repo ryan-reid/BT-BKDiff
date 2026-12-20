@@ -7,7 +7,7 @@ numbers in individual services.
 
 from __future__ import annotations
 
-from typing import Tuple
+from typing import Optional, Tuple
 
 # 1 point of damage = 256 bits; poison/damage bitrates are stored in 1/256 units.
 POISON_BITRATE_DIVISOR = 256
@@ -87,3 +87,129 @@ def calculate_dynamic_ctc_skill_level_range(
     lo = min(max_skill_level, max(1, (int(drop_level) - int(skill_reqlevel)) // 4 + 1))
     hi = min(max_skill_level, max(1, (int(max_ilvl) - int(skill_reqlevel)) // 4 + 1))
     return (lo, hi) if lo <= hi else (hi, lo)
+
+
+def calculate_rolled_armor_defense(
+    base_minac: int,
+    base_maxac: int,
+    *,
+    ed_min: int = 0,
+    ed_max: int = 0,
+    plus_ac_min: int = 0,
+    plus_ac_max: int = 0,
+    ethereal: bool = False,
+) -> Optional[Tuple[int, int]]:
+    """Return rolled ``(min_def, max_def)`` for armor following D2MOO rules.
+
+    When an item has non-zero ``% Enhanced Defense`` (``ac%``), D2 fixes the
+    base armor class at ``maxac + 1`` before applying ethereal (``* 1.5``),
+    ``%ED``, and flat ``+Defense`` (``ac``).
+    """
+    b_min = int(base_minac)
+    b_max = int(base_maxac)
+    if b_min <= 0 and b_max <= 0:
+        return None
+    if ed_min != 0 or ed_max != 0:
+        raw_lo = raw_hi = b_max + 1
+    else:
+        raw_lo, raw_hi = (b_min, b_max) if b_min <= b_max else (b_max, b_min)
+    if ethereal:
+        raw_lo = (raw_lo * 150) // 100
+        raw_hi = (raw_hi * 150) // 100
+    ed_lo, ed_hi = (int(ed_min), int(ed_max)) if int(ed_min) <= int(ed_max) else (int(ed_max), int(ed_min))
+    ac_lo, ac_hi = (int(plus_ac_min), int(plus_ac_max)) if int(plus_ac_min) <= int(plus_ac_max) else (int(plus_ac_max), int(plus_ac_min))
+    out_lo = max(0, (raw_lo * (100 + ed_lo)) // 100 + ac_lo)
+    out_hi = max(0, (raw_hi * (100 + ed_hi)) // 100 + ac_hi)
+    return (out_lo, out_hi) if out_lo <= out_hi else (out_hi, out_lo)
+
+
+def calculate_rolled_weapon_damage(
+    base_min: int,
+    base_max: int,
+    *,
+    ed_min: int = 0,
+    ed_max: int = 0,
+    flat_min_lo: int = 0,
+    flat_min_hi: int = 0,
+    flat_max_lo: int = 0,
+    flat_max_hi: int = 0,
+    ethereal: bool = False,
+) -> Optional[Tuple[Tuple[int, int], Tuple[int, int]]]:
+    """Return ``((min_lo, min_hi), (max_lo, max_hi))`` rolled weapon damage per D2MOO.
+
+    Ethereal (``* 1.5`` floored) applies to base weapon damage prior to ``dmg%``,
+    and flat ``dmg-min`` / ``dmg-max`` / ``dmg-norm`` add afterward.
+    """
+    raw_min = int(base_min)
+    raw_max = int(base_max)
+    if raw_min <= 0 and raw_max <= 0:
+        return None
+    b_min = (raw_min * 150) // 100 if ethereal else raw_min
+    b_max = (raw_max * 150) // 100 if ethereal else raw_max
+    ed_lo, ed_hi = (int(ed_min), int(ed_max)) if int(ed_min) <= int(ed_max) else (int(ed_max), int(ed_min))
+    fmin_lo, fmin_hi = (int(flat_min_lo), int(flat_min_hi)) if int(flat_min_lo) <= int(flat_min_hi) else (int(flat_min_hi), int(flat_min_lo))
+    fmax_lo, fmax_hi = (int(flat_max_lo), int(flat_max_hi)) if int(flat_max_lo) <= int(flat_max_hi) else (int(flat_max_hi), int(flat_max_lo))
+    min_lo = max(0, (b_min * (100 + ed_lo)) // 100 + fmin_lo)
+    min_hi = max(0, (b_min * (100 + ed_hi)) // 100 + fmin_hi)
+    max_lo = max(0, (b_max * (100 + ed_lo)) // 100 + fmax_lo)
+    max_hi = max(0, (b_max * (100 + ed_hi)) // 100 + fmax_hi)
+    return (
+        (min_lo, min_hi) if min_lo <= min_hi else (min_hi, min_lo),
+        (max_lo, max_hi) if max_lo <= max_hi else (max_hi, max_lo),
+    )
+
+
+def calculate_rolled_requirement(
+    base_req: int,
+    *,
+    ease_min: int = 0,
+    ease_max: int = 0,
+    ethereal: bool = False,
+) -> Tuple[int, int]:
+    """Return rolled ``(min_req, max_req)`` after ethereal (-10) and ``ease`` (% requirements)."""
+    req = int(base_req)
+    if req <= 0:
+        return (0, 0)
+    if ethereal:
+        req = max(0, req - 10)
+    r1 = max(0, (req * max(0, 100 + int(ease_min))) // 100)
+    r2 = max(0, (req * max(0, 100 + int(ease_max))) // 100)
+    return (r1, r2) if r1 <= r2 else (r2, r1)
+
+
+def calculate_shield_block(
+    base_block: int,
+    block_factor: int,
+    *,
+    bonus_block: int = 0,
+) -> int:
+    """Return D2 shield Chance to Block capped at 75% (``base + CharStats.BlockFactor + bonus``)."""
+    return min(75, max(0, int(base_block) + int(block_factor) + int(bonus_block)))
+
+
+def calculate_dynamic_charged_skill_range(
+    raw_charges: int,
+    raw_level: int,
+) -> Tuple[Tuple[int, int], Tuple[int, int]]:
+    """Return ``((lvl_lo, lvl_hi), (chg_lo, chg_hi))`` per D2MOO ``ITEMS_SetItemChargedSkill`` (func 19).
+
+    In ``magicprefix.txt`` and ``magicsuffix.txt``, negative values denote dynamic
+    skill level range ``1..abs(raw_level)`` and level-scaled charge count
+    ``abs(raw_charges) + (abs(raw_charges) * sLvl) // 8``.
+    """
+    lvl_i = int(raw_level)
+    chg_i = int(raw_charges)
+    if lvl_i < 0:
+        lvl_lo, lvl_hi = 1, abs(lvl_i)
+    elif lvl_i == 0:
+        lvl_lo = lvl_hi = 1
+    else:
+        lvl_lo = lvl_hi = lvl_i
+
+    if chg_i < 0:
+        base = abs(chg_i)
+        chg_lo = base + (base * lvl_lo) // 8
+        chg_hi = base + (base * lvl_hi) // 8
+    else:
+        chg_lo = chg_hi = max(0, chg_i)
+    return (lvl_lo, lvl_hi), (chg_lo, chg_hi)
