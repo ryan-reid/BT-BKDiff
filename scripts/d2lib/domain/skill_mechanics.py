@@ -59,6 +59,7 @@ from d2lib.skill_engine import (
 )
 
 
+AURAFILTER_UNDEAD_ONLY = 0x4000
 _CATEGORY_ORDER = {"delivery": 0, "damage": 1, "timing": 2, "effect": 3}
 _SYNERGY_REF_RE = re.compile(r"skill\(\s*'([^']+)'\s*\.\s*(blvl|lvl)\s*\)", re.IGNORECASE)
 _OWN_LVL_TOKEN_RE = re.compile(r"\b(?:b?lvl|ln\d\d|dm\d\d)\b", re.IGNORECASE)
@@ -790,7 +791,18 @@ def extract_skill_mechanics(
     if (skill_rf & RESULTFLAGS_KNOCKBACK) or (primary_rf & RESULTFLAGS_KNOCKBACK):
         if _cell(skill_row, "aurastate").lower() == "sanctuary":
             rf_val = skill_rf if (skill_rf & RESULTFLAGS_KNOCKBACK) else primary_rf
-            rows.append(_row("effect", "Knockback", f"Knocks back Undead & bypasses Undead physical immunity (ResultFlags={rf_val})"))
+            aurafilter = _parse_int(_cell(skill_row, "aurafilter"), 0)
+            undead_only = (aurafilter == 0) or bool(aurafilter & AURAFILTER_UNDEAD_ONLY)
+            has_bypass_undead = any(
+                _cell(skill_row, f"passivestat{i}").lower() == "skill_bypass_undead"
+                for i in range(1, 7)
+            )
+            if undead_only:
+                rows.append(_row("effect", "Knockback", f"Knocks back Undead & bypasses Undead physical immunity (ResultFlags={rf_val})"))
+            elif has_bypass_undead:
+                rows.append(_row("effect", "Knockback", f"Knocks back all monster types & bypasses Undead physical immunity (ResultFlags={rf_val})"))
+            else:
+                rows.append(_row("effect", "Knockback", f"Knocks back all monster types (ResultFlags={rf_val})"))
         else:
             rows.append(_row("effect", "Knockback", f"Built-in knockback (ResultFlags & {RESULTFLAGS_KNOCKBACK})"))
 

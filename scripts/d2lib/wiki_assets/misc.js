@@ -39,6 +39,7 @@
       || dataLabel === "Crafting Materials"
       || dataLabel === "Monster Parts"
       || dataLabel === "Quest Items"
+      || dataLabel === "Holiday Gifts"
       || dataLabel === "Other Materials";
     if (uiVal && uiVal !== uiKey && isEnglishFallback) {
       return uiVal;

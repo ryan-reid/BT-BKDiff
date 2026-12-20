@@ -280,12 +280,125 @@ class TestLiveFormulasAndMechanics(unittest.TestCase):
         # Effect: Hit Rule, Knockback, Pull, Target Filter, Leech
         self.assertEqual("Always hits & unblockable (shield damage, ignores Defense)", mechs["Smite"]["Hit Rule"])
         self.assertEqual("Built-in knockback (ResultFlags & 8)", mechs["Smite"]["Knockback"])
-        self.assertEqual("Knocks back Undead & bypasses Undead physical immunity (ResultFlags=11)", mechs["Sanctuary"]["Knockback"])
+        self.assertEqual("Knocks back all monster types & bypasses Undead physical immunity (ResultFlags=11)", mechs["Sanctuary"]["Knockback"])
         self.assertNotIn("Knockback", mechs["Bash"])
         self.assertEqual("Pulls enemies toward center (ResultFlags=64)", mechs["Abyss"]["Pull"])
         self.assertEqual("Damages all monster types (not Undead/Demon only)", mechs["Holy Bolt"]["Target Filter"])
         self.assertEqual("Damages all monster types (not Undead/Demon only)", mechs["Fist of the Heavens"]["Target Filter"])
         self.assertIn("HitFlags=64", mechs["Eldritch Blast"]["Leech"])
+
+    def test_sanctuary_aurafilter_controls_undead_vs_all_monsters(self):
+        base_row = {
+            "skill": "Sanctuary",
+            "aura": "1",
+            "aurastate": "sanctuary",
+            "perdelay": "25",
+            "ResultFlags": "11",
+            "passivestat1": "skill_bypass_undead",
+        }
+        rt_mechs = {
+            row["label"]: row["value"]
+            for row in extract_skill_mechanics(
+                {**base_row, "aurafilter": "59270"},
+                {},
+                {},
+            )
+        }
+        self.assertEqual(
+            "Knocks back Undead & bypasses Undead physical immunity (ResultFlags=11)",
+            rt_mechs["Knockback"],
+        )
+
+        bk_mechs = {
+            row["label"]: row["value"]
+            for row in extract_skill_mechanics(
+                {**base_row, "aurafilter": "42882"},
+                {},
+                {},
+            )
+        }
+        self.assertEqual(
+            "Knocks back all monster types & bypasses Undead physical immunity (ResultFlags=11)",
+            bk_mechs["Knockback"],
+        )
+
+        all_no_bypass = {
+            row["label"]: row["value"]
+            for row in extract_skill_mechanics(
+                {**base_row, "aurafilter": "42882", "passivestat1": ""},
+                {},
+                {},
+            )
+        }
+        self.assertEqual(
+            "Knocks back all monster types (ResultFlags=11)",
+            all_no_bypass["Knockback"],
+        )
+
+    def test_d2_integer_division_and_step_scaling(self):
+        from d2lib.services.skills import SkillAnalyzerService, _eval_d2_calc_expr
+
+        self.assertEqual(1, _eval_d2_calc_expr("min(1+(1/5),5)"))
+        self.assertEqual(3, _eval_d2_calc_expr("min(1+(10/5),5)"))
+        self.assertEqual(5, _eval_d2_calc_expr("min(1+(20/5),5)"))
+        self.assertEqual(5, _eval_d2_calc_expr("min(((1/5)+1)*5,25)"))
+        self.assertEqual(15, _eval_d2_calc_expr("min(((10/5)+1)*5,25)"))
+        self.assertEqual(25, _eval_d2_calc_expr("min(((20/5)+1)*5,25)"))
+        self.assertEqual(0, _eval_d2_calc_expr("min((1/2)*5,50)"))
+        self.assertEqual(25, _eval_d2_calc_expr("min((10/2)*5,50)"))
+        self.assertEqual(50, _eval_d2_calc_expr("min((20/2)*5,50)"))
+        self.assertEqual(5, _eval_d2_calc_expr("(2+10/3)"))
+        self.assertEqual(8, _eval_d2_calc_expr("(2+20/3)"))
+        # Float operand preserves fractional display division
+        self.assertAlmostEqual(14.8, _eval_d2_calc_expr("370/25.0"), places=4)
+        self.assertAlmostEqual(3.3333, _eval_d2_calc_expr("10/3.0"), places=3)
+
+        class _StubRepo:
+            locale = "enUS"
+            canonical_strings = {}
+
+            def get_excel_table(self, name):
+                if name == "skills":
+                    return [
+                        {"skill": "Deadeye", "skilldesc": "deadeye", "charclass": "ama", "Param2": "25"},
+                        {"skill": "Cold Arrow", "skilldesc": "coldarrow", "charclass": "ama", "Param1": "100", "Param2": "30"},
+                    ]
+                if name == "skilldesc":
+                    return [
+                        {
+                            "skilldesc": "deadeye",
+                            "descline1": "74",
+                            "desctexta1": "StrSkill89",
+                            "desccalca1": "min(((lvl/5)+1)*5,par2)",
+                            "desccalcb1": "",
+                        },
+                        {
+                            "skilldesc": "coldarrow",
+                            "descline1": "36",
+                            "desctexta1": "StrSkillColdLengthSingular",
+                            "desccalca1": "100 + 30*(lvl - 1)",
+                            "desccalcb1": "25",
+                        },
+                    ]
+                return []
+
+            def get_string(self, key):
+                return {
+                    "strskill89": "+%d%% Faster Run/Walk",
+                    "strskillcoldlengthsingular": "Cold Duration: %d seconds",
+                }.get(key.lower(), key)
+
+        svc = SkillAnalyzerService(_StubRepo(), self_only=True)
+        deadeye = svc._compute_descline_effects(svc.skills["deadeye"], svc.skilldesc["deadeye"], canonical_for_math=True)[0]
+        self.assertEqual("5%", deadeye["l1"])
+        self.assertEqual("15%", deadeye["l10"])
+        self.assertEqual("25%", deadeye["l20"])
+        self.assertNotIn("(+0%", deadeye["scaling"])
+
+        cold = svc._compute_descline_effects(svc.skills["cold arrow"], svc.skilldesc["coldarrow"], canonical_for_math=True)[0]
+        self.assertEqual("4.00s", cold["l1"])
+        self.assertEqual("14.80s", cold["l10"])
+        self.assertEqual("26.80s", cold["l20"])
 
 
 if __name__ == "__main__":

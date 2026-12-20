@@ -1,6 +1,7 @@
 from __future__ import annotations
+import ast
 import re
-from typing import List, Dict, Optional, Any, Tuple
+from typing import List, Dict, Optional, Any, Tuple, Union
 from d2lib.repository import (
     D2Repository,
     D2RepositoryProtocol,
@@ -15,6 +16,85 @@ from d2lib.skill_engine import LEVEL_BRACKETS
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
+
+
+def _eval_d2_calc_expr(expr: str) -> Union[int, float]:
+    """Safely evaluate a D2 calc expression with integer truncation toward zero."""
+    node = ast.parse(expr.strip(), mode="eval")
+
+    def _ev(n: ast.AST) -> Union[int, float, bool]:
+        if isinstance(n, ast.Expression):
+            return _ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return n.value
+        if isinstance(n, ast.UnaryOp):
+            val = _ev(n.operand)
+            if isinstance(val, bool):
+                raise ValueError("Boolean operand unsupported")
+            if isinstance(n.op, ast.UAdd):
+                return +val
+            if isinstance(n.op, ast.USub):
+                return -val
+            raise ValueError(f"Unsupported unary op: {type(n.op).__name__}")
+        if isinstance(n, ast.BinOp):
+            left = _ev(n.left)
+            right = _ev(n.right)
+            if isinstance(left, bool) or isinstance(right, bool):
+                raise ValueError("Boolean operand unsupported")
+            if isinstance(n.op, ast.Add):
+                return left + right
+            if isinstance(n.op, ast.Sub):
+                return left - right
+            if isinstance(n.op, ast.Mult):
+                return left * right
+            if isinstance(n.op, ast.Div):
+                if right == 0:
+                    raise ZeroDivisionError
+                if isinstance(left, int) and isinstance(right, int):
+                    return int(left / right)
+                return left / right
+            raise ValueError(f"Unsupported binary op: {type(n.op).__name__}")
+        if isinstance(n, ast.IfExp):
+            return _ev(n.body) if _ev(n.test) else _ev(n.orelse)
+        if isinstance(n, ast.Compare):
+            left = _ev(n.left)
+            for op, comparator in zip(n.ops, n.comparators):
+                right = _ev(comparator)
+                if isinstance(op, ast.Lt):
+                    ok = left < right
+                elif isinstance(op, ast.LtE):
+                    ok = left <= right
+                elif isinstance(op, ast.Gt):
+                    ok = left > right
+                elif isinstance(op, ast.GtE):
+                    ok = left >= right
+                elif isinstance(op, ast.Eq):
+                    ok = left == right
+                elif isinstance(op, ast.NotEq):
+                    ok = left != right
+                else:
+                    raise ValueError(f"Unsupported comparator: {type(op).__name__}")
+                if not ok:
+                    return False
+                left = right
+            return True
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+            args = [_ev(a) for a in n.args]
+            if n.func.id == "min":
+                return min(*args) if len(args) > 1 else min(args[0])
+            if n.func.id == "max":
+                return max(*args) if len(args) > 1 else max(args[0])
+            if n.func.id == "float" and len(args) == 1:
+                return float(args[0])
+            if n.func.id == "int" and len(args) == 1:
+                return int(args[0])
+            raise ValueError(f"Unsupported call: {n.func.id}")
+        raise ValueError(f"Unsupported AST node: {type(n).__name__}")
+
+    result = _ev(node)
+    if isinstance(result, bool):
+        return int(result)
+    return result
 _DURATION_DESCLINES = frozenset({"12", "31"})
 _RANGE_DESCLINES = frozenset({"34", "41", "75"})
 _PER_SECOND_DAMAGE_KEYS = frozenset({
@@ -477,10 +557,9 @@ class SkillAnalyzerService:
         if not calc or depth > 15: return "0"
         calc = self.expand_calc(calc, s, lvl, blvl, desc_row, depth, with_synergies=with_synergies)
         try:
-            ctx = {"min": min, "max": max, "lvl": lvl, "blvl": blvl}
             if re.sub(r"[\d\+\-\*\/,\(\)\.\s\?::\<\>\=\!ifels]+", "", calc.replace("min","").replace("max","").replace("lvl","").replace("blvl","")):
                 return calc
-            res = eval(calc, {"__builtins__": None}, ctx)
+            res = _eval_d2_calc_expr(calc)
             return f"{res:.2f}" if isinstance(res, float) else str(res)
         except: return calc
 
@@ -1277,8 +1356,8 @@ class SkillAnalyzerService:
         calc = re.sub(B + 'lvl' + B, str(lvl), calc)
         calc = re.sub(B + 'blvl' + B, str(blvl), calc)
         try:
-            res = eval(calc, {"__builtins__": None}, {'min': min, 'max': max, 'float': float})
-            return float(res)
+            res = float(_eval_d2_calc_expr(calc))
+            return res
         except:
             return 0.0
 
@@ -1464,6 +1543,11 @@ class SkillAnalyzerService:
         v1, v2, v10, v11, v20, v21, v99 = vals
         d1, d10, ds = v2 - v1, v11 - v10, v21 - v20
         tol = self._SCALING_TOL
+        if abs(d1) <= tol and abs(d10) <= tol and abs(v20 - v1) > tol:
+            d1 = (v10 - v1) / 9.0
+            d10 = (v20 - v10) / 10.0
+            if abs(ds) <= tol:
+                ds = d10
         if abs(d1) <= tol and abs(d10) <= tol and abs(ds) <= tol:
             kind = "static"
         elif abs(d1 - d10) <= tol:
@@ -1671,7 +1755,7 @@ class SkillAnalyzerService:
                             c1_base = c1
                             if cb_num == 25.0 and ".rang)" in c1_low:
                                 c1_base = re.sub(r"(miss\('[^']+'\.rang\))", r"(\1*25)", c1)
-                            c1_eval = f"({c1_base})/({cb_raw})"
+                            c1_eval = f"({c1_base})/({float(cb_raw)})"
                             applied_divisor = cb_raw
                 sc, cap = self.analyze_scaling(c1_eval, s, unit, dr)
                 raw_values = [self.resolve_calc(c1_eval, s, l, bl, dr, with_synergies=ws) for l, bl, ws in pts]

@@ -84,6 +84,10 @@ CATEGORY_META: Dict[str, Dict[str, Any]] = {
         "order": 120,
         "summary": "Arrows, bolts, gold, torches, and other stackable utility items.",
     },
+    "holiday_gifts": {
+        "order": 125,
+        "summary": "Seasonal Holiday Gift containers dropped in Hell / Insanity and opened via the Horadric Cube.",
+    },
     "quest": {
         "order": 130,
         "summary": "Campaign and progression items present in miscellaneous item data.",
@@ -298,6 +302,8 @@ def _resolve_category_spec(
         return "runes", "runes", "Runes"
     if is_gem:
         return "gems", "gems", "Gems"
+    if rec.name_key.strip().lower() == "gft" or code_lower == "gft":
+        return "holiday_gifts", "", "Holiday Gifts"
     if type_lower == "herb" or (type_lower == "spot" and rec.useable != "1"):
         return "crafting", "", "Crafting Materials"
 
@@ -504,6 +510,17 @@ def compare_misc(
                 if code_l.startswith("r") and code_l[1:].isdigit():
                     return (0, int(code_l[1:]), member.level, member.fallback_name.casefold(), member.name_key.casefold(), member.code)
                 return (1, 0, member.level, member.fallback_name.casefold(), member.name_key.casefold(), member.code)
+            if cat_key == "holiday_gifts":
+                code_l = member.code.strip().lower()
+                if code_l == "gft":
+                    return (0, 0, member.fallback_name.casefold(), member.code)
+                if code_l == "y00":
+                    return (1, 100, member.fallback_name.casefold(), member.code)
+                if code_l.startswith("y") and code_l[1:].isdigit():
+                    return (1, int(code_l[1:]), member.fallback_name.casefold(), member.code)
+                if code_l.startswith("z") and code_l[1:].isdigit():
+                    return (2, int(code_l[1:]), member.fallback_name.casefold(), member.code)
+                return (3, 0, member.fallback_name.casefold(), member.code)
             return (member.level, member.fallback_name.casefold(), member.name_key.casefold(), member.code)
 
         sorted_members = tuple(sorted(members, key=_member_sort_key))
