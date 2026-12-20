@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import hashlib
 import html.parser
 import json
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Dict, List
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
 
@@ -259,21 +261,20 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             self.assertEqual("koKR", site["locale"])
             self.assertEqual("ko", site["html_lang"])
 
-            items_json_entry = next(
-                df for df in site["data_files"] if df["relative_path"] == "data/items-index.json"
-            )
-            items_index = json.loads(items_json_entry["content"])
-            by_family = {row["family"]: row for row in items_index}
+            data_files_by_path = {df["relative_path"]: df["content"] for df in site["data_files"]}
+            items_data = json.loads(data_files_by_path["data/items.json"])
+            items_strings = json.loads(data_files_by_path["assets/locales/items/koKR.json"])
+            sets_data = json.loads(data_files_by_path["data/sets.json"])
+            by_family = {fam: entries[0] for fam, entries in items_data["families"].items() if entries}
             self.assertEqual({"unique", "set", "runeword"}, set(by_family))
-            self.assertEqual("테스트 고유", by_family["unique"]["title"])
-            self.assertEqual("산더의 부츠", by_family["set"]["title"])
-            self.assertEqual("수수께끼", by_family["runeword"]["title"])
+            self.assertEqual("테스트 고유", items_strings[by_family["unique"]["name_key"]])
+            self.assertEqual("산더의 부츠", items_strings[by_family["set"]["name_key"]])
+            self.assertEqual("수수께끼", items_strings[by_family["runeword"]["name_key"]])
             self.assertEqual("modified", by_family["unique"]["status"])
             self.assertEqual("modified", by_family["set"]["status"])
             self.assertEqual("modified", by_family["runeword"]["status"])
 
-            sets_page = next(p for p in site["pages"] if p["output_path"] == "sets/index.html")
-            self.assertEqual("산더의 어리석음", sets_page["payload"]["sets"][0]["name"])
+            self.assertEqual("산더의 어리석음", items_strings[sets_data["sets"][0]["name_key"]])
 
     def test_multilocale_cli_run_compare_bt_shared_assets_and_pruning(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -357,11 +358,16 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 for tid in parsed.stamped_ids:
                     self.assertIn(tid, en_pack["s"], f"Dangling translation ID '{tid}' in {html_file}")
 
-            # Verify localized strings inside static koKR locale pack.
+            # Verify localized strings inside static koKR locale pack & domain string packs.
             ko_values = set(ko_pack["s"].values())
-            for expected_ko in ("테스트 고유", "산더의 부츠", "수수께끼", "산더의 어리석음"):
-                self.assertIn(expected_ko, ko_values)
-            self.assertIn("다발 사격", ko_values)
+            ko_items = json.loads(Path(out_dir, "assets", "locales", "items", "koKR.json").read_text(encoding="utf-8"))
+            ko_skills = json.loads(Path(out_dir, "assets", "locales", "skills", "koKR.json").read_text(encoding="utf-8"))
+            self.assertTrue(Path(out_dir, "data", "skills.json").is_file())
+            self.assertEqual("테스트 고유", ko_items["Test Unique"])
+            self.assertEqual("산더의 부츠", ko_items["McAuley's Boots"])
+            self.assertEqual("수수께끼", ko_items["Runeword4"])
+            self.assertEqual("산더의 어리석음", ko_items["McAuley's Folly"])
+            self.assertIn("다발 사격", ko_skills.values())
             self.assertIn("areas.sparkly_chest", ko_pack["ui"])
 
     def test_history_comparison_locale_isolation(self):
@@ -486,6 +492,115 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             self.assertEqual(2, len(cache_files), f"Expected separate locale presentation caches, got {cache_files}")
             self.assertTrue(any(name.startswith("presentation-enus-") for name in cache_files))
             self.assertTrue(any(name.startswith("presentation-kokr-") for name in cache_files))
+
+    def test_repository_with_locale_shares_excel_cache_and_matches_fresh_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bk_data = os.path.join(tmp, "bk_data")
+            _seed_frozen_dataset(bk_data, variant="bk")
+
+            repo_en = D2Repository(bk_data, locale="enUS")
+            weapons_en = repo_en.get_excel_table("weapons")
+            repo_ko = repo_en.with_locale("koKR")
+            fresh_ko = D2Repository(bk_data, locale="koKR")
+
+            self.assertIs(repo_en, repo_en.with_locale("enUS"))
+            self.assertEqual("koKR", repo_ko.locale)
+            self.assertEqual(fresh_ko.strings, repo_ko.strings)
+            self.assertEqual(fresh_ko.exact_strings, repo_ko.exact_strings)
+            self.assertEqual(fresh_ko.canonical_strings, repo_ko.canonical_strings)
+            self.assertEqual(fresh_ko.exact_canonical_strings, repo_ko.exact_canonical_strings)
+            self.assertEqual(fresh_ko.fallback_to_en_keys, repo_ko.fallback_to_en_keys)
+            self.assertIs(repo_ko.get_excel_table("weapons"), weapons_en)
+
+    def test_multilocale_build_runs_domain_analysis_once_and_emits_all_domain_locale_packs(self):
+        import d2lib.domain.areas as domain_areas
+        import d2lib.domain.bases as domain_bases
+        import d2lib.domain.catalog as domain_catalog
+        import d2lib.domain.drops as domain_drops
+        import d2lib.domain.items as domain_items
+        import d2lib.domain.mechanics as domain_mechanics
+        import d2lib.domain.mercenaries as domain_mercenaries
+        import d2lib.domain.misc as domain_misc
+        import d2lib.domain.monsters as domain_monsters
+        import d2lib.domain.recipes as domain_recipes
+        import d2lib.domain.references as domain_references
+        import d2lib.domain.skills as domain_skills
+
+        targets = [
+            ("d2lib.domain.bases.compare_bases", domain_bases.compare_bases),
+            ("d2lib.domain.items.compare_items", domain_items.compare_items),
+            ("d2lib.domain.misc.compare_misc", domain_misc.compare_misc),
+            ("d2lib.domain.mercenaries.compare_mercenaries", domain_mercenaries.compare_mercenaries),
+            ("d2lib.domain.monsters.compare_monsters", domain_monsters.compare_monsters),
+            ("d2lib.domain.areas.analyze_areas", domain_areas.analyze_areas),
+            ("d2lib.domain.mechanics.compare_mechanics", domain_mechanics.compare_mechanics),
+            ("d2lib.domain.drops.analyze_drop_weights", domain_drops.analyze_drop_weights),
+            ("d2lib.domain.drops.analyze_drop_sources", domain_drops.analyze_drop_sources),
+            ("d2lib.domain.skills.compare_skills", domain_skills.compare_skills),
+            ("d2lib.domain.recipes.normalize_recipes_report", domain_recipes.normalize_recipes_report),
+            ("d2lib.domain.references.normalize_references_report", domain_references.normalize_references_report),
+            ("d2lib.domain.catalog.build_catalog_report", domain_catalog.build_catalog_report),
+        ]
+        all_domains = (
+            "areas", "bases", "bestiary", "drops", "items", "mechanics",
+            "mercenaries", "misc", "recipes", "references", "skills",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk_data = os.path.join(tmp, "bk_data")
+            rt_data = os.path.join(tmp, "rt_data")
+            bt_data = os.path.join(tmp, "bt_data")
+            out_single = os.path.join(tmp, "wiki_single")
+            out_bt = os.path.join(tmp, "wiki_bt")
+            _seed_frozen_dataset(bk_data, variant="bk")
+            _seed_frozen_dataset(rt_data, variant="rt")
+            _seed_frozen_dataset(bt_data, variant="bt")
+
+            with ExitStack() as stack:
+                spies = [
+                    (name, stack.enter_context(patch(name, wraps=orig)))
+                    for name, orig in targets
+                ]
+                generate_wiki.run(
+                    item_db_dir=None,
+                    skill_tree_dir="",
+                    output_dir=out_single,
+                    game_data_dir=bk_data,
+                    retail_data_dir=rt_data,
+                    locales=["enUS", "koKR", "frFR"],
+                    locale_workers=2,
+                )
+                for name, mock_fn in spies:
+                    self.assertEqual(
+                        1,
+                        mock_fn.call_count,
+                        f"Expected single-pass call_count=1 for {name}, got {mock_fn.call_count}",
+                    )
+                    mock_fn.reset_mock()
+
+                generate_wiki.run(
+                    item_db_dir=None,
+                    skill_tree_dir="",
+                    output_dir=out_bt,
+                    game_data_dir=bk_data,
+                    retail_data_dir=rt_data,
+                    bt_data_dir=bt_data,
+                    locales=["enUS", "koKR", "frFR"],
+                    locale_workers=2,
+                )
+                for name, mock_fn in spies:
+                    self.assertEqual(
+                        2,
+                        mock_fn.call_count,
+                        f"Expected BT+Retail single-pass call_count=2 for {name}, got {mock_fn.call_count}",
+                    )
+
+            for loc in ("enUS", "koKR", "frFR"):
+                for domain in all_domains:
+                    pack_path = Path(out_bt, "assets", "locales", domain, f"{loc}.json")
+                    self.assertTrue(pack_path.is_file(), f"Missing domain locale pack: {pack_path}")
+                    parsed = json.loads(pack_path.read_text(encoding="utf-8"))
+                    self.assertIsInstance(parsed, dict, f"Expected JSON dict in {pack_path}")
 
 
 if __name__ == "__main__":

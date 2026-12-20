@@ -111,11 +111,15 @@ function loadBestiaryHarness(domainPayload) {
     },
   };
   context.window.document = context.document;
+  const commonCode = fs.readFileSync(
+    path.join(__dirname, "..", "scripts", "d2lib", "wiki_assets", "common.js"),
+    "utf8",
+  );
   const code = fs.readFileSync(
     path.join(__dirname, "..", "scripts", "d2lib", "wiki_assets", "bestiary.js"),
     "utf8",
   );
-  vm.runInNewContext(code, context);
+  vm.runInNewContext(`${commonCode}\n${code}`, context);
   return {
     elements,
     fetchCalls,

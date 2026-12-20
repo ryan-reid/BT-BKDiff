@@ -1,84 +1,71 @@
-{% set sections = page.sections | selectattr("comparison_rows", "defined") | list %}
-{% set reference_sections = page.sections | rejectattr("comparison_rows", "defined") | list %}
-{% set result_noun = t("affixes.noun_automagic" if page.slug == "automagic" else "affixes.noun_affixes") %}
-{% set gk = "references.group." ~ page.slug|replace("-", "_") %}
-{% set title_key = "references.group.affixes_cards.title" if page.title == "Affix Cards" else (gk ~ ".title") %}
-{% set page_title = t_or(title_key, page.title) %}
-{% set page_desc = t_or(gk ~ ".desc", page.description) %}
+{% set _slug = reference_slug|default(page.slug) %}
+{% set result_noun = t("affixes.noun_automagic" if _slug == "automagic" else "affixes.noun_affixes") %}
+{% set _gk = "references.group." ~ _slug|replace("-", "_") %}
+{% set _title_key = "references.group.affixes_cards.title" if page.title == "Affix Cards" else (_gk ~ ".title") %}
+{% set _page_title = t_or(_title_key, page.title) %}
+{% set _page_desc = t_or(_gk ~ ".desc", page.description) %}
+{% set _rcount = reference_row_count|default(0) %}
 
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("items.eyebrow") }}</span>
-  <h1>{{ page_title }}</h1>
-  <p class="hero-copy">{{ page_desc }}</p>
-  {% if page.slug == "affixes" %}
+  <span class="hero-eyebrow">{{ locale_slot(t("items.eyebrow"), "affixes.eyebrow") }}</span>
+  <h1>{{ locale_slot(_page_title, "affixes.cards_heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(_page_desc, "affixes.cards_subtitle") }}</p>
+  {% if _slug == "affixes" %}
   {% include "affix_view_toggle.html" %}
   {% endif %}
 </section>
 
-<section class="item-index-toolbar" aria-label="{{ t('affixes.search_aria', noun=result_noun) }}">
+<section class="item-index-toolbar" aria-label="{{ locale_slot(t('affixes.search_aria', noun=result_noun), 'affixes.search_aria') }}">
   <div class="toolbar" data-affix-index="{{ result_noun }}">
-    <input id="page-search" class="search-input" type="search" aria-label="{{ t('affixes.search_aria', noun=result_noun) }}" placeholder="{{ t('affixes.search_placeholder') }}" />
+    <input id="references-search" class="search-input" type="search" aria-label="{{ locale_slot(t('affixes.search_aria', noun=result_noun), 'affixes.search_input_aria') }}" placeholder="{{ locale_slot(t('affixes.search_placeholder'), 'affixes.search_placeholder') }}" />
   </div>
   <div class="results-bar">
-    <span class="count" id="item-result-count" role="status" aria-live="polite">{{ t("common.count_of_total", visible=affix_cards.values() | map("length") | sum, total=affix_cards.values() | map("length") | sum, noun=result_noun) }}</span>
-    <button type="button" class="filter-button" id="item-reset-filters">{{ t("common.reset_filters") }}</button>
+    <span class="count" id="item-result-count" role="status" aria-live="polite">{{ locale_slot(t("common.count_of_total", visible=_rcount, total=_rcount, noun=result_noun), "affixes.result_count") }}</span>
+    <button type="button" class="filter-button" id="item-reset-filters">{{ locale_slot(t("common.reset_filters"), "common.reset_filters") }}</button>
   </div>
 </section>
 
 <div class="index-layout">
-  <aside class="filters" aria-label="{{ t('affixes.filters_aria', title=page_title) }}">
+  <aside class="filters" aria-label="{{ locale_slot(t('affixes.filters_aria', title=_page_title), 'affixes.filters_aria') }}">
     <details class="item-filter-panel" open>
-      <summary>{{ t("affixes.filter_heading", noun=result_noun) }}</summary>
+      <summary>{{ locale_slot(t("affixes.filter_heading", noun=result_noun), "affixes.filter_heading") }}</summary>
       <div class="item-filter-controls">
-        {% if sections|length > 1 %}
+        <div class="filter-block" id="affix-family-filter-block"{% if _slug == "automagic" %} hidden{% endif %}></div>
         <div class="filter-block">
-          <h2 class="filter-heading">{{ t("affixes.affix_type") }}</h2>
-          {% for section in sections %}
-          <label class="facet">
-            <input type="checkbox" checked data-filter-family="{{ section.table }}">
-            {{ t("affixes.prefixes") if section.table == "magicprefix" else t("affixes.suffixes") }}
-            <span class="tally">{{ affix_cards[section.table]|length }}</span>
-          </label>
-          {% endfor %}
-        </div>
-        {% endif %}
-        <div class="filter-block">
-          <h2 class="filter-heading" id="affix-item-type-label">{{ t("items.item_type") }}</h2>
+          <h2 class="filter-heading" id="affix-item-type-label">{{ locale_slot(t("items.item_type"), "affixes.item_type_heading") }}</h2>
           <select id="affix-item-type-filter" class="filter-select" aria-labelledby="affix-item-type-label" aria-describedby="affix-item-type-help">
-            <option value="all">{{ t("affixes.all_item_types") }}</option>
-            {% for code, label in affix_item_types %}
-            <option value="{{ code }}">{{ label }}</option>
-            {% endfor %}
+            <option value="all">{{ locale_slot(t("affixes.all_item_types"), "affixes.all_item_types") }}</option>
           </select>
-          <p id="affix-item-type-help" class="muted">{{ t("affixes.item_type_help") }}</p>
+          <p id="affix-item-type-help" class="muted">{{ locale_slot(t("affixes.item_type_help"), "affixes.item_type_help") }}</p>
         </div>
         <div class="filter-block">
-          <h2 class="filter-heading">{{ t("affixes.item_quality") }}</h2>
-          <label class="facet"><input type="checkbox" id="affix-rare-filter"> {{ t("affixes.can_roll_rares_in", new_label=new_label) }}</label>
+          <h2 class="filter-heading">{{ locale_slot(t("affixes.item_quality"), "affixes.item_quality") }}</h2>
+          <label class="facet"><input type="checkbox" id="affix-rare-filter"> {{ locale_slot(t("affixes.can_roll_rares_in", new_label=new_label), "affixes.can_roll_rares_in") }}</label>
         </div>
         <div class="filter-block">
-          <h2 class="filter-heading">{{ t("affixes.comparison") }}</h2>
-          <label class="facet"><input type="checkbox" id="affix-changes-filter"> {{ t("affixes.changes_only") }}</label>
-          <label class="facet"><input type="checkbox" id="affix-disabled-filter"> {{ t("affixes.show_disabled") }}</label>
+          <h2 class="filter-heading">{{ locale_slot(t("affixes.comparison"), "affixes.comparison") }}</h2>
+          <label class="facet"><input type="checkbox" id="affix-changes-filter"> {{ locale_slot(t("affixes.changes_only"), "affixes.changes_only") }}</label>
+          <label class="facet"><input type="checkbox" id="affix-disabled-filter"> {{ locale_slot(t("affixes.show_disabled"), "affixes.show_disabled") }}</label>
         </div>
       </div>
     </details>
   </aside>
 
-  <section class="affix-results" aria-label="{{ t('affixes.results_aria', title=page_title) }}">
-    <p id="item-empty-message" class="muted" hidden>{{ t("affixes.empty", noun=result_noun) }}</p>
-    <div id="item-index-root" style="display:grid;gap:32px">
-      {% with item_entries = affix_cards %}
-      {% include "item_index_cards.html" %}
-      {% endwith %}
+  <section class="affix-results" aria-label="{{ locale_slot(t('affixes.results_aria', title=_page_title), 'affixes.results_aria') }}">
+    <p id="item-empty-message" class="muted" hidden>{{ locale_slot(t("affixes.empty", noun=result_noun), "affixes.empty") }}</p>
+    <div
+      id="references-root"
+      style="display:grid;gap:32px"
+      data-references-url="{{ site_root }}{{ references_data_url|default('data/references.json') }}"
+      data-references-strings-root="{{ asset_root|default(site_root) }}assets/locales/references/"
+      data-reference-mode="affix_cards"
+      data-reference-slug="{{ _slug }}"
+      data-site-root="{{ site_root }}"
+      data-old-label="{{ old_label|e }}"
+      data-new-label="{{ new_label|e }}"
+    >
+      <p class="muted">{{ locale_slot(t_or("references.loading", "Loading references..."), "references.loading") }}</p>
     </div>
   </section>
 </div>
-
-{% if reference_sections %}
-<section class="content-section affix-reference" aria-label="{{ t('affixes.other_modifiers_aria') }}">
-  {% for section in reference_sections %}
-    {{ reference_section(section) }}
-  {% endfor %}
-</section>
-{% endif %}
+<section id="affix-other-modifiers-root" class="content-section affix-reference" aria-label="{{ locale_slot(t('affixes.other_modifiers_aria'), 'affixes.other_modifiers_aria') }}" hidden></section>
