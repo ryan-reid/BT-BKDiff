@@ -5,7 +5,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from d2lib.game_math import FRAMES_PER_SECOND
-from d2lib.services.skill_procs import _effective_missile_src_damage
+from d2lib.domain.skill_procs import _effective_missile_src_damage
 from d2lib.skill_engine import (
     FIXED_POINT_SCALE,
     FROZEN_ORB_DEFAULT_ANGLE_STEP,

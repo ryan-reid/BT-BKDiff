@@ -18,9 +18,6 @@
     return Object.prototype.hasOwnProperty.call(i18n, key) && i18n[key] ? String(i18n[key]) : String(fallback);
   }
 
-  const dialog = document.querySelector('#item-revisions-dialog');
-  if (!dialog || typeof dialog.showModal !== 'function') return;
-  document.documentElement.classList.add('has-item-revisions');
   const eventFallbacks = {
     current: 'Current build',
     changed: 'Updated',
@@ -35,6 +32,12 @@
   function eventLabel(kind) {
     return tUi(`history.event.${kind}`, eventFallbacks[kind] || kind.replaceAll('_', ' '));
   }
+  if (typeof window !== 'undefined') {
+    window.WikiHistory = { eventLabel };
+  }
+  const dialog = document.querySelector('#item-revisions-dialog');
+  if (!dialog || typeof dialog.showModal !== 'function') return;
+  document.documentElement.classList.add('has-item-revisions');
   const select = dialog.querySelector('#item-revision-select');
   const content = dialog.querySelector('#item-revision-content');
   const meta = dialog.querySelector('#item-revision-meta');

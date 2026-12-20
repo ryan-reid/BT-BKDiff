@@ -1,99 +1,33 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t("misc.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("misc.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_misc %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
-  <p class="hero-eyebrow">{{ t("misc.eyebrow") }}</p>
-  <h1>{{ t("misc.heading") }}</h1>
-  <p class="hero-copy">{{ t("misc.subtitle") }}</p>
+  <p class="hero-eyebrow">{{ locale_slot(t("misc.eyebrow"), "misc.eyebrow") }}</p>
+  <h1>{{ locale_slot(t("misc.heading"), "misc.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("misc.subtitle"), "misc.subtitle") }}</p>
 </section>
 
 <section class="content-section">
-  <input id="page-search" class="search-input" type="search" placeholder="{{ t('misc.search_placeholder') }}" />
+  <input
+    id="misc-search"
+    class="search-input"
+    type="search"
+    aria-label="{{ locale_slot(t('misc.search_placeholder'), 'misc.search_aria') }}"
+    placeholder="{{ locale_slot(t('misc.search_placeholder'), 'misc.search_placeholder') }}"
+  />
 
-  <div class="guide-card-grid">
-    {% for group in groups %}
-    {% set group_anchor = group.anchor|default((group.category_key|default(group.category))|slugify) %}
-    <a class="guide-card" href="#{{ group_anchor }}" data-search="{{ group.category }} {{ group.summary }} {{ group.source_categories|join(' ') }}">
-      <span class="guide-card-kicker">{{ t("common.entries_count", count=group.members|length) }}</span>
-      <h2>{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
-      <p>{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
-    </a>
-    {% endfor %}
-  </div>
-  
-  <div class="misc-groups">
-    {% for group in groups %}
-    {% set group_anchor = group.anchor|default((group.category_key|default(group.category))|slugify) %}
-    <div id="{{ group_anchor }}" class="misc-group-section" data-search="{{ group.category }} {{ group.summary }} {{ group.source_categories|join(' ') }}">
-      <div class="group-heading">
-        <div>
-          <p class="group-kicker">{{ t("common.items_count", count=group.members|length) }}</p>
-          <h2 class="group-title">{{ t_or('misc.group.' ~ group.category_key ~ '.title', group.category) }}</h2>
-          <p class="group-summary">{{ t_or('misc.group.' ~ group.category_key ~ '.summary', group.summary) }}</p>
-        </div>
-        <div class="group-counts">
-          <strong>{{ group.members|length }}</strong>
-          <span>{{ t("common.entries_word") }}</span>
-        </div>
-      </div>
-      
-      <div class="table-wrap">
-        <table class="misc-table">
-          <thead>
-            <tr>
-              <th>{{ t("misc.th_item") }}</th>
-              <th>{{ t("misc.th_details") }}</th>
-              <th>{{ t("misc.th_stack") }}</th>
-              <th>{{ t("misc.th_description") }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for item in group.members %}
-            <tr data-search="{{ item.name }} {{ item.code }} {{ item.description }} {{ item.status }} {% for slot, effects in item.socket_effects.items() %}{{ slot }} {{ effects|join(' ') }} {% endfor %}">
-              <td class="misc-name-cell">
-                {% if item.icon_src %}
-                <img class="wiki-item-icon misc-item-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ item.name }}" width="38" height="50" loading="lazy" decoding="async" />
-                {% endif %}
-                <strong>{{ item.name }}</strong><br/>
-                <small class="code-text">{{ item.code }}</small>
-                {% if item.status == "added" %}
-                <span class="item-card-status is-added">{{ t("status.mod_only", new_label=new_label) }}</span>
-                {% elif item.status == "modified" %}
-                <span class="item-card-status is-modified">{{ t("status.changed") }}</span>
-                {% endif %}
-              </td>
-              <td>
-                {{ t("misc.level_line", level=item.level) }}<br/>
-                {{ t("misc.required_line", level=item.level_req) }}<br/>
-                {{ t("misc.gold_line", cost=item.cost) }}
-              </td>
-              <td>
-                {% if item.stackable %}
-                  {{ t("misc.max_line", max_stack=item.max_stack) }}
-                {% else %}
-                  <span class="text-muted">—</span>
-                {% endif %}
-              </td>
-              <td class="misc-desc-cell">
-                {{ item.description }}
-                {% if item.socket_effects %}
-                <div class="socket-effect-list">
-                  {% for slot, effects in item.socket_effects.items() %}
-                  <div><strong>{{ slot }}</strong>: {{ effects|join('; ') }}</div>
-                  {% endfor %}
-                </div>
-                {% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-    {% endfor %}
+  <div
+    id="misc-root"
+    data-misc-url="{{ site_root }}data/misc.json"
+    data-misc-strings-root="{{ asset_root|default(site_root) }}assets/locales/misc/"
+    data-new-label="{{ new_label|e }}"
+  >
+    <p class="muted">{{ locale_slot(t_or("misc.loading", "Loading materials..."), "misc.loading") }}</p>
   </div>
 </section>
+<script id="misc-strings" type="application/json">{{ misc_strings_json|default('{}')|safe }}</script>
 {% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/misc.js?v=20261212-misc1" defer></script>{% endblock %}

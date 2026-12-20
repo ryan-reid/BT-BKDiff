@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "history.html" import item_history with context %}
 
 {% block title %}{{ locale_slot(t("bases.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_bases %} class="is-active"{% endblock %}
@@ -12,8 +11,8 @@
 </section>
 
 <section class="content-section">
-  <div class="base-filter-toolbar" data-base-filters>
-    <input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('bases.search_placeholder'), "base-filters.bases.search_placeholder") }}" />
+  <div class="base-filter-toolbar" data-bases-toolbar>
+    <input id="bases-search" class="search-input" type="search" placeholder="{{ locale_slot(t('bases.search_placeholder'), "base-filters.bases.search_placeholder") }}" />
     <div class="filter-row">
       <label>
         <span>{{ locale_slot(t("bases.group"), "base-filters.bases.group") }}</span>
@@ -91,90 +90,21 @@
     </div>
     <div class="filter-check-row">
       <label><input id="base-two-handed-filter" type="checkbox" /> {{ locale_slot(t("bases.two_handed"), "base-filters.bases.two_handed") }}</label>
-      <span class="muted"><strong id="base-result-count">{{ families|length }}</strong> {{ locale_slot(t("bases.families_word"), "base-filters.bases.families_word") }}</span>
+      <span class="muted"><strong id="base-result-count">{{ base_family_count|default(0) }}</strong> {{ locale_slot(t("bases.families_word"), "base-filters.bases.families_word") }}</span>
     </div>
   </div>
-  
+
   <p class="muted">{{ locale_slot(t("bases.note"), "base-filters.bases.note") }}</p>
   <p id="base-runeword-notice" class="muted" hidden>{{ locale_slot(t("bases.runeword_notice"), "base-filters.bases.runeword_notice") }} <a href="{{ site_root }}bases/">{{ locale_slot(t("bases.clear_runeword_filter"), "base-filters.bases.clear_runeword_filter") }}</a></p>
-  <div class="family-list">
-    {% for family in families %}
-    {% set family_id = (family.group_key|default(''), family.members[0].code if family.members else '', loop.index0) %}
-    <div class="family-container" 
-         data-search="{{ family.search_text }}"
-         data-base-group="{{ family.group_key or family.group|lower }}"
-         data-base-classes="{{ (family.class_codes or family.class_tags)|join(' ') }}">
-      <div class="family-header-bar">
-        <h2>{{ locale_slot(family.name, "base.family.name", family_id) }}</h2>
-        <p class="muted">{{ locale_slot(family.summary, "base.family.summary", family_id) }}</p>
-      </div>
-
-      <div class="family-items-grid">
-        {% for item in family.members %}
-        {% set comp = item.comparison %}
-        {% set item_id = (family_id, item.code, loop.index0) %}
-        <div class="base-item-card tier-{{ item.tier_key or item.tier|lower }}"
-             data-search="{{ item.name }} {{ item.type }} {{ item.tier }} {{ item.tier_key }} {{ item.class_restriction }} {{ item.staffmod_class }} {{ item.magic_level }} {{ item.speed }} {{ item.inherent_stats|join(' ') }} {{ item.auto_prefix_summary|join(' ') }} {{ item.quality_bonus_summary|join(' ') }}"
-             data-loot-category="{{ item.loot_category_key or item.loot_category }}"
-             data-type-codes="{{ item.type_codes|join('|') }}"
-             data-tier="{{ item.tier_key or item.tier|lower }}"
-             data-max-sockets="{{ item.sockets }}"
-             data-two-handed="{{ '1' if item.two_handed_only else '0' }}"
-             data-speed="{{ item.speed if item.defense_min is none else '' }}"
-             data-roll-search="{{ locale_slot(item.inherent_stats|join(' ') ~ ' ' ~ item.auto_prefix_summary|join(' ') ~ ' ' ~ item.quality_bonus_summary|join(' '), "base.roll-search", item_id) }}">
-          
-          <div class="sp-head">
-            {% if item.icon_src %}
-            <img class="set-th-icon" src="{{ asset_root|default(site_root) }}{{ item.icon_src }}" alt="{{ locale_slot(item.name, "base.alt", item_id) }}" width="30" height="40" loading="lazy" decoding="async" />
-            {% endif %}
-            <div style="min-width:0;flex:1">
-              <span class="set-th-name">{{ locale_slot(item.name, "base.name", item_id) }}</span>
-              <span class="set-th-meta">{{ locale_slot(item.type ~ (" - " ~ t("bases.sockets_exact_singular" if item.sockets == 1 else "bases.sockets_exact_plural", count=item.sockets) if item.sockets else ""), "base.type-line", item_id) }}</span>
-              <p class="set-th-meta">{{ locale_slot(t("bases.category_line", category=item.loot_category), "base.category-line", item_id) }}<br>{{ locale_slot(t("bases.runeword_classes_line", classes=item.type_categories|join(', ')), "base.type-categories", item_id) }}</p>
-              <div class="base-tag-list">
-              <span class="badge badge-{{ item.tier_key or item.tier|lower }}">{{ locale_slot(item.tier, "base.item-tier", item_id) }}</span>
-              {% if item.class_restriction %}
-              <span class="base-tag">{{ locale_slot(t("bases.class_only", cls=item.class_restriction), "base.item-class", item_id) }}</span>
-              {% endif %}
-              {% if item.two_handed_only %}
-              <span class="base-tag">{{ locale_slot(t("bases.two_handed_tag"), "base.two-handed", item_id) }}</span>
-              {% endif %}
-              {% if item.staffmod_class %}
-              <span class="base-tag">{{ locale_slot(t("bases.class_skills", cls=item.staffmod_class), "base.staffmod-class", item_id) }}</span>
-              {% endif %}
-              {% if item.magic_level %}
-              <span class="base-tag" title="{{ locale_slot(t('bases.affix_level_bonus_title'), 'base.affix-title', item_id) }}">{{ locale_slot(t("bases.affix_level_bonus", level=item.magic_level), "base.affix-level", item_id) }}</span>
-              {% endif %}
-              </div>
-            </div>
-          </div>
-
-          {{ item_history(item.history, item_id) }}
-          <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
-
-          {% for row in comp.stat_rows %}
-          {% set label = t_stat(row) %}
-          <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, "old", always_label=true, status=row.status), "base.stat", item_id, row.key|default(""), loop.index0, "old", kind="html") }}</span>
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, "new", always_label=true, status=row.status), "base.stat", item_id, row.key|default(""), loop.index0, "new", kind="html") }}</span>
-          </div>
-          {% endfor %}
-
-          {% if comp.property_rows %}
-          <div class="sp-sep">{{ locale_slot(t("common.properties"), "base.properties", item_id) }}</div>
-          {% for row in comp.property_rows %}
-          {% set label = t_stat(row) %}
-          <div class="sp-row">
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.old, row.new, "old", status=row.status), "base.property", item_id, row.key|default(""), loop.index0, "old", kind="html") }}</span>
-            <span class="sp-cell is-{{ row.status }}">{{ locale_slot(comparison_cell_content(label, row.new, row.old, "new", status=row.status), "base.property", item_id, row.key|default(""), loop.index0, "new", kind="html") }}</span>
-          </div>
-          {% endfor %}
-          {% endif %}
-        </div>
-        {% endfor %}
-      </div>
-    </div>
-    {% endfor %}
-  </div>
+  <div
+    id="bases-root"
+    class="family-list"
+    data-bases-url="{{ site_root }}data/bases.json"
+    data-bases-strings-root="{{ asset_root|default(site_root) }}assets/locales/bases/"
+    data-new-label="{{ new_label|e }}"
+    data-old-label="{{ old_label|e }}"
+  ></div>
 </section>
+<script id="bases-strings" type="application/json">{{ bases_strings_json|default('{}')|safe }}</script>
 {% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/bases.js?v=20261213-bases1" defer></script>{% endblock %}
