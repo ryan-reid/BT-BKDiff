@@ -105,6 +105,28 @@ def load_references_tables(
     )
 
 
+def load_reference_item_type_rows(
+    repo: Optional[D2RepositoryProtocol],
+) -> Tuple[Tuple[str, ...], Tuple[Tuple[str, str], ...]]:
+    """Return ``(itemtype_codes, non_quest_base_type_namestrs)`` for localized type-name lookup."""
+    if repo is None:
+        return (), ()
+    codes = tuple(
+        str(row["Code"])
+        for row in safe_excel_table(repo, "itemtypes")
+        if row.get("Code")
+    )
+    base_rows: List[Tuple[str, str]] = []
+    for table in ("misc", "armor", "weapons"):
+        for row in safe_excel_table(repo, table):
+            if row.get("quest") not in (None, "", "0"):
+                continue
+            code = str(row.get("type", "") or "")
+            if code:
+                base_rows.append((code, str(row.get("namestr", "") or "")))
+    return codes, tuple(base_rows)
+
+
 def resolve_references_strings(
     repo: Optional[D2RepositoryProtocol],
     string_keys: Iterable[str],

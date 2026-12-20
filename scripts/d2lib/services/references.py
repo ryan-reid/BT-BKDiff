@@ -122,6 +122,8 @@ class ReferenceAnalyzerService:
         self._monstats_by_ex: Dict[str, str] = {}
         self._monstats_by_prop: Dict[str, str] = {}
         self._base_item_by_code: Dict[str, str] = {}
+        self._item_type_names_cache: Optional[Dict[str, str]] = None
+        self._affix_groups_cache: Dict[str, Dict[str, Tuple[str, List[AffixTier]]]] = {}
         self._build_reference_lookups()
 
     def _build_reference_lookups(self) -> None:
@@ -163,15 +165,38 @@ class ReferenceAnalyzerService:
         self,
         available_tables: Optional[Iterable[str]] = None,
         baseline: Optional[ReferenceAnalyzerService] = None,
+        *,
+        skip_comparison_section_rows: bool = False,
+        precomputed_pages: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> List[Dict[str, Any]]:
         available = set(available_tables or [])
         pages: List[Dict[str, Any]] = []
+        comparison_tables = {"magicprefix", "magicsuffix", "automagic"}
         for group in REFERENCE_GROUPS:
-            sections = [self._section(config) for config in group["tables"]]
-            if baseline is not None:
-                for section in sections:
-                    if section["table"] in {"magicprefix", "magicsuffix", "automagic"}:
-                        section["comparison_rows"] = self._compare_affixes(section["table"], baseline)
+            slug = group["slug"]
+            if precomputed_pages is not None and slug in precomputed_pages:
+                has_comp = any(cfg["name"] in comparison_tables for cfg in group["tables"])
+                if not has_comp or baseline is None:
+                    pages.append(precomputed_pages[slug])
+                    continue
+            sections: List[Dict[str, Any]] = []
+            for config in group["tables"]:
+                if (
+                    baseline is not None
+                    and skip_comparison_section_rows
+                    and config["name"] in comparison_tables
+                ):
+                    section: Dict[str, Any] = {
+                        "table": config["name"],
+                        "title": config["title"],
+                        "row_count": len(self.repo.get_excel_table(config["name"])),
+                        "rows": [],
+                    }
+                else:
+                    section = self._section(config)
+                if baseline is not None and config["name"] in comparison_tables:
+                    section["comparison_rows"] = self._compare_affixes(config["name"], baseline)
+                sections.append(section)
             row_count = sum(section["row_count"] for section in sections)
             present_tables = [
                 section["table"]
@@ -180,7 +205,7 @@ class ReferenceAnalyzerService:
             ]
             pages.append(
                 {
-                    "slug": group["slug"],
+                    "slug": slug,
                     "title": group["title"],
                     "description": group["description"],
                     "sections": sections,
@@ -255,6 +280,8 @@ class ReferenceAnalyzerService:
         return [row for _, row in sorted(rows, key=lambda pair: pair[0])]
 
     def _item_type_names(self) -> Dict[str, str]:
+        if self._item_type_names_cache is not None:
+            return self._item_type_names_cache
         from d2lib.services.item_types import ItemTypeTaxonomy, is_loot_filter_shorthand
 
         taxonomy = ItemTypeTaxonomy(self.repo)
@@ -284,6 +311,7 @@ class ReferenceAnalyzerService:
                 candidate = next(iter(display_names))
                 if not is_loot_filter_shorthand(candidate):
                     names[code] = candidate
+        self._item_type_names_cache = names
         return names
 
     def affix_groups(
@@ -292,6 +320,9 @@ class ReferenceAnalyzerService:
         item_types: Optional[Dict[str, str]] = None,
         class_names: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Tuple[str, List[AffixTier]]]:
+        use_cache = item_types is None and class_names is None
+        if use_cache and table in self._affix_groups_cache:
+            return self._affix_groups_cache[table]
         if item_types is None:
             item_types = self._item_type_names()
         resolved_classes = self.class_names if class_names is None else class_names
@@ -376,6 +407,8 @@ class ReferenceAnalyzerService:
                 tuple(property_details), excludes_labels, tuple(setting_entries),
                 property_signatures, tuple(setting_signatures),
             ))
+        if use_cache:
+            self._affix_groups_cache[table] = groups
         return groups
 
     def build_coverage(

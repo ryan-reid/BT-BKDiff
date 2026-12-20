@@ -12,12 +12,22 @@ from d2lib.models import CubeRecipeGroupDTO
 from d2lib.repository import D2Repository
 from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups
-from d2lib.services.skills import SkillAnalyzerService
 from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG
 from d2lib.wiki.builders import ItemIconExporter
 from d2lib.wiki.history_cache import WikiHistoryCollector
-from d2lib.wiki.history_comparison import write_history_comparisons
+from d2lib.wiki.history_comparison import (
+    HistoryAnalysisBundle,
+    analyze_history_comparisons,
+    emit_history_revision_files,
+    resolve_history_strings,
+)
 from d2lib.wiki.i18n import WikiTranslator
+from d2lib.wiki.overlay_templates import (
+    OverlayTemplateCatalog,
+    record_recipes_templates,
+    record_references_templates,
+    resolve_overlay_templates,
+)
 from d2lib.wiki.publication import WikiSiteDTO, WikiSiteRecordingWriter, empty_wiki_site
 from d2lib.wiki.renderers import HtmlWikiRenderer, WikiPublisher
 from d2lib.wiki.routes import REPORT_SOURCES, WikiRoutes
@@ -59,6 +69,8 @@ class _CanonicalWikiAnalysis:
     history_collector: WikiHistoryCollector
     history_artifact: Dict[str, Any]
     history_aliases: Dict[str, Any]
+    history_bundle: Optional[HistoryAnalysisBundle]
+    canon_bk_resolver: Any
     bases_report: Any
     base_comparison_rows_by_code: Dict[str, Any]
     items_report: Any
@@ -71,14 +83,17 @@ class _CanonicalWikiAnalysis:
     drop_sources_report: Any
     skills_report: Any
     classic_eff_labels: Dict[str, str]
+    classic_eff_label_specs: Tuple[Tuple[str, str, str, str], ...]
     recipes_report: Any
     canon_recipe_groups: List[CubeRecipeGroupDTO]
     canon_recipe_pages: Dict[str, Any]
+    recipes_templates: OverlayTemplateCatalog
     references_report: Any
     available_excel_tables: List[str]
     canon_ref_pages: List[Dict[str, Any]]
     canon_ref_coverage: Dict[str, Any]
     canon_ref_cards: Dict[str, Dict[str, Any]]
+    references_templates: OverlayTemplateCatalog
     report_entries: List[Dict[str, str]]
     rune_icons: Dict[str, str]
 
@@ -101,6 +116,8 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
         shared_revisions: Optional[dict] = None,
+        shared_history: Optional[dict] = None,
+        multi_locale: bool = False,
     ):
         self.item_db_dir = item_db_dir
         self.skill_tree_dir = skill_tree_dir
@@ -117,6 +134,8 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         self._provided_repo = repo
         self._provided_retail_repo = retail_repo
         self._shared_revisions = shared_revisions
+        self._shared_history = shared_history
+        self.multi_locale = bool(multi_locale)
         self._icon_exporter: Optional[ItemIconExporter] = None
         self.site: WikiSiteDTO = empty_wiki_site(
             old_label,
@@ -178,9 +197,20 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         from d2lib.data.history import load_history_config
         from d2lib.domain.history import summarize_history_artifact
 
-        history_config = load_history_config(Path(REPO_ROOT, "data", "item-history.json"))
-        history_collector = WikiHistoryCollector(self.game_data_dir, Path(REPO_ROOT, ".cache", "item-history"), history_config)
-        self._history = history_collector.collect()
+        history_cfg_path = Path(REPO_ROOT, "data", "item-history.json")
+        history_cache_key = (os.path.normpath(self.game_data_dir), str(history_cfg_path))
+        if self._shared_history is not None and history_cache_key in self._shared_history:
+            history_config, history_collector, self._history = self._shared_history[history_cache_key]
+        else:
+            history_config = load_history_config(history_cfg_path)
+            history_collector = WikiHistoryCollector(
+                self.game_data_dir,
+                Path(REPO_ROOT, ".cache", "item-history"),
+                history_config,
+            )
+            self._history = history_collector.collect()
+            if self._shared_history is not None:
+                self._shared_history[history_cache_key] = (history_config, history_collector, self._history)
         self._history_aliases = history_config.get("aliases", {})
         self.writer.write_text("data/item-history.json", json.dumps(self._history, ensure_ascii=True))
         self.writer.write_text(
@@ -197,7 +227,7 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         areas_report = self._analyze_areas_report()
         mechanics_report = self._analyze_mechanics_report()
         drop_weights_report, drop_sources_report = self._analyze_drops_reports()
-        skills_report, classic_eff_labels = self._analyze_skills_report()
+        skills_report, classic_eff_labels, classic_eff_label_specs = self._analyze_skills_report()
         recipes_report, canon_recipe_groups, canon_recipe_pages = self._analyze_recipes_report()
         (
             references_report,
@@ -206,6 +236,31 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             canon_ref_coverage,
             canon_ref_cards,
         ) = self._analyze_references_report()
+
+        # Record locale-neutral overlay templates once during canonical build so
+        # secondary locales run zero legacy service calls.
+        from d2lib.domain.references import CORE_RAW_TABLE_COVERAGE
+
+        recipes_templates = record_recipes_templates(
+            self._repo,
+            self._retail_repo,
+            self._item_data.resolver,
+            self._taxonomy,
+            canon_recipe_pages,
+            canon_recipe_groups,
+        )
+        references_templates = record_references_templates(
+            self._repo,
+            self._retail_repo,
+            self._item_data.resolver,
+            self._retail_item_data.resolver,
+            available_excel_tables,
+            canon_ref_pages,
+            canon_ref_coverage,
+            canon_ref_cards,
+            self._translator,
+            CORE_RAW_TABLE_COVERAGE,
+        )
 
         # 2. Resolve primary-locale strings and history links.
         bases_strings, history_base_groups, base_history_by_code = self._resolve_bases_slice(bases_report)
@@ -219,11 +274,48 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         )
         skills_strings = self._resolve_skills_strings(skills_report, classic_eff_labels)
 
-        write_history_comparisons(
-            history_collector, self._history, self._repo, history_items_by_family, history_base_groups,
-            history_misc_groups, self.writer, self.old_label, new_label=self.new_label,
+        history_bundle = analyze_history_comparisons(
+            history_collector,
+            self._history,
+            self._repo,
+            history_items_by_family,
+            history_base_groups,
+            history_misc_groups,
+            new_label=self.new_label,
             shared=self._shared_revisions,
         )
+        emit_history_revision_files(
+            history_bundle,
+            history_collector,
+            self._history,
+            history_items_by_family,
+            history_base_groups,
+            history_misc_groups,
+            self.writer,
+            multi_locale=self.multi_locale,
+            locale=self.locale,
+            emit_files=(self.emit_shared_assets if self.multi_locale else True),
+        )
+        hist_str_key = ("history_strings", self.locale, id(history_bundle))
+        if self._shared_history is not None and hist_str_key in self._shared_history:
+            history_strings = self._shared_history[hist_str_key]
+        else:
+            history_strings = resolve_history_strings(
+                self._repo,
+                history_bundle,
+                self._translator,
+                resolver=self._item_data.resolver,
+                taxonomy=self._taxonomy,
+                fallback_repos=(self._retail_repo,),
+            )
+            if self._shared_history is not None:
+                self._shared_history[hist_str_key] = history_strings
+        self.site.setdefault("domain_strings", {})["history"] = history_strings
+        if self.emit_shared_assets:
+            self.writer.write_text(
+                f"assets/locales/history/{self.locale}.json",
+                json.dumps(history_strings, ensure_ascii=False),
+            )
 
         # 3. Emit assets, data/*.json, domain string packs, and pages.
         self._write_assets()
@@ -273,6 +365,8 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             history_collector=history_collector,
             history_artifact=self._history,
             history_aliases=self._history_aliases,
+            history_bundle=history_bundle,
+            canon_bk_resolver=self._item_data.resolver,
             bases_report=bases_report,
             base_comparison_rows_by_code=base_comparison_rows_by_code,
             items_report=items_report,
@@ -285,20 +379,28 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             drop_sources_report=drop_sources_report,
             skills_report=skills_report,
             classic_eff_labels=classic_eff_labels,
+            classic_eff_label_specs=classic_eff_label_specs,
             recipes_report=recipes_report,
             canon_recipe_groups=canon_recipe_groups,
             canon_recipe_pages=canon_recipe_pages,
+            recipes_templates=recipes_templates,
             references_report=references_report,
             available_excel_tables=available_excel_tables,
             canon_ref_pages=canon_ref_pages,
             canon_ref_coverage=canon_ref_coverage,
             canon_ref_cards=canon_ref_cards,
+            references_templates=references_templates,
             report_entries=report_entries,
             rune_icons=rune_icons,
         )
         return self.site, canonical
 
-    def build_locale_overlay(self, canonical: _CanonicalWikiAnalysis) -> WikiSiteDTO:
+    def build_locale_overlay(
+        self,
+        canonical: _CanonicalWikiAnalysis,
+        *,
+        shared_bk_overlay: Optional[Dict[str, Any]] = None,
+    ) -> WikiSiteDTO:
         """Resolve strings and slotted page contexts for a secondary locale without re-running analysis."""
         if (
             self._provided_repo is None
@@ -320,48 +422,78 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         )
         self._history = canonical.history_artifact
         self._history_aliases = canonical.history_aliases
-        has_history_items = bool(canonical.history_artifact.get("items"))
 
-        bases_strings, history_base_groups, base_history_by_code = self._resolve_bases_slice(
-            canonical.bases_report, include_history=has_history_items,
+        bases_strings, _, base_history_by_code = self._resolve_bases_slice(
+            canonical.bases_report, include_history=False,
         )
-        items_strings, history_items_by_family, item_history_by_id = self._resolve_items_slice(
-            canonical.items_report, include_history=has_history_items,
+        items_strings, _, item_history_by_id = self._resolve_items_slice(
+            canonical.items_report, include_history=False,
         )
-        misc_strings, history_misc_groups, gem_history_by_code = self._resolve_misc_slice(
-            canonical.misc_report, include_history=has_history_items,
+        misc_strings, _, gem_history_by_code = self._resolve_misc_slice(
+            canonical.misc_report, include_history=False,
         )
-        recipes_strings, recipe_groups, recipe_pages_data = self._resolve_recipes_overlay(
-            canonical.recipes_report, canonical.canon_recipe_groups, canonical.canon_recipe_pages,
-        )
-        references_strings, reference_pages, reference_coverage, reference_card_bundles = self._resolve_references_overlay(
-            canonical.references_report,
-            canonical.available_excel_tables,
-            canonical.canon_ref_pages,
-            canonical.canon_ref_coverage,
-            canonical.canon_ref_cards,
+        atom_cache = (
+            shared_bk_overlay.setdefault("resolved_atoms", {})
+            if shared_bk_overlay is not None
+            else None
         )
         if self.locale == canonical.repo_primary.locale:
+            recipes_strings = dict(canonical.recipes_report.canonical_strings)
+            references_strings = dict(canonical.references_report.canonical_strings)
             classic_eff_labels = canonical.classic_eff_labels
-        elif self._repo is not None:
-            _, classic_eff_labels = SkillAnalyzerService(self._repo, self_only=True).extract_classic_effects_and_labels()
+            classic_eff_label_specs: Tuple[Tuple[str, str, str, str], ...] = ()
         else:
-            classic_eff_labels = {}
-        skills_strings = self._resolve_skills_strings(canonical.skills_report, classic_eff_labels)
-
-        if has_history_items:
-            write_history_comparisons(
-                canonical.history_collector,
-                canonical.history_artifact,
-                self._repo,
-                history_items_by_family,
-                history_base_groups,
-                history_misc_groups,
-                self.writer,
-                self.old_label,
-                new_label=self.new_label,
-                shared=self._shared_revisions,
+            recipes_strings = resolve_overlay_templates(
+                canonical.recipes_templates,
+                canonical.recipes_report.canonical_strings,
+                bk_repo=self._repo,
+                retail_repo=self._retail_repo,
+                bk_resolver=self._item_data.resolver,
+                retail_resolver=self._retail_item_data.resolver,
+                bk_taxonomy=self._taxonomy,
+                retail_taxonomy=self._retail_item_data.taxonomy,
+                translator=self._translator,
+                shared_atom_cache=atom_cache,
             )
+            references_strings = resolve_overlay_templates(
+                canonical.references_templates,
+                canonical.references_report.canonical_strings,
+                bk_repo=self._repo,
+                retail_repo=self._retail_repo,
+                bk_resolver=self._item_data.resolver,
+                retail_resolver=self._retail_item_data.resolver,
+                bk_taxonomy=self._taxonomy,
+                retail_taxonomy=self._retail_item_data.taxonomy,
+                translator=self._translator,
+                shared_atom_cache=atom_cache,
+            )
+            classic_eff_labels = {}
+            classic_eff_label_specs = canonical.classic_eff_label_specs
+        recipe_groups = canonical.canon_recipe_groups
+        recipe_pages_data = canonical.canon_recipe_pages
+        reference_pages = canonical.canon_ref_pages
+        reference_coverage = canonical.canon_ref_coverage
+        reference_card_bundles = canonical.canon_ref_cards
+        skills_strings = self._resolve_skills_strings(
+            canonical.skills_report,
+            classic_eff_labels,
+            classic_effect_label_specs=classic_eff_label_specs,
+        )
+
+        if shared_bk_overlay is not None and "history_strings" in shared_bk_overlay:
+            history_strings = shared_bk_overlay["history_strings"]
+        else:
+            history_strings = resolve_history_strings(
+                self._repo,
+                canonical.history_bundle,
+                self._translator,
+                resolver=self._item_data.resolver,
+                taxonomy=self._taxonomy,
+                fallback_repos=(self._retail_repo,),
+            )
+            if shared_bk_overlay is not None:
+                shared_bk_overlay["history_strings"] = history_strings
+        self.site.setdefault("domain_strings", {})["history"] = history_strings
 
         family_counts = self._write_items_pages(
             canonical.items_report,
@@ -666,6 +798,8 @@ class WikiGenerator:
         asset_root_prefix: str = "",
         emit_shared_assets: bool = True,
         shared_revisions: Optional[dict] = None,
+        shared_history: Optional[dict] = None,
+        multi_locale: bool = False,
     ):
         self.item_db_dir = item_db_dir
         self.skill_tree_dir = skill_tree_dir
@@ -682,6 +816,8 @@ class WikiGenerator:
         self.asset_root_prefix = asset_root_prefix
         self.emit_shared_assets = emit_shared_assets
         self.shared_revisions = shared_revisions
+        self.shared_history = shared_history
+        self.multi_locale = multi_locale
 
     def _content_builder(self) -> WikiContentBuilder:
         return WikiContentBuilder(
@@ -700,13 +836,23 @@ class WikiGenerator:
             asset_root_prefix=self.asset_root_prefix,
             emit_shared_assets=self.emit_shared_assets,
             shared_revisions=self.shared_revisions,
+            shared_history=self.shared_history,
+            multi_locale=self.multi_locale,
         )
 
     def build_canonical(self) -> Tuple[WikiSiteDTO, _CanonicalWikiAnalysis]:
         return self._content_builder().build_canonical()
 
-    def build_locale_overlay(self, canonical: _CanonicalWikiAnalysis) -> WikiSiteDTO:
-        return self._content_builder().build_locale_overlay(canonical)
+    def build_locale_overlay(
+        self,
+        canonical: _CanonicalWikiAnalysis,
+        *,
+        shared_bk_overlay: Optional[Dict[str, Any]] = None,
+    ) -> WikiSiteDTO:
+        return self._content_builder().build_locale_overlay(
+            canonical,
+            shared_bk_overlay=shared_bk_overlay,
+        )
 
     def build_site(self) -> WikiSiteDTO:
         return self._content_builder().build()

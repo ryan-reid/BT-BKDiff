@@ -40,6 +40,51 @@ SKILL_TABLE_KEYS: Tuple[Tuple[str, str], ...] = (
 
 _POSITIONAL_NUMBER_RE = re.compile(r"%(\+?)([1-9])")
 _TOOLTIP_NUMBER_RE = re.compile(r"%\+?d")
+_POISON_DURATION_KEYS = frozenset({"strskillpoisonlengthsingular", "strskill63"})
+_COLD_DURATION_KEYS = frozenset({"strskillcoldlengthsingular", "strskill13"})
+_PLACEHOLDER_STRIP_RE = re.compile(r"%\+?d\s*[-~]\s*%\+?d|-%\+?d|%\+?d(?:%%|%)?|%s")
+
+
+def _format_generic_skill_label(raw_text: str) -> str:
+    if not raw_text:
+        return ""
+    text = str(raw_text).strip()
+    colon_idx = text.find(":")
+    pct_idx = text.find("%")
+    if colon_idx != -1 and (pct_idx == -1 or colon_idx < pct_idx):
+        return re.sub(r"\s+", " ", text[:colon_idx]).strip(" :-").strip()
+    cleaned = _PLACEHOLDER_STRIP_RE.sub("", text.replace("%%", "%"))
+    return re.sub(r"\s+", " ", cleaned).strip(": -").strip()
+
+
+def resolve_classic_effect_labels(
+    repo: Optional[D2RepositoryProtocol],
+    label_specs: Sequence[Tuple[str, str, str, str]],
+) -> Dict[str, str]:
+    """Resolve classic skill descline effect labels from pre-extracted specs."""
+    if repo is None or not label_specs:
+        return {}
+    labels: Dict[str, str] = {}
+    duration_label = _format_generic_skill_label(resolve_localized_string(repo, "strskill20") or "Duration")
+    for eff_key, raw_text_key, etype, fallback_label in label_specs:
+        if not eff_key:
+            continue
+        text_key = str(raw_text_key or "").strip().lower()
+        if text_key in _POISON_DURATION_KEYS:
+            et = str(etype or "").strip().lower()
+            label = f"{resolve_element_name(repo, et)} {duration_label}".strip() if et else duration_label
+        elif text_key in _COLD_DURATION_KEYS:
+            label = f"{resolve_element_name(repo, 'cold')} {duration_label}".strip()
+        else:
+            loc_tl = (
+                resolve_localized_string(repo, text_key)
+                or repo.get_string(text_key)
+                or raw_text_key
+            )
+            label = _format_generic_skill_label(loc_tl) or fallback_label
+        if label:
+            labels[eff_key] = str(label)
+    return labels
 
 
 @dataclass(frozen=True)
@@ -181,6 +226,7 @@ def resolve_skills_strings(
     element_codes: Iterable[str] = (),
     synergy_effect_specs: Iterable[Tuple[str, str, str, Tuple[str, ...], bool]] = (),
     classic_effect_labels: Optional[Mapping[str, str]] = None,
+    classic_effect_label_specs: Sequence[Tuple[str, str, str, str]] = (),
     string_fallbacks: Optional[Mapping[str, str]] = None,
     fallback_repos: Sequence[Optional[D2RepositoryProtocol]] = (),
 ) -> Dict[str, str]:
@@ -250,6 +296,10 @@ def resolve_skills_strings(
 
     if classic_effect_labels:
         for eff_key, label in classic_effect_labels.items():
+            if eff_key and label:
+                resolved[eff_key] = str(label)
+    if classic_effect_label_specs:
+        for eff_key, label in resolve_classic_effect_labels(repo, classic_effect_label_specs).items():
             if eff_key and label:
                 resolved[eff_key] = str(label)
 

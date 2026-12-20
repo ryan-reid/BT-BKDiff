@@ -15,7 +15,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scr
 from cli import generate_wiki
 from d2lib.repository import D2Repository
 from d2lib.wiki.generator import WikiGenerator
-from d2lib.wiki.history_comparison import write_history_comparisons
+from d2lib.wiki.history_comparison import (
+    resolve_history_strings,
+    write_history_comparisons,
+)
+from d2lib.wiki.i18n import WikiTranslator
 from d2lib.wiki.publication import WikiSiteRecordingWriter, empty_wiki_site
 
 
@@ -452,6 +456,8 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             }
 
             outputs: Dict[str, Dict[str, Any]] = {}
+            bundles: Dict[str, Any] = {}
+            shared = {}
             for locale in ("enUS", "koKR"):
                 repo = D2Repository(bk_data, locale=locale)
                 site = empty_wiki_site("Retail", "BKDiablo", locale=locale)
@@ -461,37 +467,52 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                         {
                             "id": "Test Unique",
                             "display_name": "Test Unique" if locale == "enUS" else "테스트 고유",
-                            "raw_row": {"index": "Test Unique", "code": "7gm"},
                             "history": dict(artifact["items"]["unique:Test Unique"]),
                         }
                     ],
                     "set": [],
                     "runeword": [],
                 }
-                shared = {}
-                write_history_comparisons(collector, artifact, repo, items, [], [], writer, "Retail", shared=shared)
+                bundle = write_history_comparisons(
+                    collector, artifact, repo, items, [], [], writer, "Retail",
+                    shared=shared, multi_locale=True,
+                )
                 rev_path = items["unique"][0]["history"]["revisions_path"]
                 rev_file = next(df for df in site["data_files"] if df["relative_path"] == rev_path)
                 outputs[locale] = {"path": rev_path, "content": rev_file["content"]}
+                bundles[locale] = bundle
 
                 bt_site = empty_wiki_site("BTDiablo", "BKDiablo", locale=locale)
                 write_history_comparisons(
                     collector, artifact, repo, items, [], [], WikiSiteRecordingWriter(bt_site), "BTDiablo",
-                    shared=shared,
+                    shared=shared, multi_locale=True,
                 )
                 bt_revision = json.loads(bt_site["data_files"][0]["content"])
-                self.assertEqual(dict(json.loads(rev_file["content"]), old_label="BTDiablo"), bt_revision)
+                self.assertEqual(json.loads(rev_file["content"]), bt_revision)
 
-            self.assertEqual(2, collector.revision_traversals)
-            self.assertTrue(outputs["enUS"]["path"].startswith("data/item-revisions/enus/"))
-            self.assertTrue(outputs["koKR"]["path"].startswith("data/item-revisions/kokr/"))
-            self.assertIn("테스트 고유", outputs["koKR"]["content"])
-            self.assertIn("받는 물리 피해 20% 감소", outputs["koKR"]["content"])
+            # True 1-pass: git history traversed exactly once across both locales and baselines.
+            self.assertEqual(1, collector.revision_traversals)
+            self.assertTrue(outputs["enUS"]["path"].startswith("assets/item-revisions/"))
+            self.assertEqual(outputs["enUS"]["path"], outputs["koKR"]["path"])
+            self.assertEqual(outputs["enUS"]["content"], outputs["koKR"]["content"])
 
-            cache_files = sorted(p.name for p in cache_dir.glob("presentation-*.json"))
-            self.assertEqual(2, len(cache_files), f"Expected separate locale presentation caches, got {cache_files}")
-            self.assertTrue(any(name.startswith("presentation-enus-") for name in cache_files))
-            self.assertTrue(any(name.startswith("presentation-kokr-") for name in cache_files))
+            payload = json.loads(outputs["enUS"]["content"])
+            self.assertEqual(2, payload["schema_version"])
+            self.assertNotIn("html", payload["revisions"][0])
+
+            ko_repo = D2Repository(bk_data, locale="koKR")
+            ko_strings = resolve_history_strings(ko_repo, bundles["koKR"], WikiTranslator("koKR", repo=ko_repo))
+            self.assertEqual("테스트 고유", ko_strings[payload["title_key"]])
+            prop_keys = [
+                row["new_key"]
+                for row in payload["revisions"][0]["comparison"]["property_rows"]
+                if row.get("new_key")
+            ]
+            self.assertIn("받는 물리 피해 20% 감소", [ko_strings.get(k) for k in prop_keys])
+
+            cache_files = sorted(p.name for p in cache_dir.glob("revisions-v2-*.json"))
+            self.assertEqual(1, len(cache_files), f"Expected single locale-neutral revision cache, got {cache_files}")
+            self.assertEqual([], sorted(p.name for p in cache_dir.glob("presentation-*.json")))
 
     def test_repository_with_locale_shares_excel_cache_and_matches_fresh_load(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -542,7 +563,7 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             ("d2lib.domain.catalog.build_catalog_report", domain_catalog.build_catalog_report),
         ]
         all_domains = (
-            "areas", "bases", "bestiary", "drops", "items", "mechanics",
+            "areas", "bases", "bestiary", "drops", "history", "items", "mechanics",
             "mercenaries", "misc", "recipes", "references", "skills",
         )
 
@@ -601,6 +622,105 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                     self.assertTrue(pack_path.is_file(), f"Missing domain locale pack: {pack_path}")
                     parsed = json.loads(pack_path.read_text(encoding="utf-8"))
                     self.assertIsInstance(parsed, dict, f"Expected JSON dict in {pack_path}")
+
+    def test_overlay_shared_bk_cache_matches_fresh_recipes_and_references_strings(self):
+        from d2lib.services.recipes import CubeAnalyzerService, RecipePresentationBuilder
+        from d2lib.services.references import ReferenceAnalyzerService
+        from d2lib.services.skills import SkillAnalyzerService
+        from d2lib.wiki import affix_functions, generator as wiki_generator, overlay_templates
+        from d2lib.wiki.slices import skills_and_refs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk_data = os.path.join(tmp, "bk_data")
+            rt_data = os.path.join(tmp, "rt_data")
+            bt_data = os.path.join(tmp, "bt_data")
+            out_dir = os.path.join(tmp, "wiki")
+            _seed_frozen_dataset(bk_data, variant="bk")
+            _seed_frozen_dataset(rt_data, variant="rt")
+            _seed_frozen_dataset(bt_data, variant="bt")
+
+            in_overlay = False
+            overlay_calls = 0
+            overlay_service_calls: Dict[str, int] = {}
+
+            def _make_spy(name: str, orig):
+                def _spy(*args, **kwargs):
+                    if in_overlay:
+                        overlay_service_calls[name] = overlay_service_calls.get(name, 0) + 1
+                    return orig(*args, **kwargs)
+                return _spy
+
+            orig_overlay = wiki_generator.WikiContentBuilder.build_locale_overlay
+
+            def _wrap_overlay(self_builder, *args, **kwargs):
+                nonlocal in_overlay, overlay_calls
+                overlay_calls += 1
+                prev = in_overlay
+                in_overlay = True
+                try:
+                    return orig_overlay(self_builder, *args, **kwargs)
+                finally:
+                    in_overlay = prev
+
+            spy_specs = [
+                (SkillAnalyzerService, "extract_classic_effects_and_labels"),
+                (CubeAnalyzerService, "analyze_all_recipes"),
+                (CubeAnalyzerService, "analyze_raw_recipes"),
+                (RecipePresentationBuilder, "build"),
+                (ReferenceAnalyzerService, "build_pages"),
+                (affix_functions, "affix_function_groups"),
+                (skills_and_refs, "affix_function_groups"),
+                (overlay_templates, "affix_function_groups"),
+                (wiki_generator, "analyze_history_comparisons"),
+            ]
+
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch.object(wiki_generator.WikiContentBuilder, "build_locale_overlay", _wrap_overlay)
+                )
+                for target_obj, attr in spy_specs:
+                    label = f"{target_obj.__name__ if isinstance(target_obj, type) else target_obj.__name__}.{attr}"
+                    orig_fn = getattr(target_obj, attr)
+                    stack.enter_context(patch.object(target_obj, attr, _make_spy(label, orig_fn)))
+
+                generate_wiki.run(
+                    item_db_dir=None,
+                    skill_tree_dir="",
+                    output_dir=out_dir,
+                    game_data_dir=bk_data,
+                    retail_data_dir=rt_data,
+                    bt_data_dir=bt_data,
+                    locales=["enUS", "koKR", "frFR"],
+                )
+
+            # 2 secondary locales (koKR, frFR) x 2 baselines (Retail, BT) = 4 overlay passes.
+            self.assertEqual(4, overlay_calls)
+            self.assertEqual(
+                {},
+                overlay_service_calls,
+                f"Secondary locale overlays must run zero legacy services, got: {overlay_service_calls}",
+            )
+
+            fresh_site = WikiGenerator(
+                item_db_dir=None,
+                skill_tree_dir="",
+                output_dir=os.path.join(tmp, "fresh_ko"),
+                game_data_dir=bk_data,
+                retail_data_dir=rt_data,
+                locale="koKR",
+            ).build_site()
+            for domain in ("skills", "recipes", "references"):
+                packed = json.loads(
+                    Path(out_dir, "assets", "locales", domain, "koKR.json").read_text(encoding="utf-8")
+                )
+                fresh = fresh_site["domain_strings"][domain]
+                self.assertEqual(
+                    set(fresh.keys()),
+                    set(packed.keys()),
+                    f"Key mismatch in {domain}: missing={set(fresh) - set(packed)}, extra={set(packed) - set(fresh)}",
+                )
+                for key, val in fresh.items():
+                    self.assertEqual(val, packed.get(key), f"Mismatch in {domain} key {key!r}")
 
 
 if __name__ == "__main__":
