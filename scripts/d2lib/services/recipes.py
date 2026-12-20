@@ -91,6 +91,12 @@ class CubeAnalyzerService:
             "action": "Create charms, jewels, and named rewards",
             "summary": "Charm setup, unique jewels, and reward item conversions.",
         },
+        "Holiday Gifts": {
+            "id": "holiday-gifts",
+            "order": 96,
+            "action": "Open seasonal Holiday Gifts in the Horadric Cube",
+            "summary": "Seasonal Holiday Gift containers (Gifts 1–100 and Uber-exclusive Gifts 101–164) and their Horadric Cube outputs.",
+        },
         "Stacking & Utility": {
             "id": "stacking",
             "order": 100,
@@ -218,8 +224,35 @@ class CubeAnalyzerService:
         suffix_data = repo.get_excel_table("magicsuffix")
         self.suffixes = {str(i): row for i, row in enumerate(suffix_data)}
 
+        self._holiday_gift_codes: Set[str] = {
+            code.lower()
+            for code, row in self.misc.items()
+            if code.lower() == "gft" or row.get("namestr", "").strip().lower() == "gft"
+        }
         self._crafting_catalyst_codes: Set[str] = self._discover_crafting_catalysts()
         self._condensed_recipe_ids: Set[str] = set()
+
+    def _is_holiday_gift_row(self, raw: Dict[str, str]) -> bool:
+        if not raw or not self._holiday_gift_codes:
+            return False
+        inputs = self._row_inputs(raw)
+        if len(inputs) != 1:
+            return False
+        return self.parse_token(inputs[0])[0].lower() in self._holiday_gift_codes
+
+    def _holiday_gift_info(self, raw: Dict[str, str]) -> Optional[Tuple[int, str]]:
+        if not self._is_holiday_gift_row(raw):
+            return None
+        code = self.parse_token(self._row_inputs(raw)[0])[0].lower()
+        if code == "y00":
+            return (100, "Gift #100")
+        if code.startswith("y") and code[1:].isdigit():
+            num = int(code[1:])
+            return (num, f"Gift #{num}")
+        if code.startswith("z") and code[1:].isdigit():
+            num = 100 + int(code[1:])
+            return (num, f"Uber Gift #{num} ({code})")
+        return (999, f"Gift ({code})")
 
     def _infer_type2_parents(self) -> Dict[str, List[str]]:
         """Infers parent item types for `type2` tags that lack `Equiv1`/`Equiv2` in `itemtypes.txt`."""
@@ -1300,6 +1333,8 @@ class CubeAnalyzerService:
         in1_base = in_bases[0] if in_bases else ""
         out1_base = out_bases[0] if out_bases else ""
 
+        if self._is_holiday_gift_row(raw):
+            return "Holiday Gifts"
         if self._crafting_catalyst_codes and any(c.lower() in self._crafting_catalyst_codes for c in in_bases[1:] + out_bases):
             return "Crafting Tablets"
         if self._is_repair_row(raw):
@@ -1377,6 +1412,10 @@ class CubeAnalyzerService:
         if req_inputs:
             req_clause = "; ".join(req_inputs)
             left = f"{left} ({req_clause})" if left else req_clause
+        if raw:
+            gift_info = self._holiday_gift_info(raw)
+            if gift_info is not None:
+                left = f"{left} \u2014 {gift_info[1]}" if left else gift_info[1]
         right = ", ".join(outputs)
         if raw:
             out_raw = raw.get("output", "").strip()
@@ -1789,10 +1828,14 @@ class CubeAnalyzerService:
             counts[status] = counts.get(status, 0) + 1
         return counts
 
-    @staticmethod
-    def _recipe_sort_key(recipe: CubeRecipeDTO) -> Tuple[int, str, str]:
+    def _recipe_sort_key(self, recipe: CubeRecipeDTO) -> Tuple[int, str, str]:
         status_order = {"added": 0, "modified": 1, "unchanged": 2, "removed": 3}
-        raw_desc = str((recipe.get("raw_row") or {}).get("description") or recipe.get("description", ""))
+        raw = recipe.get("raw_row") or {}
+        if raw:
+            gift_info = self._holiday_gift_info(raw)
+            if gift_info is not None:
+                return (status_order.get(recipe.get("status", "unchanged"), 2), f"{gift_info[0]:04d}", str(recipe.get("id", "")))
+        raw_desc = str(raw.get("description") or recipe.get("description", ""))
         return (status_order.get(recipe.get("status", "unchanged"), 2), raw_desc.lower(), str(recipe.get("id", "")))
 
     def analyze_raw_recipes(self, include_removed: bool = False) -> List[CubeRecipeDTO]:
@@ -2730,6 +2773,7 @@ class RecipePresentationBuilder:
         section_map = [
             ("rune-ladders", "Rune Ladders", ["runes"]),
             ("materials", "Materials and Conversions", ["materials", "stacking", "tablets"]),
+            ("holiday-gifts", "Holiday Gifts", ["holiday-gifts"]),
             ("quests", "Quest, Reward, and Utility", ["portals-quests", "charms-jewels-rewards", "general"]),
         ]
         sections = []

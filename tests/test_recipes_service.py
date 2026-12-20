@@ -889,6 +889,37 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
         self.assertNotIn("Removed Retail", raw_descs)
         self.assertEqual(15, len(raw_descs))
 
+    def test_holiday_gift_recipes_group_label_and_sort_numerically(self):
+        tables = _frozen_tables()
+        tables["misc"].extend([
+            {"name": "Event Gift", "namestr": "gft", "code": "gft", "type": "spot"},
+            {"name": "Event Gift 1", "namestr": "gft", "code": "y01", "type": "spot"},
+            {"name": "Event Gift 100", "namestr": "gft", "code": "y00", "type": "spot"},
+            {"name": "Event Gift z01", "namestr": "gft", "code": "z01", "type": "spot"},
+        ])
+        tables["cubemain"] = [
+            {"description": "Seasonal Gift z01", "enabled": "1", "input 1": "z01", "output": "r08"},
+            {"description": "Seasonal Gift 100", "enabled": "1", "input 1": "y00", "output": "r08"},
+            {"description": "Seasonal Gift 1", "enabled": "1", "input 1": "y01", "output": "r08"},
+        ]
+        strings = _locale_strings("enUS")
+        strings["gft"] = "Holiday Gift"
+        repo = FrozenRecipeRepo(tables, strings, locale="enUS")
+        analyzer = CubeAnalyzerService(repo)
+        groups = analyzer.analyze_all_recipes()
+        raw = analyzer.analyze_raw_recipes(include_removed=False)
+        pages = RecipePresentationBuilder(analyzer, raw, groups).build()
+
+        gift_group = next(g for g in groups if g["id"] == "holiday-gifts")
+        self.assertEqual(["Seasonal Gift 1", "Seasonal Gift 100", "Seasonal Gift z01"], [r["description"] for r in gift_group["recipes"]])
+
+        gift_sec = next(s for s in pages["materials"]["sections"] if s["id"] == "holiday-gifts")
+        titles = [r["description"] for r in gift_sec["rows"]]
+        self.assertEqual(3, len(titles))
+        self.assertIn("Holiday Gift \u2014 Gift #1 \u2192", titles[0])
+        self.assertIn("Holiday Gift \u2014 Gift #100 \u2192", titles[1])
+        self.assertIn("Holiday Gift \u2014 Uber Gift #101 (z01) \u2192", titles[2])
+
 
 if __name__ == "__main__":
     unittest.main()

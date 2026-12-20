@@ -281,6 +281,22 @@ class TestMiscSlice(unittest.TestCase):
         runes_group = next(g for g in report.gem_rune_groups if g.category_key == "runes")
         self.assertEqual(["r01", "r03", "r04"], [m.code for m in runes_group.members])
 
+    def test_holiday_gifts_group_separately_and_sort_naturally(self):
+        bk_tbls, rt_tbls = _sample_misc_tables()
+        bk_tbls["misc"].extend([
+            {"name": "Event Gift z01", "namestr": "gft", "code": "z01", "type": "spot", "level": "1", "levelreq": "0", "spawnable": "1"},
+            {"name": "Event Gift 100", "namestr": "gft", "code": "y00", "type": "spot", "level": "1", "levelreq": "0", "spawnable": "1"},
+            {"name": "Event Gift 1", "namestr": "gft", "code": "y01", "type": "spot", "level": "1", "levelreq": "0", "spawnable": "1"},
+            {"name": "Event Gift", "namestr": "gft", "code": "gft", "type": "spot", "level": "1", "levelreq": "0", "spawnable": "1"},
+        ])
+        report = compare_misc(
+            load_misc_tables(_FakeMiscRepo(bk_tbls, _locale_strings("enUS"), locale="enUS")),
+            load_misc_tables(_FakeMiscRepo(rt_tbls, _locale_strings("enUS"), locale="enUS")),
+        )
+        mat_by_cat = {g.category_key: g for g in report.material_groups}
+        self.assertIn("holiday_gifts", mat_by_cat)
+        self.assertEqual(["gft", "y01", "y00", "z01"], [m.code for m in mat_by_cat["holiday_gifts"].members])
+        self.assertEqual(["bct"], [m.code for m in mat_by_cat["crafting"].members])
 
 
 if __name__ == "__main__":
