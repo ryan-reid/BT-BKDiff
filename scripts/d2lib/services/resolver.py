@@ -33,6 +33,7 @@ from d2lib.game_math import (
     FRAMES_PER_SECOND,
     POISON_BITRATE_DIVISOR,
     apply_hitshift,
+    calculate_dynamic_charged_skill_range,
     calculate_dynamic_ctc_skill_level_range,
     calculate_poison_damage_total,
     format_poison_duration_seconds,
@@ -597,6 +598,16 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             charges = min_val or "0"
             level = max_val or min_val or "1"
+            try:
+                raw_chg = int((min_val or "0").strip() or "0")
+                raw_lvl = int((max_val or min_val or "1").strip() or "1")
+            except ValueError:
+                raw_chg = 0
+                raw_lvl = 1
+            if raw_chg < 0 or raw_lvl < 0:
+                (lvl_lo, lvl_hi), (chg_lo, chg_hi) = calculate_dynamic_charged_skill_range(raw_chg, raw_lvl)
+                level = str(lvl_lo) if lvl_lo == lvl_hi else f"{lvl_lo}-{lvl_hi}"
+                charges = str(chg_lo) if chg_lo == chg_hi else f"{chg_lo}-{chg_hi}"
             pos_text = self._substitute_positional(fmt_string, (level, skill_name, charges, charges))
             if pos_text is not None:
                 text = pos_text
@@ -983,10 +994,10 @@ class PropertyResolverService:
                         labels.append(formatted[1])
             if parts:
                 text = " / ".join(parts)
-                cold_frames = self._parse_int(param, 0)
-                if cold_frames > 0:
+                duration = self.cold_duration(code_lower, param, actual_min, actual_max)
+                if duration:
                     len_dto = self._resolve_cold_length(
-                        "cold-len", "", str(cold_frames), str(cold_frames), str(cold_frames), str(cold_frames), ["coldlength"],
+                        "cold-len", "", str(duration[0]), str(duration[1]), str(duration[0]), str(duration[1]), ["coldlength"],
                     )
                     text += f" · {len_dto['resolved_text']}"
                 return self._make_dto(
@@ -1505,15 +1516,15 @@ class PropertyResolverService:
         self, code: str, param: str, min_val: str, max_val: str,
     ) -> Optional[Tuple[int, int, bool]]:
         """Return the duration bounds and set/add flag for a cold modifier."""
-        if code not in {"dmg-cold", "cold-len"}:
+        if code not in {"dmg-cold", "dmg-elem", "cold-len"}:
             return None
         definition = self.properties.get(code, {})
-        default_slot = 3 if code == "dmg-cold" else 1
+        default_slot = 3 if code == "dmg-cold" else (7 if code == "dmg-elem" else 1)
         slot = next(
             (index for index in range(1, 8) if definition.get(f"stat{index}") == "coldlength"),
             default_slot,
         )
-        function = definition.get(f"func{slot}") or ("17" if code == "dmg-cold" else "1")
+        function = definition.get(f"func{slot}") or ("17" if code in {"dmg-cold", "dmg-elem"} else "1")
         try:
             if function == "17" and int(param or "0"):
                 low = high = int(param)

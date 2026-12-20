@@ -30,14 +30,22 @@ from d2lib.data.items import (
     SetItemRawRecord,
     UniqueItemRawRecord,
 )
-from d2lib.game_math import calculate_dynamic_ctc_skill_level_range
-from d2lib.domain.properties import MISSING_PROPERTY_GROUP_FALLBACKS
+from d2lib.game_math import (
+    calculate_dynamic_ctc_skill_level_range,
+    calculate_rolled_armor_defense,
+    calculate_rolled_requirement,
+    calculate_rolled_weapon_damage,
+    calculate_shield_block,
+)
+from d2lib.domain.properties import MISSING_PROPERTY_GROUP_FALLBACKS, collapse_raw_properties
 from d2lib.utils import slugify
 
 SCHEMA_VERSION = 1
 
 _FACET_ELEMENT_RE = re.compile(r"^(?:dmg|pierce|extra)-(ltng|cold|fire|pois|mag)$")
-_POISON_COALESCE_CODES = frozenset({"pois-min", "pois-max", "pois-len"})
+_BOOLEAN_RUNE_MOD_CODES = frozenset({
+    "ignore-ac", "indestruct", "knock", "nofreeze", "noheal", "half-freeze", "ethereal", "rip",
+})
 
 _WEAPON_GROUP_TYPES = frozenset({
     "weap", "mele", "miss", "swor", "axe", "mace", "club", "hamm",
@@ -72,65 +80,233 @@ def collapse_raw_props_pure(
     *,
     preserve_slots: bool = False,
 ) -> Tuple[ItemPropSlotRaw, ...]:
-    """Collapse split poison property tuples into unified ``dmg-pois`` slots."""
+    """Collapse split poison, equal attributes, and fixed elemental tuples via ``collapse_raw_properties``."""
     entries = list(raw_props)
-    codes_lower = [p.code.strip().lower() for p in entries]
-    has_min_max = "pois-min" in codes_lower or "pois-max" in codes_lower
-    len_idx = next((idx for idx, c in enumerate(codes_lower) if c == "pois-len"), None)
-    dmg_pois_idx = next((idx for idx, c in enumerate(codes_lower) if c == "dmg-pois"), None)
+    if any(p.pre_resolved_text for p in entries):
+        return tuple(entries)
+    collapsed = collapse_raw_properties(
+        [(p.code, p.param, p.min_val, p.max_val) for p in entries],
+        preserve_slots=preserve_slots,
+    )
+    return tuple(
+        ItemPropSlotRaw(code=code, param=param, min_val=mn, max_val=mx)
+        for code, param, mn, mx in collapsed
+    )
 
-    if has_min_max and len_idx is not None:
-        len_slot = entries[len_idx]
-        frames = _parse_int_safe(len_slot.min_val or len_slot.max_val or len_slot.param, 0)
-        if frames > 0:
-            min_slot = next((entries[i] for i, c in enumerate(codes_lower) if c == "pois-min"), None)
-            max_slot = next((entries[i] for i, c in enumerate(codes_lower) if c == "pois-max"), None)
-            raw_min = (min_slot.min_val or min_slot.max_val) if min_slot else (
-                (max_slot.min_val or max_slot.max_val) if max_slot else "0"
+
+def _slot_int_bounds(slot: ItemPropSlotRaw) -> Tuple[int, int]:
+    lo_s = slot.min_val.strip() or slot.max_val.strip()
+    hi_s = slot.max_val.strip() or slot.min_val.strip()
+    lo = _parse_int_safe(lo_s, 0)
+    hi = _parse_int_safe(hi_s, 0)
+    return (lo, hi) if lo <= hi else (hi, lo)
+
+
+def _item_class_restriction_code(
+    base: Optional[BaseLookupRecord],
+    item_types_by_code: Mapping[str, ItemTypeMetaRecord],
+) -> str:
+    if base is None:
+        return ""
+    for code in type_chain(item_types_by_code, base.type_code, base.type2_code):
+        rec = item_types_by_code.get(code)
+        if rec and rec.class_code:
+            return rec.class_code.casefold()
+    return ""
+
+
+def _compute_rolled_item_stats(
+    base: Optional[BaseLookupRecord],
+    item_types_by_code: Mapping[str, ItemTypeMetaRecord],
+    props: Sequence[ItemPropSlotRaw],
+    block_factors: Mapping[str, int],
+) -> Dict[str, Any]:
+    """Compute rolled defense, damage, requirements, and per-class block from base + intrinsic properties."""
+    if base is None:
+        return {}
+
+    ethereal = False
+    ac_pct_lo = ac_pct_hi = 0
+    ac_flat_lo = ac_flat_hi = 0
+    dmg_pct_lo = dmg_pct_hi = 0
+    flat_min_lo = flat_min_hi = 0
+    flat_max_lo = flat_max_hi = 0
+    ease_lo = ease_hi = 0
+    block_lo = block_hi = 0
+
+    for slot in props:
+        code_l = slot.code.strip().lower()
+        lo, hi = _slot_int_bounds(slot)
+        if code_l == "ethereal":
+            ethereal = True
+        elif code_l == "ac%":
+            ac_pct_lo += lo
+            ac_pct_hi += hi
+        elif code_l == "ac":
+            ac_flat_lo += lo
+            ac_flat_hi += hi
+        elif code_l == "dmg%":
+            dmg_pct_lo += lo
+            dmg_pct_hi += hi
+        elif code_l == "dmg-min":
+            flat_min_lo += lo
+            flat_min_hi += hi
+        elif code_l == "dmg-max":
+            flat_max_lo += lo
+            flat_max_hi += hi
+        elif code_l == "dmg-norm":
+            raw_min = _parse_int_safe(slot.min_val.strip(), 0)
+            raw_max = _parse_int_safe(slot.max_val.strip(), 0)
+            flat_min_lo += raw_min
+            flat_min_hi += raw_min
+            flat_max_lo += raw_max
+            flat_max_hi += raw_max
+        elif code_l == "ease":
+            ease_lo += lo
+            ease_hi += hi
+        elif code_l == "block":
+            block_lo += lo
+            block_hi += hi
+
+    out: Dict[str, Any] = {}
+    if ethereal:
+        out["ethereal"] = True
+
+    rolled_def = calculate_rolled_armor_defense(
+        base.defense_min,
+        base.defense_max,
+        ed_min=ac_pct_lo,
+        ed_max=ac_pct_hi,
+        plus_ac_min=ac_flat_lo,
+        plus_ac_max=ac_flat_hi,
+        ethereal=ethereal,
+    )
+    if rolled_def is not None:
+        out["defense"] = [rolled_def[0], rolled_def[1]]
+
+    if base.source_table == "weapons":
+        two_handed_only = base.is_2handed and not base.is_1or2handed
+        if not two_handed_only and (base.min_dam > 0 or base.max_dam > 0):
+            dmg_1h = calculate_rolled_weapon_damage(
+                base.min_dam,
+                base.max_dam,
+                ed_min=dmg_pct_lo,
+                ed_max=dmg_pct_hi,
+                flat_min_lo=flat_min_lo,
+                flat_min_hi=flat_min_hi,
+                flat_max_lo=flat_max_lo,
+                flat_max_hi=flat_max_hi,
+                ethereal=ethereal,
             )
-            raw_max = (max_slot.max_val or max_slot.min_val) if max_slot else (
-                (min_slot.max_val or min_slot.min_val) if min_slot else raw_min
+            if dmg_1h is not None:
+                out["one_hand_damage"] = {
+                    "min": [dmg_1h[0][0], dmg_1h[0][1]],
+                    "max": [dmg_1h[1][0], dmg_1h[1][1]],
+                }
+
+        if base.two_hand_min_dam > 0 or base.two_hand_max_dam > 0:
+            dmg_2h = calculate_rolled_weapon_damage(
+                base.two_hand_min_dam,
+                base.two_hand_max_dam,
+                ed_min=dmg_pct_lo,
+                ed_max=dmg_pct_hi,
+                flat_min_lo=flat_min_lo,
+                flat_min_hi=flat_min_hi,
+                flat_max_lo=flat_max_lo,
+                flat_max_hi=flat_max_hi,
+                ethereal=ethereal,
             )
-            first_idx = min(i for i, c in enumerate(codes_lower) if c in _POISON_COALESCE_CODES)
-            collapsed: List[ItemPropSlotRaw] = []
-            for idx, entry in enumerate(entries):
-                if codes_lower[idx] in _POISON_COALESCE_CODES:
-                    if idx == first_idx:
-                        collapsed.append(
-                            ItemPropSlotRaw(code="dmg-pois", param=str(frames), min_val=raw_min, max_val=raw_max)
-                        )
-                    elif preserve_slots:
-                        collapsed.append(ItemPropSlotRaw(code="", param="", min_val="", max_val=""))
-                else:
-                    collapsed.append(entry)
-            return tuple(collapsed)
+            if dmg_2h is not None:
+                out["two_hand_damage"] = {
+                    "min": [dmg_2h[0][0], dmg_2h[0][1]],
+                    "max": [dmg_2h[1][0], dmg_2h[1][1]],
+                }
 
-    if dmg_pois_idx is not None and len_idx is not None:
-        dmg_slot = entries[dmg_pois_idx]
-        if _parse_int_safe(dmg_slot.param, 0) <= 0:
-            len_slot = entries[len_idx]
-            frames = _parse_int_safe(len_slot.min_val or len_slot.max_val or len_slot.param, 0)
-            if frames > 0:
-                collapsed = []
-                for idx, entry in enumerate(entries):
-                    if idx == dmg_pois_idx:
-                        collapsed.append(
-                            ItemPropSlotRaw(
-                                code=dmg_slot.code,
-                                param=str(frames),
-                                min_val=dmg_slot.min_val,
-                                max_val=dmg_slot.max_val,
-                                pre_resolved_text=dmg_slot.pre_resolved_text,
-                            )
-                        )
-                    elif idx == len_idx:
-                        if preserve_slots:
-                            collapsed.append(ItemPropSlotRaw(code="", param="", min_val="", max_val=""))
-                    else:
-                        collapsed.append(entry)
-                return tuple(collapsed)
+    if base.req_str > 0:
+        req_str = calculate_rolled_requirement(
+            base.req_str,
+            ease_min=ease_lo,
+            ease_max=ease_hi,
+            ethereal=ethereal,
+        )
+        out["str_req"] = [req_str[0], req_str[1]]
 
-    return tuple(entries)
+    if base.req_dex > 0:
+        req_dex = calculate_rolled_requirement(
+            base.req_dex,
+            ease_min=ease_lo,
+            ease_max=ease_hi,
+            ethereal=ethereal,
+        )
+        out["dex_req"] = [req_dex[0], req_dex[1]]
+
+    if base.block > 0 and block_factors:
+        class_code = _item_class_restriction_code(base, item_types_by_code)
+        target_classes = (
+            [(class_code, block_factors[class_code])]
+            if (class_code and class_code in block_factors)
+            else list(block_factors.items())
+        )
+        out["block_by_class"] = {
+            cls_code: [
+                calculate_shield_block(base.block, factor, bonus_block=block_lo),
+                calculate_shield_block(base.block, factor, bonus_block=block_hi),
+            ]
+            for cls_code, factor in target_classes
+        }
+
+    return out
+
+
+def _aggregate_rune_slots(slot_lists: Sequence[Tuple[ItemPropSlotRaw, ...]]) -> Tuple[ItemPropSlotRaw, ...]:
+    """Sum numeric additive rune modifiers and deduplicate boolean flags within one socket group."""
+    order: List[Tuple[str, str]] = []
+    grouped: Dict[Tuple[str, str], List[ItemPropSlotRaw]] = {}
+    for props in slot_lists:
+        for slot in props:
+            code_l = slot.code.strip().lower()
+            param_l = (slot.parameter_key or slot.param).strip().lower()
+            key = (code_l, param_l)
+            if key not in grouped:
+                order.append(key)
+                grouped[key] = []
+            grouped[key].append(slot)
+
+    result: List[ItemPropSlotRaw] = []
+    for key in order:
+        slots = grouped[key]
+        if len(slots) == 1:
+            result.append(slots[0])
+            continue
+        code_l, _ = key
+        if code_l in _BOOLEAN_RUNE_MOD_CODES:
+            result.append(slots[0])
+            continue
+        if any(s.pre_resolved_text for s in slots):
+            result.extend(slots)
+            continue
+        # Sum integer min/max bounds safely
+        try:
+            lo_sum = 0
+            hi_sum = 0
+            for s in slots:
+                mn_s = s.min_val.strip() or s.max_val.strip()
+                mx_s = s.max_val.strip() or s.min_val.strip()
+                if not mn_s:
+                    raise ValueError("missing numeric value")
+                lo_sum += int(mn_s)
+                hi_sum += int(mx_s)
+            template = slots[0]
+            result.append(
+                replace(
+                    template,
+                    min_val=str(lo_sum),
+                    max_val=str(hi_sum),
+                )
+            )
+        except ValueError:
+            result.extend(slots)
+    return tuple(result)
 
 
 _CTC_PROP_CODES = frozenset({
@@ -634,6 +810,8 @@ def compare_items(
     base_gems = {g.code: g for g in base_tables.gems}
     cur_skill_reqs = dict(current.skill_reqlevels)
     base_skill_reqs = dict(base_tables.skill_reqlevels)
+    cur_block_factors = dict(current.block_factors)
+    base_block_factors = dict(base_tables.block_factors)
     cur_missing_pg = (
         frozenset(MISSING_PROPERTY_GROUP_FALLBACKS) - frozenset(current.property_group_codes)
         if current.property_group_codes
@@ -748,6 +926,7 @@ def compare_items(
         members_by_set: Mapping[str, List[SetItemRawRecord]],
         skill_reqs: Mapping[str, int],
         missing_pg: frozenset[str],
+        block_factors: Optional[Mapping[str, int]] = None,
     ) -> Dict[str, Any]:
         base = bases_map.get(rec.base_code)
         t_code = (base.type_code if base else "") or rec.fallback_type_code
@@ -860,6 +1039,8 @@ def compare_items(
         else:
             eff_lvl_req = rec.lvl_req or "0"
 
+        rolled_stats = _compute_rolled_item_stats(base, types_map, props, block_factors or {})
+
         return {
             "raw": rec,
             "name_key": rec.name_key,
@@ -881,6 +1062,7 @@ def compare_items(
             "set_fallback": set_fallback,
             "props": props,
             "partials": partials,
+            "rolled_stats": rolled_stats,
         }
 
     def _analyze_runeword_one(
@@ -932,6 +1114,7 @@ def compare_items(
                     socket_groups.append(grp)
             multi_slot = len(socket_groups) > 1
             for grp in socket_groups:
+                grp_slots: List[Tuple[ItemPropSlotRaw, ...]] = []
                 for rc in rw.rune_codes:
                     gem = gems_map.get(rc)
                     if gem is None:
@@ -941,14 +1124,17 @@ def compare_items(
                         "helm": gem.helm_mods,
                         "shield": gem.shield_mods,
                     }.get(grp, ())
-                    valid_rp = _valid_prop_slots(raw_slots)
+                    valid_rp = _valid_prop_slots(raw_slots, missing_pg)
                     if valid_rp:
-                        rune_effects.append({
-                            "socket_group": grp,
-                            "slot_label_fallback": "",
-                            "props": valid_rp,
-                            "multi_slot": multi_slot,
-                        })
+                        grp_slots.append(valid_rp)
+                aggregated_rp = _aggregate_rune_slots(grp_slots)
+                if aggregated_rp:
+                    rune_effects.append({
+                        "socket_group": grp,
+                        "slot_label_fallback": "",
+                        "props": aggregated_rp,
+                        "multi_slot": multi_slot,
+                    })
 
         matching = _matching_bases_for_runeword(rw, tables, types_map)
         if matching:
@@ -993,11 +1179,11 @@ def compare_items(
 
     # Build baseline indices
     base_u_analyzed = {
-        uid: _analyze_unique_or_set(rec, "unique", base_bases, base_types, base_sets_by_id, base_set_members_all, base_skill_reqs, base_missing_pg)
+        uid: _analyze_unique_or_set(rec, "unique", base_bases, base_types, base_sets_by_id, base_set_members_all, base_skill_reqs, base_missing_pg, base_block_factors)
         for uid, rec in zip(base_u_ids, base_uniques)
     }
     base_s_analyzed = {
-        sid: _analyze_unique_or_set(rec, "set", base_bases, base_types, base_sets_by_id, base_set_members_all, base_skill_reqs, base_missing_pg)
+        sid: _analyze_unique_or_set(rec, "set", base_bases, base_types, base_sets_by_id, base_set_members_all, base_skill_reqs, base_missing_pg, base_block_factors)
         for sid, rec in zip(base_s_ids, base_set_items)
     }
     base_rw_analyzed = {
@@ -1217,6 +1403,7 @@ def compare_items(
             "set_fallback": cur_info["set_fallback"],
             "status": state,
             "base_stats": b_stats,
+            "rolled_stats": dict(cur_info.get("rolled_stats") or {}),
             "preview_fx_keys": list(preview_keys),
             "comparison": {
                 "state": state,
@@ -1234,7 +1421,7 @@ def compare_items(
             _build_us_entry(
                 uid,
                 "unique",
-                _analyze_unique_or_set(rec, "unique", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all, cur_skill_reqs, cur_missing_pg),
+                _analyze_unique_or_set(rec, "unique", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all, cur_skill_reqs, cur_missing_pg, cur_block_factors),
                 base_u_analyzed.get(uid),
             )
             for uid, rec in zip(cur_u_ids, cur_uniques)
@@ -1246,7 +1433,7 @@ def compare_items(
         _build_us_entry(
             sid,
             "set",
-            _analyze_unique_or_set(rec, "set", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all, cur_skill_reqs, cur_missing_pg),
+            _analyze_unique_or_set(rec, "set", cur_bases, cur_types, cur_sets_by_id, cur_set_members_all, cur_skill_reqs, cur_missing_pg, cur_block_factors),
             base_s_analyzed.get(sid),
         )
         for sid, rec in zip(cur_s_ids, cur_set_items)
