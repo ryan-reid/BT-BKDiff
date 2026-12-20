@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
-from d2lib.services.skill_damage import skill_damage_preview
+from d2lib.domain.skill_damage import skill_damage_preview
 
 
 class TestSkillDamagePreview(unittest.TestCase):
