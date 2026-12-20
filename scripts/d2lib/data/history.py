@@ -134,6 +134,38 @@ def parse_history_table(data: bytes) -> List[Dict[str, str]]:
     return rows
 
 
+def load_history_name_keys(
+    repos: Sequence[Optional[D2RepositoryProtocol]],
+) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Return ``(base_code -> name_key, set_id -> name_key)`` from the given repositories."""
+    base_name_keys: Dict[str, str] = {}
+    set_name_keys: Dict[str, str] = {}
+    for repo in repos:
+        if repo is None:
+            continue
+        for table in ("weapons", "armor", "misc"):
+            for row in safe_excel_table(repo, table):
+                code = str(row.get("code") or "").strip()
+                if not code or code in base_name_keys:
+                    continue
+                namestr = str(row.get("namestr") or "").strip()
+                raw_name = str(row.get("name") or "").strip()
+                key = namestr or raw_name
+                if key:
+                    base_name_keys[code] = key
+        for row in safe_excel_table(repo, "sets"):
+            name_key = str(row.get("name") or "").strip()
+            index_key = str(row.get("index") or "").strip()
+            target_key = name_key or index_key
+            if not target_key:
+                continue
+            if index_key and index_key not in set_name_keys:
+                set_name_keys[index_key] = target_key
+            if name_key and name_key not in set_name_keys:
+                set_name_keys[name_key] = target_key
+    return base_name_keys, set_name_keys
+
+
 def resolve_history_strings(
     repo: Optional[D2RepositoryProtocol],
     string_keys: Iterable[str],

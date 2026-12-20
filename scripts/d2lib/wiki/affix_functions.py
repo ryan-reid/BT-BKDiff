@@ -141,10 +141,15 @@ def _canon_prop_sort_key(prop: Dict[str, Any], canon_resolver: Optional[Property
     return _prop_sort_key(prop, fallback_resolver)
 
 
-def affix_function_groups(service: ReferenceAnalyzerService):
+def affix_function_groups(
+    service: ReferenceAnalyzerService,
+    *,
+    canon_resolver: Optional[PropertyResolverService] = None,
+):
     groups = defaultdict(list)
     resolver = service.resolver
-    canon_resolver = _canonical_resolver_for(resolver)
+    if canon_resolver is None:
+        canon_resolver = _canonical_resolver_for(resolver)
     for table, kind in (("magicprefix", "Prefix"), ("magicsuffix", "Suffix")):
         for raw_key, (name, tiers) in service.affix_groups(table).items():
             canon_name = resolve_canonical_string(resolver.repo, raw_key) if canon_resolver is not None else ""

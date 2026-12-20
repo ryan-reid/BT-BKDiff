@@ -5,10 +5,7 @@ import os
 import re
 import time
 import warnings
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from functools import partial
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from d2lib.repository import D2Repository, locale_to_html_lang
@@ -130,21 +127,30 @@ def _build_generator_args(settings: Dict[str, Any], locale: str, *, emit_shared_
     return item_db, skill_trees, output, localized
 
 
-def _attach_shared_bt_repo(primary_locale: str, options: Dict[str, Any], bt_options: Optional[Dict[str, Any]]):
+def _attach_shared_bt_repo(
+    primary_locale: str,
+    options: Dict[str, Any],
+    bt_options: Optional[Dict[str, Any]],
+    *,
+    multi_locale: bool = False,
+):
+    history_cache: Dict[str, Any] = {}
     if bt_options is None:
-        return options, bt_options
+        return dict(options, shared_history=history_cache, multi_locale=multi_locale), bt_options
     repo = options["repo"]
     if repo is None or getattr(repo, "locale", primary_locale) != primary_locale:
         repo = D2Repository(options["game_data_dir"] or DEFAULT_GAME_DATA_DIR, locale=primary_locale)
     revisions: Dict[str, Any] = {}
     return (
-        dict(options, repo=repo, shared_revisions=revisions),
-        dict(bt_options, repo=repo, shared_revisions=revisions),
+        dict(options, repo=repo, shared_revisions=revisions, shared_history=history_cache, multi_locale=multi_locale),
+        dict(bt_options, repo=repo, shared_revisions=revisions, shared_history=history_cache, multi_locale=multi_locale),
     )
 
 
-def _build_canonical_sites(primary_locale, *, locales, options, bt_options):
-    options, bt_options = _attach_shared_bt_repo(primary_locale, options, bt_options)
+def _build_canonical_sites(primary_locale, *, locales, options, bt_options, multi_locale: bool = False):
+    options, bt_options = _attach_shared_bt_repo(
+        primary_locale, options, bt_options, multi_locale=multi_locale,
+    )
 
     def build(settings, *, emit_shared_assets: bool):
         item_db, skill_trees, output, localized = _build_generator_args(
@@ -183,12 +189,15 @@ def _build_locale_overlay_sites(
         else None
     )
     revisions = {} if bt_options is not None else None
-    local_options = dict(options, repo=bk_repo, retail_repo=retail_repo, shared_revisions=revisions)
+    shared_bk_overlay: Dict[str, Any] = {}
+    local_options = dict(options, repo=bk_repo, retail_repo=retail_repo, shared_revisions=revisions, multi_locale=True)
 
     item_db, skill_trees, output, localized = _build_generator_args(
         local_options, locale, emit_shared_assets=False,
     )
-    site = WikiGenerator(item_db, skill_trees, output, **localized).build_locale_overlay(canonical)
+    site = WikiGenerator(item_db, skill_trees, output, **localized).build_locale_overlay(
+        canonical, shared_bk_overlay=shared_bk_overlay,
+    )
 
     bt_site = None
     if bt_options is not None and bt_canonical is not None:
@@ -198,12 +207,14 @@ def _build_locale_overlay_sites(
             else None
         )
         local_bt_options = dict(
-            bt_options, repo=bk_repo, retail_repo=bt_retail_repo, shared_revisions=revisions,
+            bt_options, repo=bk_repo, retail_repo=bt_retail_repo, shared_revisions=revisions, multi_locale=True,
         )
         b_item_db, b_skill_trees, b_output, b_localized = _build_generator_args(
             local_bt_options, locale, emit_shared_assets=False,
         )
-        bt_site = WikiGenerator(b_item_db, b_skill_trees, b_output, **b_localized).build_locale_overlay(bt_canonical)
+        bt_site = WikiGenerator(b_item_db, b_skill_trees, b_output, **b_localized).build_locale_overlay(
+            bt_canonical, shared_bk_overlay=shared_bk_overlay,
+        )
         add_comparison_links(site, bt_site)
         attach_locale_switch(bt_site, locales)
 
@@ -233,30 +244,10 @@ def _render_secondary_locale(build, locale) -> _RenderedLocale:
 
 @contextmanager
 def _render_secondary_locales(build, locales, workers):
-    if workers == 1 or len(locales) <= 1:
-        yield ((locale, _render_secondary_locale(build, locale)) for locale in locales)
-        return
-
-    # Bound the number of rendered locale overlays in memory and consume them in
-    # the requested order, which determines how DOM differences are combined.
-    worker_count = min(workers, len(locales))
-    with ThreadPoolExecutor(max_workers=worker_count) as executor:
-        remaining = iter(locales[worker_count:])
-        pending = deque(
-            (locale, executor.submit(_render_secondary_locale, build, locale))
-            for locale in locales[:worker_count]
-        )
-
-        def completed_locales():
-            while pending:
-                locale, future = pending.popleft()
-                result = future.result()
-                next_locale = next(remaining, None)
-                if next_locale is not None:
-                    pending.append((next_locale, executor.submit(_render_secondary_locale, build, next_locale)))
-                yield locale, result
-
-        yield completed_locales()
+    # Secondary overlays share canonical in-memory state and are CPU-bound Python.
+    # Running sequentially avoids GIL contention while keeping the workers API intact.
+    del workers
+    yield ((locale, _render_secondary_locale(build, locale)) for locale in locales)
 
 
 @contextmanager
@@ -390,89 +381,92 @@ def run(
     started = time.perf_counter()
     print(f"Building canonical wiki locale {primary_locale}", flush=True)
     site, canonical, bt_site, bt_canonical = _build_canonical_sites(
-        primary_locale, locales=target_locales, options=options, bt_options=bt_options,
+        primary_locale, locales=target_locales, options=options, bt_options=bt_options, multi_locale=True,
     )
     secondary_locales = target_locales[1:]
-    build_overlay = partial(
-        _build_locale_overlay_sites,
-        locales=target_locales,
-        options=options,
-        bt_options=bt_options,
-        canonical=canonical,
-        bt_canonical=bt_canonical,
-    )
-    with _render_secondary_locales(build_overlay, secondary_locales, locale_workers) as localized_sites:
-        loc_translator = WikiTranslator(primary_locale, resolved_strings=site.get("ui_strings") or None)
-        pack_builder.register_ui_catalog(primary_locale, loc_translator.js_catalog(new_label, old_label))
 
-        renderer = HtmlWikiRenderer()
-        revisions, areas, other_data_files = _split_special_data_files(site)
-        _write_site_static_outputs(retail_writer, site, other_data_files)
-        for domain_name, strings_map in _merge_domain_strings(site, bt_site).items():
+    loc_translator = WikiTranslator(primary_locale, resolved_strings=site.get("ui_strings") or None)
+    pack_builder.register_ui_catalog(primary_locale, loc_translator.js_catalog(new_label, old_label))
+
+    renderer = HtmlWikiRenderer()
+    revisions, areas, other_data_files = _split_special_data_files(site)
+    _write_site_static_outputs(retail_writer, site, other_data_files)
+    for domain_name, strings_map in _merge_domain_strings(site, bt_site).items():
+        retail_writer.write_text(
+            f"assets/locales/{domain_name}/{primary_locale}.json",
+            json.dumps(strings_map, ensure_ascii=False),
+        )
+    if revisions:
+        pack_builder.set_primary_revisions(revisions)
+    if areas is not None:
+        pack_builder.set_primary_areas("retail", areas)
+    primary_paths = frozenset(page["output_path"] for page in site["pages"])
+    _register_primary_pages(pack_builder, renderer, "retail", site)
+
+    bt_primary_paths = frozenset()
+    if bt_site is not None and bt_writer is not None:
+        bt_revisions, bt_areas, bt_other_files = _split_special_data_files(bt_site)
+        _write_site_static_outputs(bt_writer, bt_site, bt_other_files)
+        if bt_revisions and not revisions:
+            pack_builder.set_primary_revisions(bt_revisions)
+            revisions = bt_revisions
+        if bt_areas is not None:
+            pack_builder.set_primary_areas("bt", bt_areas)
+        bt_primary_paths = frozenset(page["output_path"] for page in bt_site["pages"])
+        _register_primary_pages(pack_builder, renderer, "bt", bt_site)
+        del bt_revisions, bt_areas, bt_other_files
+
+    if mediawiki_output_dir:
+        MediaWikiPublisher(mediawiki_output_dir).publish(site)
+        print(f"Generated MediaWiki pages in {mediawiki_output_dir}")
+    primary_has_revisions = bool(revisions)
+    del site, bt_site, renderer, revisions, areas, other_data_files
+    clear_highlight_cache()
+    gc.collect()
+    print(f"Completed canonical wiki locale {primary_locale} in {time.perf_counter() - started:.1f}s", flush=True)
+
+    for loc in secondary_locales:
+        localized = _render_secondary_locale(
+            lambda target_loc: _build_locale_overlay_sites(
+                target_loc,
+                locales=target_locales,
+                options=options,
+                bt_options=bt_options,
+                canonical=canonical,
+                bt_canonical=bt_canonical,
+            ),
+            loc,
+        )
+        started = time.perf_counter()
+        for label, canon_paths, translated in (
+            ("Retail", primary_paths, localized.retail_pages), ("BT", bt_primary_paths, localized.bt_pages)
+        ):
+            if translated is not None and canon_paths != translated.keys():
+                missing = sorted(canon_paths - translated.keys())
+                extra = sorted(translated.keys() - canon_paths)
+                raise ValueError(f"{label} page path mismatch for '{loc}': missing={missing[:5]}, extra={extra[:5]}")
+
+        loc_translator = WikiTranslator(loc, resolved_strings=localized.ui_strings or None)
+        pack_builder.register_ui_catalog(loc, loc_translator.js_catalog(new_label, old_label))
+        for domain_name, strings_map in localized.domain_strings.items():
             retail_writer.write_text(
-                f"assets/locales/{domain_name}/{primary_locale}.json",
+                f"assets/locales/{domain_name}/{loc}.json",
                 json.dumps(strings_map, ensure_ascii=False),
             )
-        if revisions:
-            pack_builder.set_primary_revisions(revisions)
-        if areas is not None:
-            pack_builder.set_primary_areas("retail", areas)
-        primary_paths = frozenset(page["output_path"] for page in site["pages"])
-        _register_primary_pages(pack_builder, renderer, "retail", site)
+        with _defer_cycle_collection():
+            if localized.retail_revisions or primary_has_revisions:
+                pack_builder.align_locale_revisions(loc, localized.retail_revisions or localized.bt_revisions)
+            if localized.retail_areas is not None:
+                pack_builder.align_locale_areas("retail", loc, localized.retail_areas)
+            _register_locale_pages(pack_builder, "retail", loc, localized.retail_pages)
 
-        bt_primary_paths = frozenset()
-        if bt_site is not None and bt_writer is not None:
-            bt_revisions, bt_areas, bt_other_files = _split_special_data_files(bt_site)
-            _write_site_static_outputs(bt_writer, bt_site, bt_other_files)
-            if bt_revisions and not revisions:
-                pack_builder.set_primary_revisions(bt_revisions)
-                revisions = bt_revisions
-            if bt_areas is not None:
-                pack_builder.set_primary_areas("bt", bt_areas)
-            bt_primary_paths = frozenset(page["output_path"] for page in bt_site["pages"])
-            _register_primary_pages(pack_builder, renderer, "bt", bt_site)
-            del bt_revisions, bt_areas, bt_other_files
+            if localized.bt_pages is not None:
+                if localized.bt_areas is not None:
+                    pack_builder.align_locale_areas("bt", loc, localized.bt_areas)
+                _register_locale_pages(pack_builder, "bt", loc, localized.bt_pages)
 
-        if mediawiki_output_dir:
-            MediaWikiPublisher(mediawiki_output_dir).publish(site)
-            print(f"Generated MediaWiki pages in {mediawiki_output_dir}")
-        primary_has_revisions = bool(revisions)
-        del site, bt_site, renderer, revisions, areas, other_data_files
-        clear_highlight_cache()
-        gc.collect()
-        print(f"Completed canonical wiki locale {primary_locale} in {time.perf_counter() - started:.1f}s", flush=True)
-
-        for loc, localized in localized_sites:
-            started = time.perf_counter()
-            for label, canon_paths, translated in (
-                ("Retail", primary_paths, localized.retail_pages), ("BT", bt_primary_paths, localized.bt_pages)
-            ):
-                if translated is not None and canon_paths != translated.keys():
-                    missing = sorted(canon_paths - translated.keys())
-                    extra = sorted(translated.keys() - canon_paths)
-                    raise ValueError(f"{label} page path mismatch for '{loc}': missing={missing[:5]}, extra={extra[:5]}")
-
-            loc_translator = WikiTranslator(loc, resolved_strings=localized.ui_strings or None)
-            pack_builder.register_ui_catalog(loc, loc_translator.js_catalog(new_label, old_label))
-            for domain_name, strings_map in localized.domain_strings.items():
-                retail_writer.write_text(
-                    f"assets/locales/{domain_name}/{loc}.json",
-                    json.dumps(strings_map, ensure_ascii=False),
-                )
-            with _defer_cycle_collection():
-                if localized.retail_revisions or primary_has_revisions:
-                    pack_builder.align_locale_revisions(loc, localized.retail_revisions or localized.bt_revisions)
-                if localized.retail_areas is not None:
-                    pack_builder.align_locale_areas("retail", loc, localized.retail_areas)
-                _register_locale_pages(pack_builder, "retail", loc, localized.retail_pages)
-
-                if localized.bt_pages is not None:
-                    if localized.bt_areas is not None:
-                        pack_builder.align_locale_areas("bt", loc, localized.bt_areas)
-                    _register_locale_pages(pack_builder, "bt", loc, localized.bt_pages)
-
-            del localized, translated
-            print(f"Aligned wiki locale {loc} in {time.perf_counter() - started:.1f}s", flush=True)
+        del localized, translated
+        print(f"Aligned wiki locale {loc} in {time.perf_counter() - started:.1f}s", flush=True)
 
     clear_highlight_cache()
     started = time.perf_counter()

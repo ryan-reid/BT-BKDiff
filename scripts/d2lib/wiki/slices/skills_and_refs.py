@@ -61,6 +61,8 @@ class _SkillsAndRefsSlicesMixin:
         report: Any,
         canon_groups: List[CubeRecipeGroupDTO],
         canon_pages: Dict[str, Any],
+        *,
+        shared_bk_overlay: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Dict[str, str], List[CubeRecipeGroupDTO], Dict[str, Any]]:
         from d2lib.data.recipes import resolve_recipes_strings
         from d2lib.domain.recipes import align_recipe_strings
@@ -70,11 +72,31 @@ class _SkillsAndRefsSlicesMixin:
             loc_pages = canon_pages
             aligned = dict(report.canonical_strings)
         else:
+            cached_strings = (
+                shared_bk_overlay.get("recipes_strings")
+                if shared_bk_overlay is not None
+                else None
+            )
+            if cached_strings is not None and all(k in cached_strings for k in report.string_keys):
+                return (
+                    {k: cached_strings[k] for k in report.string_keys},
+                    canon_groups,
+                    canon_pages,
+                )
             loc_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
             loc_groups = loc_service.analyze_all_recipes()
-            loc_raw = loc_service.analyze_raw_recipes(include_removed=False)
+            if shared_bk_overlay is not None and "recipes_bk_raw" in shared_bk_overlay:
+                loc_raw = shared_bk_overlay["recipes_bk_raw"]
+            else:
+                loc_raw = loc_service.analyze_raw_recipes(include_removed=False)
+                if shared_bk_overlay is not None:
+                    shared_bk_overlay["recipes_bk_raw"] = loc_raw
             loc_pages = RecipePresentationBuilder(loc_service, loc_raw, loc_groups).build()
             aligned = align_recipe_strings(canon_pages, loc_pages, canon_groups, loc_groups)
+            if cached_strings is not None:
+                merged_aligned = dict(cached_strings)
+                merged_aligned.update(aligned)
+                aligned = merged_aligned
 
         recipes_strings = resolve_recipes_strings(
             self._repo,
@@ -82,6 +104,10 @@ class _SkillsAndRefsSlicesMixin:
             aligned_strings=aligned,
             fallbacks=report.canonical_strings,
         )
+        if shared_bk_overlay is not None and self.locale != "enUS":
+            merged_cache = dict(shared_bk_overlay.get("recipes_strings") or {})
+            merged_cache.update(recipes_strings)
+            shared_bk_overlay["recipes_strings"] = merged_cache
         return recipes_strings, loc_groups, loc_pages
 
 
@@ -102,11 +128,24 @@ class _SkillsAndRefsSlicesMixin:
         *,
         card_t=None,
         localize_section_titles: bool = False,
+        skip_comparison_section_rows: bool = False,
+        precomputed_pages: Optional[Dict[str, Dict[str, Any]]] = None,
+        precomputed_affix_groups: Optional[List[Dict[str, Any]]] = None,
+        canon_resolver: Any = None,
     ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
-        pages = service.build_pages(table_names, baseline=baseline)
+        pages = service.build_pages(
+            table_names,
+            baseline=baseline,
+            skip_comparison_section_rows=skip_comparison_section_rows,
+            precomputed_pages=precomputed_pages,
+        )
         coverage = service.build_coverage(pages, table_names, core_coverage_spec)
         affixes = next(page for page in pages if page["slug"] == "affixes")
-        groups = affix_function_groups(service)
+        groups = (
+            precomputed_affix_groups
+            if precomputed_affix_groups is not None
+            else affix_function_groups(service, canon_resolver=canon_resolver)
+        )
         pages.insert(pages.index(affixes) + 1, {
             "slug": AFFIX_FUNCTIONS_SLUG,
             "title": "Affixes by Function",
@@ -182,6 +221,10 @@ class _SkillsAndRefsSlicesMixin:
         canon_pages: List[Dict[str, Any]],
         canon_coverage: Dict[str, Any],
         canon_cards: Dict[str, Dict[str, Any]],
+        *,
+        shared_bk_overlay: Optional[Dict[str, Any]] = None,
+        canon_resolver: Any = None,
+        fast_overlay: bool = False,
     ) -> Tuple[Dict[str, str], List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
         from d2lib.data.references import resolve_references_strings
         from d2lib.domain.references import CORE_RAW_TABLE_COVERAGE, align_reference_strings
@@ -209,7 +252,15 @@ class _SkillsAndRefsSlicesMixin:
                 for slug, bundle in canon_cards.items()
             }
         else:
-            loc_service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
+            refs_bk_cache = shared_bk_overlay.get("refs_bk") if shared_bk_overlay is not None else None
+            if refs_bk_cache is not None:
+                loc_service = refs_bk_cache["service"]
+                precomputed_pages = refs_bk_cache["non_comp_pages"]
+                precomputed_affix_groups = refs_bk_cache["affix_groups"]
+            else:
+                loc_service = ReferenceAnalyzerService(self._repo, self._item_data.resolver)
+                precomputed_pages = None
+                precomputed_affix_groups = None
             loc_baseline = ReferenceAnalyzerService(self._retail_repo, self._retail_item_data.resolver)
             loc_pages, loc_coverage, loc_cards = self._collect_reference_views(
                 loc_service,
@@ -218,7 +269,23 @@ class _SkillsAndRefsSlicesMixin:
                 CORE_RAW_TABLE_COVERAGE,
                 card_t=self._translator.t,
                 localize_section_titles=True,
+                skip_comparison_section_rows=fast_overlay,
+                precomputed_pages=precomputed_pages,
+                precomputed_affix_groups=precomputed_affix_groups,
+                canon_resolver=canon_resolver,
             )
+            if shared_bk_overlay is not None and refs_bk_cache is None:
+                affix_fn_page = next((p for p in loc_pages if p["slug"] == AFFIX_FUNCTIONS_SLUG), None)
+                non_comp_pages = {
+                    p["slug"]: p
+                    for p in loc_pages
+                    if p["slug"] not in canon_cards and p["slug"] != AFFIX_FUNCTIONS_SLUG
+                }
+                shared_bk_overlay["refs_bk"] = {
+                    "service": loc_service,
+                    "non_comp_pages": non_comp_pages,
+                    "affix_groups": affix_fn_page["sections"] if affix_fn_page else None,
+                }
 
         aligned = align_reference_strings(
             canon_pages,
