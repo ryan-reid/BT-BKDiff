@@ -4,6 +4,12 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from d2lib.domain.properties import (
+    MISSING_PROPERTY_GROUP_FALLBACKS,
+    _MISSING_PROPERTY_GROUP_FALLBACKS,
+    _parse_int_safe,
+    collapse_raw_properties,
+)
 from d2lib.models import PropertyDTO
 from d2lib.repository import (
     D2RepositoryProtocol,
@@ -22,20 +28,12 @@ _TIME_WRAPPER_KEYS: Dict[str, str] = {
     "2": "ModStre9d",  # Increases During Nighttime
     "3": "ModStre9f",  # Increases Near Dawn
 }
-_MISSING_PROPERTY_GROUP_FALLBACKS: Dict[str, str] = {
-    "gelid-affix5": "(Missing Affix 5 data)",
-    "incendiary-affix5": "(Missing Affix 5 data)",
-    "magnetic-affix5": "(Missing Affix 5 data)",
-    "virulent-affix5": "(Missing Affix 5 data)",
-    "breaching-affix5": "(Missing Affix 5 data)",
-    "mystical-affix5": "(Missing Affix 5 data)",
-    "roguesbow-affix1": "(Missing Rogue's Bow Affix 1 data)",
-}
 
 from d2lib.game_math import (
     FRAMES_PER_SECOND,
     POISON_BITRATE_DIVISOR,
     apply_hitshift,
+    calculate_dynamic_charged_skill_range,
     calculate_dynamic_ctc_skill_level_range,
     calculate_poison_damage_total,
     format_poison_duration_seconds,
@@ -44,68 +42,6 @@ from d2lib.game_math import (
 
 # Backwards-compatible alias kept for any external importers.
 POISON_FRAMES_PER_SECOND = FRAMES_PER_SECOND
-
-
-def _parse_int_safe(raw: Any, default: int = 0) -> int:
-    try:
-        return int(str(raw).strip())
-    except (TypeError, ValueError):
-        return default
-
-
-def collapse_raw_properties(
-    raw_props: Sequence[Tuple[str, str, str, str]],
-    *,
-    preserve_slots: bool = False,
-) -> List[Tuple[str, str, str, str]]:
-    """Combine split poison modifier tuples (`pois-min`, `pois-max`, `pois-len`, `dmg-pois`) into unified `dmg-pois`."""
-    entries = [
-        (str(code or "").strip(), str(param or "").strip(), str(min_v or "").strip(), str(max_v or "").strip())
-        for code, param, min_v, max_v in raw_props
-    ]
-    codes_lower = [c.lower() for c, _, _, _ in entries]
-    has_min_max = "pois-min" in codes_lower or "pois-max" in codes_lower
-    len_idx = next((idx for idx, c in enumerate(codes_lower) if c == "pois-len"), None)
-    dmg_pois_idx = next((idx for idx, c in enumerate(codes_lower) if c == "dmg-pois"), None)
-
-    if has_min_max and len_idx is not None:
-        len_tuple = entries[len_idx]
-        frames = _parse_int_safe(len_tuple[2] or len_tuple[3] or len_tuple[1], 0)
-        if frames > 0:
-            min_tuple = next((entries[i] for i, c in enumerate(codes_lower) if c == "pois-min"), None)
-            max_tuple = next((entries[i] for i, c in enumerate(codes_lower) if c == "pois-max"), None)
-            raw_min = (min_tuple[2] or min_tuple[3]) if min_tuple else (max_tuple[2] or max_tuple[3] if max_tuple else "0")
-            raw_max = (max_tuple[3] or max_tuple[2]) if max_tuple else (min_tuple[3] or min_tuple[2] if min_tuple else raw_min)
-            first_idx = min(i for i, c in enumerate(codes_lower) if c in {"pois-min", "pois-max", "pois-len"})
-            collapsed: List[Tuple[str, str, str, str]] = []
-            for idx, entry in enumerate(entries):
-                if codes_lower[idx] in {"pois-min", "pois-max", "pois-len"}:
-                    if idx == first_idx:
-                        collapsed.append(("dmg-pois", str(frames), raw_min, raw_max))
-                    elif preserve_slots:
-                        collapsed.append(("", "", "", ""))
-                else:
-                    collapsed.append(entry)
-            return collapsed
-
-    if dmg_pois_idx is not None and len_idx is not None:
-        dmg_entry = entries[dmg_pois_idx]
-        if _parse_int_safe(dmg_entry[1], 0) <= 0:
-            len_tuple = entries[len_idx]
-            frames = _parse_int_safe(len_tuple[2] or len_tuple[3] or len_tuple[1], 0)
-            if frames > 0:
-                collapsed = []
-                for idx, entry in enumerate(entries):
-                    if idx == dmg_pois_idx:
-                        collapsed.append((dmg_entry[0], str(frames), dmg_entry[2], dmg_entry[3]))
-                    elif idx == len_idx:
-                        if preserve_slots:
-                            collapsed.append(("", "", "", ""))
-                    else:
-                        collapsed.append(entry)
-                return collapsed
-
-    return entries
 
 
 def resolve_property_sequence(resolver: Any, raw_props: Sequence[Tuple[str, str, str, str]]) -> List[PropertyDTO]:
@@ -662,6 +598,16 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             charges = min_val or "0"
             level = max_val or min_val or "1"
+            try:
+                raw_chg = int((min_val or "0").strip() or "0")
+                raw_lvl = int((max_val or min_val or "1").strip() or "1")
+            except ValueError:
+                raw_chg = 0
+                raw_lvl = 1
+            if raw_chg < 0 or raw_lvl < 0:
+                (lvl_lo, lvl_hi), (chg_lo, chg_hi) = calculate_dynamic_charged_skill_range(raw_chg, raw_lvl)
+                level = str(lvl_lo) if lvl_lo == lvl_hi else f"{lvl_lo}-{lvl_hi}"
+                charges = str(chg_lo) if chg_lo == chg_hi else f"{chg_lo}-{chg_hi}"
             pos_text = self._substitute_positional(fmt_string, (level, skill_name, charges, charges))
             if pos_text is not None:
                 text = pos_text
@@ -1048,10 +994,10 @@ class PropertyResolverService:
                         labels.append(formatted[1])
             if parts:
                 text = " / ".join(parts)
-                cold_frames = self._parse_int(param, 0)
-                if cold_frames > 0:
+                duration = self.cold_duration(code_lower, param, actual_min, actual_max)
+                if duration:
                     len_dto = self._resolve_cold_length(
-                        "cold-len", "", str(cold_frames), str(cold_frames), str(cold_frames), str(cold_frames), ["coldlength"],
+                        "cold-len", "", str(duration[0]), str(duration[1]), str(duration[0]), str(duration[1]), ["coldlength"],
                     )
                     text += f" · {len_dto['resolved_text']}"
                 return self._make_dto(
@@ -1570,15 +1516,15 @@ class PropertyResolverService:
         self, code: str, param: str, min_val: str, max_val: str,
     ) -> Optional[Tuple[int, int, bool]]:
         """Return the duration bounds and set/add flag for a cold modifier."""
-        if code not in {"dmg-cold", "cold-len"}:
+        if code not in {"dmg-cold", "dmg-elem", "cold-len"}:
             return None
         definition = self.properties.get(code, {})
-        default_slot = 3 if code == "dmg-cold" else 1
+        default_slot = 3 if code == "dmg-cold" else (7 if code == "dmg-elem" else 1)
         slot = next(
             (index for index in range(1, 8) if definition.get(f"stat{index}") == "coldlength"),
             default_slot,
         )
-        function = definition.get(f"func{slot}") or ("17" if code == "dmg-cold" else "1")
+        function = definition.get(f"func{slot}") or ("17" if code in {"dmg-cold", "dmg-elem"} else "1")
         try:
             if function == "17" and int(param or "0"):
                 low = high = int(param)

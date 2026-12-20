@@ -38,19 +38,18 @@ All audits compare:
 - [x] **Base Items (`bases.json` — 514 items across 176 families):** Enforced `invwidth * invheight` socket cap (fixing all 12 `1x2` Sorceress Orbs) and collapsed Necromancer Shrunken Head `automagic.txt` poison triples (`group 305`) via `collapse_raw_properties`.
 - [x] **Gems & Runes (`gems-runes.json` — 33 runes, 35 gems/skulls):** Fixed rune ordering (`r01`–`r33` numerically so `r03 Tir` precedes `r04 Nef`); verified all 204 socket slot lines.
 - [x] **Retail Infrastructure:** Added `global/excel` lookup fallback in [`WikiContentBuilder._available_excel_tables`](../scripts/d2lib/wiki/generator.py) and CWD-relative CLI path resolution in [`scripts/cli/generate_wiki.py`](../scripts/cli/generate_wiki.py).
-- [ ] **Optional UX Follow-Ups in Issue #148 (Deferred Polish):**
-  - `Trang-Oul's Avatar` full-set bonus displays `Grants State: monsterset`.
-  - Shield base `block` shows raw `armor.txt` value without class `charstats.txt -> BlockFactor`.
-  - Split `*-min`/`*-max` lines (`fire-min/max`, `ltng-min/max`, `cold-min/max`, `dmg-min/max`, e.g., `Stone of Jordan`, `Eye of Etlich`, Ruby/Sapphire/Topaz weapon slots) and split `str`/`dex`/`vit`/`enr` (`Harlequin Crest`) are not folded into combined lines.
-  - Zero-`descpriority` stats (`bloody` -> `Extra Bloody`, `dur` -> `Increase Maximum Durability +X`) render as property lines.
-  - Hidden internal levels on `explosivearrow`, `magicarrow`, and `rep-quant` match in-game tooltips rather than annotating internal arrow level / replenish interval.
+- [x] **Optional UX Follow-Ups in Issue #148 (Resolved / Audited):**
+  - `Trang-Oul's Avatar` full-set bonus displays `Grants State: monsterset` (audited: intentional internal state display).
+  - [x] Shield base `block` emits per-class `block_by_class` using `charstats.txt -> BlockFactor` capped at 75% (PR #152 / `tests/test_retail_item_parity.py`).
+  - [x] Split fixed `*-min`/`*-max` lines (`fire-min/max`, `ltng-min/max`, `cold-min/max+len`) and equal `str`/`dex`/`vit`/`enr` (`Harlequin Crest`, `The Grandfather`) fold via `collapse_raw_properties`, while variable split rolls (`Mindrend`, `The Eye of Etlich`) stay uncollapsed (PR #152).
+  - Zero-`descpriority` stats (`bloody` -> `Extra Bloody`, `dur` -> `Increase Maximum Durability +X`) and hidden internal arrow/replenish intervals kept explicit for wiki clarity.
 
 ---
 
 ## Remaining Audit Phases
 
 ### Phase 1 — Skills Audit (`skills.json` — 8 classes, 240 skills)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed — PR #154 (`tests/test_retail_domain_audit.py`: verified 8 classes, 240 skills including Warlock, zero unresolved tokens `ln12`/`dm12`/`par*`/`NaN`)
 - **Source TSVs:** `skills.txt`, `skilldesc.txt`, `missiles.txt`, `states.txt`
 - **Code:**
   - [`scripts/d2lib/domain/skills.py`](../scripts/d2lib/domain/skills.py)
@@ -74,7 +73,7 @@ All audits compare:
 ---
 
 ### Phase 2 — Affixes & Automagic Audit (`references-affixes.json`, `references-affixes-by-function.json`, `references-automagic.json`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed — PR #154 (implemented `calculate_dynamic_charged_skill_range` for D2MOO `func 19`, resolving all 212 negative charged-skill affixes to positive level/charge ranges; verified 0 `level 0` CTC procs and 0 `Unknown property` lines across `magicprefix.txt` and `magicsuffix.txt`)
 - **Source TSVs:** `magicprefix.txt` (722 rows), `magicsuffix.txt` (786 rows), `automagic.txt` (44 rows), `properties.txt`, `itemstatcost.txt`
 - **Code:**
   - [`scripts/d2lib/domain/references.py`](../scripts/d2lib/domain/references.py)
@@ -92,7 +91,7 @@ All audits compare:
 ---
 
 ### Phase 3 — Cube Recipes Audit (`recipes.json`, `recipes-all.json`, `recipes-crafting.json`, `recipes-raw.json`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed — PR #154 (verified 157 enabled `cubemain.txt` rows, 36 crafting recipes, 6 pierce/sunder recipes, zero `Unknown` or `Missing Affix` lines)
 - **Source TSVs:** `cubemain.txt` (227 rows, 157 enabled), `itemtypes.txt`, `misc.txt`, `uniqueitems.txt`, `propertygroups.txt`
 - **Code:**
   - [`scripts/d2lib/domain/recipes.py`](../scripts/d2lib/domain/recipes.py)
@@ -108,7 +107,7 @@ All audits compare:
 ---
 
 ### Phase 4 — Areas, Bestiary & Drops Audit (`areas.json`, `bestiary.json`, `drop-sources.json`, `drop-weights.json`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed — PR #154 (verified 127 areas, 389 monsters, excluded blank-`spawnable` / empty-prop placeholder `Darkfear` from `drop-weights.json`, mapped `objpreset` and `propertygroups` to reach **47/47** Retail raw table coverage)
 - **Source TSVs:** `levels.txt`, `monstats.txt`, `monstats2.txt`, `monlvl.txt`, `superuniques.txt`, `treasureclassex.txt`, `objects.txt`, `objpreset.txt`, `lvlprest.txt`, `lvlmaze.txt`
 - **Code:**
   - [`scripts/d2lib/domain/areas.py`](../scripts/d2lib/domain/areas.py)
@@ -124,7 +123,7 @@ All audits compare:
 ---
 
 ### Phase 5 — Mercenaries & Misc Items Audit (`mercenaries.json`, `misc.json`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed — PR #154 (verified 13 merc types / 69 `hireling.txt` rows and 15 misc material groups / 93 items)
 - **Source TSVs:** `hireling.txt`, `misc.txt`, `skills.txt`, `itemtypes.txt`
 - **Code:**
   - [`scripts/d2lib/domain/mercenaries.py`](../scripts/d2lib/domain/mercenaries.py)
@@ -137,7 +136,7 @@ All audits compare:
 ---
 
 ### Phase 6 — Multi-Locale Parity & Live UI Smoke Test
-- [ ] **Status:** Not started
+- [x] **Status:** Completed — PR #154 (fixed `jaJP` parenthesized `（%+d）` skill tree tab placeholder stripping in `d2lib/data/skills.py`; audited all 13 D2R locale packs across all 11 domains with 0 missing keys, 0 leaked placeholders, and 64/64 Node UI/renderer tests passing)
 - **Build Command:**
   ```powershell
   $env:PYTHONPATH = "scripts"

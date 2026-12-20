@@ -7,7 +7,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
 from d2lib.repository import D2Repository
-from d2lib.services.skill_mechanics import extract_skill_mechanics
+from d2lib.domain.skill_mechanics import extract_skill_mechanics
 from d2lib.services.skills import SkillAnalyzerService, _convert_ternaries
 from d2lib.wiki.comparison import skill_classic_context
 from d2lib.wiki.routes import WikiRoutes
@@ -260,13 +260,13 @@ class TestLiveFormulasAndMechanics(unittest.TestCase):
         self.assertEqual("6 max", mechs["Lightning Sentry"]["Summon Cap"])
         self.assertEqual("6 Hydras (18 heads max)", mechs["Hydra"]["Summon Cap"])
         self.assertEqual("1 \u2192 2 \u2192 3 max (at 0 / 5 / 10 hard Demonic Mastery)", mechs["Summon Goatman"]["Summon Cap"])
-        self.assertEqual("75% 1H / 37.5% 2H (SrcDam 96/128, Half2HSrc)", mechs["Blade Fury"]["Weapon Dmg"])
+        self.assertEqual("75% 1H / 37.5% 2H (SrcDam 96/128, Half2HSrc)", mechs["Blade Sentinel"]["Weapon Dmg"])
+        self.assertEqual("90.6% (SrcDam 116/128)", mechs["Fan of Blades"]["Weapon Dmg"])
 
         # Timing: consolidated Rate + Permanent Duration + NextDelay + Delays
         self.assertEqual("Ticks every 2f (0.08s, 12.5/s)", mechs["Hurricane"]["Rate"])
         self.assertEqual("Ticks every 5f (0.20s, 5/s)", mechs["Blade Shield"]["Rate"])
         self.assertEqual("Pulses every 25f (1.00s, 1/s)", mechs["Holy Fire"]["Rate"])
-        self.assertEqual("Fires every 5f (0.20s, 5/s)", mechs["Blade Fury"]["Rate"])
         self.assertEqual("Ticks every 30f (1.20s, 0.83/s)", mechs["Eldritch Blast"]["Rate"])
         self.assertEqual("Strikes every 175f (7.00s) \u2192 37f (1.48s) \u2192 23f (0.92s) (L1 / L20 / L20+10)", mechs["Thunder Storm"]["Rate"])
         for sk_name in ("Enchant", "Revive", "Werewolf", "Fade", "Holy Shield", "Battle Orders", "Energy Shield", "Hex: Purge"):

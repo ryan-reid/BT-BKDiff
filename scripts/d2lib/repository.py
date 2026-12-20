@@ -3,6 +3,7 @@ import os
 import json
 import sys
 import re
+import threading
 from typing import List, Dict, Tuple, Optional, Any
 from typing import Protocol, runtime_checkable
 from d2lib.utils import slugify, strip_d2_formatting
@@ -173,6 +174,9 @@ class D2Repository:
         self.fallback_to_en_keys: set[str] = set()
         self.excel_cache: Dict[str, List[Dict[str, str]]] = {}
         self.excel_sources: Dict[str, str] = {}
+        self._raw_string_dirs: List[List[List[Dict[str, Any]]]] = []
+        self._locale_views: Dict[str, "D2Repository"] = {self.locale: self}
+        self._locale_lock = threading.RLock()
         self._load_strings()
 
     def _candidate_string_dirs(self) -> List[str]:
@@ -195,17 +199,9 @@ class D2Repository:
         cleaned = strip_d2_formatting(str(text or "")).strip()
         return bool(cleaned) and cleaned.isascii() and len(cleaned) <= 2
 
-    def _load_strings(self) -> None:
-        """Loads string JSON files with Mod > Retail precedence, last-wins within a file, and exact-case tracking."""
-        if not hasattr(self, "exact_strings"):
-            self.exact_strings = {}
-        if not hasattr(self, "canonical_strings"):
-            self.canonical_strings = {}
-        if not hasattr(self, "exact_canonical_strings"):
-            self.exact_canonical_strings = {}
-        if not hasattr(self, "fallback_to_en_keys"):
-            self.fallback_to_en_keys = set()
-        ordered_dirs = []
+    def _read_raw_string_dirs(self) -> List[List[List[Dict[str, Any]]]]:
+        """Read parsed JSON string tables once in Mod > Retail directory precedence order."""
+        ordered_dirs: List[str] = []
 
         # 1. Highest Priority: Mod strings (from MPQ path)
         for mod_string_dir in self._candidate_string_dirs():
@@ -221,12 +217,9 @@ class D2Repository:
             if os.path.exists(retail_string_dir):
                 ordered_dirs.append(retail_string_dir)
 
-        committed_lower_from_prev_dirs: set[str] = set()
-        committed_exact_from_prev_dirs: set[str] = set()
-
+        raw_dirs: List[List[List[Dict[str, Any]]]] = []
         for string_dir in ordered_dirs:
-            dir_seen_lower: set[str] = set()
-            dir_seen_exact: set[str] = set()
+            dir_files: List[List[Dict[str, Any]]] = []
             filenames = sorted(
                 os.listdir(string_dir),
                 key=lambda fn: (0 if fn == "item-names.json" else 1, fn),
@@ -243,81 +236,154 @@ class D2Repository:
                         content = f.read()
                         clean_content = strip_json_comments(content)
                         data = json.loads(clean_content)
-                        # Within a single JSON file, later entries override earlier duplicates (last-wins).
-                        file_canonical_exact: Dict[str, str] = {}
-                        file_canonical_lower: Dict[str, str] = {}
-                        file_strings_exact: Dict[str, Tuple[str, bool]] = {}
-                        file_strings_lower: Dict[str, Tuple[str, bool]] = {}
-                        for entry in data:
-                            if not isinstance(entry, dict) or "Key" not in entry:
-                                continue
-                            raw_key = str(entry["Key"])
-                            key_lower = raw_key.lower()
-                            locale_val = entry.get(self.locale)
-                            en_val = entry.get("enUS")
-                            if isinstance(en_val, str) and en_val.strip():
-                                file_canonical_exact[raw_key] = en_val
-                                file_canonical_lower[key_lower] = en_val
-                            if isinstance(locale_val, str) and locale_val.strip():
-                                file_strings_exact[raw_key] = (locale_val, False)
-                                file_strings_lower[key_lower] = (locale_val, False)
-                            elif isinstance(en_val, str):
-                                is_en_fallback = self.locale != "enUS"
-                                file_strings_exact[raw_key] = (en_val, is_en_fallback)
-                                file_strings_lower[key_lower] = (en_val, is_en_fallback)
-
-                        for raw_key, en_val in file_canonical_exact.items():
-                            if raw_key in committed_exact_from_prev_dirs:
-                                continue
-                            existing = self.exact_canonical_strings.get(raw_key, "")
-                            if (
-                                raw_key not in self.exact_canonical_strings
-                                or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
-                            ):
-                                self.exact_canonical_strings[raw_key] = en_val
-
-                        for key_lower, en_val in file_canonical_lower.items():
-                            if key_lower in committed_lower_from_prev_dirs:
-                                continue
-                            existing = self.canonical_strings.get(key_lower, "")
-                            if (
-                                key_lower not in self.canonical_strings
-                                or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
-                            ):
-                                self.canonical_strings[key_lower] = en_val
-
-                        for raw_key, (val, _) in file_strings_exact.items():
-                            if raw_key in committed_exact_from_prev_dirs:
-                                continue
-                            can_replace_shorthand = (
-                                raw_key in dir_seen_exact
-                                and self._is_short_ascii_shorthand(self.exact_strings.get(raw_key, ""))
-                                and not self._is_short_ascii_shorthand(val)
-                            )
-                            if raw_key not in self.exact_strings or can_replace_shorthand:
-                                self.exact_strings[raw_key] = val
-                                dir_seen_exact.add(raw_key)
-
-                        for key_lower, (val, is_en_fallback) in file_strings_lower.items():
-                            if key_lower in committed_lower_from_prev_dirs:
-                                continue
-                            can_replace_shorthand = (
-                                key_lower in dir_seen_lower
-                                and self._is_short_ascii_shorthand(self.strings.get(key_lower, ""))
-                                and not self._is_short_ascii_shorthand(val)
-                            )
-                            if key_lower not in self.strings or can_replace_shorthand:
-                                self.strings[key_lower] = val
-                                dir_seen_lower.add(key_lower)
-                                if is_en_fallback:
-                                    self.fallback_to_en_keys.add(key_lower)
-                                else:
-                                    self.fallback_to_en_keys.discard(key_lower)
+                        if isinstance(data, list):
+                            dir_files.append([entry for entry in data if isinstance(entry, dict) and "Key" in entry])
                 except Exception as e:
                     print(f"Error loading strings from {filename}: {e}", file=sys.stderr)
+            raw_dirs.append(dir_files)
+        return raw_dirs
+
+    def _populate_strings_from_raw(
+        self,
+        raw_dirs: List[List[List[Dict[str, Any]]]],
+        *,
+        populate_canonical: bool = True,
+    ) -> None:
+        """Populate locale string lookups from cached JSON entries with Mod > Retail precedence."""
+        committed_lower_from_prev_dirs: set[str] = set()
+        committed_exact_from_prev_dirs: set[str] = set()
+
+        for dir_files in raw_dirs:
+            dir_seen_lower: set[str] = set()
+            dir_seen_exact: set[str] = set()
+            for data in dir_files:
+                # Within a single JSON file, later entries override earlier duplicates (last-wins).
+                file_canonical_exact: Dict[str, str] = {}
+                file_canonical_lower: Dict[str, str] = {}
+                file_strings_exact: Dict[str, Tuple[str, bool]] = {}
+                file_strings_lower: Dict[str, Tuple[str, bool]] = {}
+                for entry in data:
+                    raw_key = str(entry["Key"])
+                    key_lower = raw_key.lower()
+                    locale_val = entry.get(self.locale)
+                    en_val = entry.get("enUS")
+                    if populate_canonical and isinstance(en_val, str) and en_val.strip():
+                        file_canonical_exact[raw_key] = en_val
+                        file_canonical_lower[key_lower] = en_val
+                    if isinstance(locale_val, str) and locale_val.strip():
+                        file_strings_exact[raw_key] = (locale_val, False)
+                        file_strings_lower[key_lower] = (locale_val, False)
+                    elif isinstance(en_val, str):
+                        is_en_fallback = self.locale != "enUS"
+                        file_strings_exact[raw_key] = (en_val, is_en_fallback)
+                        file_strings_lower[key_lower] = (en_val, is_en_fallback)
+
+                if populate_canonical:
+                    for raw_key, en_val in file_canonical_exact.items():
+                        if raw_key in committed_exact_from_prev_dirs:
+                            continue
+                        existing = self.exact_canonical_strings.get(raw_key, "")
+                        if (
+                            raw_key not in self.exact_canonical_strings
+                            or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
+                        ):
+                            self.exact_canonical_strings[raw_key] = en_val
+
+                    for key_lower, en_val in file_canonical_lower.items():
+                        if key_lower in committed_lower_from_prev_dirs:
+                            continue
+                        existing = self.canonical_strings.get(key_lower, "")
+                        if (
+                            key_lower not in self.canonical_strings
+                            or (self._is_short_ascii_shorthand(existing) and not self._is_short_ascii_shorthand(en_val))
+                        ):
+                            self.canonical_strings[key_lower] = en_val
+
+                for raw_key, (val, _) in file_strings_exact.items():
+                    if raw_key in committed_exact_from_prev_dirs:
+                        continue
+                    can_replace_shorthand = (
+                        raw_key in dir_seen_exact
+                        and self._is_short_ascii_shorthand(self.exact_strings.get(raw_key, ""))
+                        and not self._is_short_ascii_shorthand(val)
+                    )
+                    if raw_key not in self.exact_strings or can_replace_shorthand:
+                        self.exact_strings[raw_key] = val
+                        dir_seen_exact.add(raw_key)
+
+                for key_lower, (val, is_en_fallback) in file_strings_lower.items():
+                    if key_lower in committed_lower_from_prev_dirs:
+                        continue
+                    can_replace_shorthand = (
+                        key_lower in dir_seen_lower
+                        and self._is_short_ascii_shorthand(self.strings.get(key_lower, ""))
+                        and not self._is_short_ascii_shorthand(val)
+                    )
+                    if key_lower not in self.strings or can_replace_shorthand:
+                        self.strings[key_lower] = val
+                        dir_seen_lower.add(key_lower)
+                        if is_en_fallback:
+                            self.fallback_to_en_keys.add(key_lower)
+                        else:
+                            self.fallback_to_en_keys.discard(key_lower)
 
             committed_lower_from_prev_dirs.update(self.strings.keys())
             committed_exact_from_prev_dirs.update(self.exact_strings.keys())
+
+    def _load_strings(self) -> None:
+        """Loads string JSON files with Mod > Retail precedence, last-wins within a file, and exact-case tracking."""
+        if not hasattr(self, "exact_strings"):
+            self.exact_strings = {}
+        if not hasattr(self, "canonical_strings"):
+            self.canonical_strings = {}
+        if not hasattr(self, "exact_canonical_strings"):
+            self.exact_canonical_strings = {}
+        if not hasattr(self, "fallback_to_en_keys"):
+            self.fallback_to_en_keys = set()
+        self._raw_string_dirs = self._read_raw_string_dirs()
+        self._populate_strings_from_raw(self._raw_string_dirs, populate_canonical=True)
+
+    def with_locale(self, locale: str) -> "D2Repository":
+        """Return a repository view for *locale* sharing cached Excel tables and parsed string JSON."""
+        clean_locale = str(locale or "enUS").strip() or "enUS"
+        if clean_locale == self.locale:
+            return self
+        lock = getattr(self, "_locale_lock", None)
+        views = getattr(self, "_locale_views", None)
+        if lock is not None and views is not None:
+            with lock:
+                cached = views.get(clean_locale)
+                if cached is not None:
+                    return cached
+
+        view = object.__new__(D2Repository)
+        view.mpq_path = self.mpq_path
+        view.locale = clean_locale
+        view.repo_root = self.repo_root
+        view.supplemental_path = self.supplemental_path
+        view.strings = {}
+        view.exact_strings = {}
+        view.fallback_to_en_keys = set()
+        view.canonical_strings = self.canonical_strings
+        view.exact_canonical_strings = self.exact_canonical_strings
+        view.excel_cache = dict(self.excel_cache)
+        view.excel_sources = dict(self.excel_sources)
+        raw_dirs = getattr(self, "_raw_string_dirs", None)
+        view._raw_string_dirs = raw_dirs if raw_dirs is not None else []
+        view._locale_views = views if isinstance(views, dict) else {self.locale: self}
+        view._locale_lock = lock if lock is not None else threading.RLock()
+        if raw_dirs:
+            view._populate_strings_from_raw(raw_dirs, populate_canonical=False)
+        else:
+            view._load_strings()
+
+        with view._locale_lock:
+            existing = view._locale_views.get(clean_locale)
+            if existing is not None:
+                return existing
+            view._locale_views[clean_locale] = view
+            view._locale_views.setdefault(self.locale, self)
+            return view
 
     def load_tsv(self, file_path: str) -> List[Dict[str, str]]:
         """Loads a D2 TSV file and returns data rows."""

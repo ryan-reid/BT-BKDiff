@@ -6,10 +6,9 @@ import re
 import time
 import warnings
 from collections import deque
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import partial
-from multiprocessing import get_context
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from d2lib.repository import D2Repository, locale_to_html_lang
@@ -117,31 +116,97 @@ def _write_site_static_outputs(
         writer.write_text(data_file["relative_path"], data_file["content"])
 
 
-def _build_locale_sites(locale, *, locales, options, bt_options, is_primary=False):
-    if bt_options is not None:
-        repo = options["repo"]
-        if repo is None or getattr(repo, "locale", locale) != locale:
-            repo = D2Repository(options["game_data_dir"] or DEFAULT_GAME_DATA_DIR, locale=locale)
-        revisions = {}
-        options = dict(options, repo=repo, shared_revisions=revisions)
-        bt_options = dict(bt_options, repo=repo, shared_revisions=revisions)
+def _build_generator_args(settings: Dict[str, Any], locale: str, *, emit_shared_assets: Optional[bool] = None):
+    localized = dict(settings, locale=locale)
+    if emit_shared_assets is not None:
+        localized["emit_shared_assets"] = emit_shared_assets
+    for key in ("repo", "retail_repo"):
+        supplied = localized[key]
+        if supplied is not None and getattr(supplied, "locale", locale) != locale:
+            localized[key] = supplied.with_locale(locale) if hasattr(supplied, "with_locale") else None
+    item_db = localized.pop("item_db_dir")
+    skill_trees = localized.pop("skill_tree_dir")
+    output = localized.pop("output_dir")
+    return item_db, skill_trees, output, localized
 
-    def build(settings):
-        localized = dict(settings, locale=locale)
-        for key in ("repo", "retail_repo"):
-            supplied = localized[key]
-            if supplied is not None and getattr(supplied, "locale", locale) != locale:
-                localized[key] = None
-        item_db = localized.pop("item_db_dir")
-        skill_trees = localized.pop("skill_tree_dir")
-        output = localized.pop("output_dir")
-        return WikiGenerator(item_db, skill_trees, output, **localized).build_site()
 
-    site = build(dict(options, emit_shared_assets=is_primary))
-    bt_site = build(bt_options) if bt_options is not None else None
+def _attach_shared_bt_repo(primary_locale: str, options: Dict[str, Any], bt_options: Optional[Dict[str, Any]]):
+    if bt_options is None:
+        return options, bt_options
+    repo = options["repo"]
+    if repo is None or getattr(repo, "locale", primary_locale) != primary_locale:
+        repo = D2Repository(options["game_data_dir"] or DEFAULT_GAME_DATA_DIR, locale=primary_locale)
+    revisions: Dict[str, Any] = {}
+    return (
+        dict(options, repo=repo, shared_revisions=revisions),
+        dict(bt_options, repo=repo, shared_revisions=revisions),
+    )
+
+
+def _build_canonical_sites(primary_locale, *, locales, options, bt_options):
+    options, bt_options = _attach_shared_bt_repo(primary_locale, options, bt_options)
+
+    def build(settings, *, emit_shared_assets: bool):
+        item_db, skill_trees, output, localized = _build_generator_args(
+            settings, primary_locale, emit_shared_assets=emit_shared_assets,
+        )
+        return WikiGenerator(item_db, skill_trees, output, **localized).build_canonical()
+
+    site, canonical = build(options, emit_shared_assets=True)
+    bt_site, bt_canonical = (
+        build(bt_options, emit_shared_assets=False) if bt_options is not None else (None, None)
+    )
     if bt_site is not None:
         add_comparison_links(site, bt_site)
         attach_locale_switch(bt_site, locales)
+    attach_locale_switch(site, locales)
+    return site, canonical, bt_site, bt_canonical
+
+
+def _build_locale_overlay_sites(
+    locale,
+    *,
+    locales,
+    options,
+    bt_options,
+    canonical,
+    bt_canonical,
+):
+    bk_repo = (
+        canonical.repo_primary.with_locale(locale)
+        if hasattr(canonical.repo_primary, "with_locale")
+        else None
+    )
+    retail_repo = (
+        canonical.retail_repo_primary.with_locale(locale)
+        if canonical.retail_repo_primary is not None and hasattr(canonical.retail_repo_primary, "with_locale")
+        else None
+    )
+    revisions = {} if bt_options is not None else None
+    local_options = dict(options, repo=bk_repo, retail_repo=retail_repo, shared_revisions=revisions)
+
+    item_db, skill_trees, output, localized = _build_generator_args(
+        local_options, locale, emit_shared_assets=False,
+    )
+    site = WikiGenerator(item_db, skill_trees, output, **localized).build_locale_overlay(canonical)
+
+    bt_site = None
+    if bt_options is not None and bt_canonical is not None:
+        bt_retail_repo = (
+            bt_canonical.retail_repo_primary.with_locale(locale)
+            if bt_canonical.retail_repo_primary is not None and hasattr(bt_canonical.retail_repo_primary, "with_locale")
+            else None
+        )
+        local_bt_options = dict(
+            bt_options, repo=bk_repo, retail_repo=bt_retail_repo, shared_revisions=revisions,
+        )
+        b_item_db, b_skill_trees, b_output, b_localized = _build_generator_args(
+            local_bt_options, locale, emit_shared_assets=False,
+        )
+        bt_site = WikiGenerator(b_item_db, b_skill_trees, b_output, **b_localized).build_locale_overlay(bt_canonical)
+        add_comparison_links(site, bt_site)
+        attach_locale_switch(bt_site, locales)
+
     attach_locale_switch(site, locales)
     return site, bt_site
 
@@ -162,7 +227,6 @@ def _render_secondary_locale(build, locale) -> _RenderedLocale:
         bt_areas,
         dict(renderer.render_packed_pages(bt_site, primary=False)) if bt_site is not None else None,
     )
-    clear_highlight_cache()
     print(f"Rendered wiki locale {locale} in {time.perf_counter() - started:.1f}s", flush=True)
     return result
 
@@ -173,10 +237,10 @@ def _render_secondary_locales(build, locales, workers):
         yield ((locale, _render_secondary_locale(build, locale)) for locale in locales)
         return
 
-    # Bound the number of large rendered locales in memory and consume them in
+    # Bound the number of rendered locale overlays in memory and consume them in
     # the requested order, which determines how DOM differences are combined.
     worker_count = min(workers, len(locales))
-    with ProcessPoolExecutor(max_workers=worker_count, mp_context=get_context("spawn")) as executor:
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
         remaining = iter(locales[worker_count:])
         pending = deque(
             (locale, executor.submit(_render_secondary_locale, build, locale))
@@ -275,9 +339,20 @@ def run(
 
     if not multi_locale:
         primary_loc = target_locales[0]
-        site, bt_site = _build_locale_sites(
-            primary_loc, locales=target_locales, options=options, bt_options=bt_options, is_primary=True,
-        )
+        single_options, single_bt_options = _attach_shared_bt_repo(primary_loc, options, bt_options)
+
+        def build_single(settings, *, emit_shared_assets: bool):
+            item_db, skill_trees, output, localized = _build_generator_args(
+                settings, primary_loc, emit_shared_assets=emit_shared_assets,
+            )
+            return WikiGenerator(item_db, skill_trees, output, **localized).build_site()
+
+        site = build_single(single_options, emit_shared_assets=True)
+        bt_site = build_single(single_bt_options, emit_shared_assets=False) if single_bt_options is not None else None
+        if bt_site is not None:
+            add_comparison_links(site, bt_site)
+            attach_locale_switch(bt_site, target_locales)
+        attach_locale_switch(site, target_locales)
         preserved = ["compare-bt"] if bt_compare else []
         bt_output = os.path.join(output_dir, "compare-bt") if bt_compare else None
 
@@ -314,18 +389,19 @@ def run(
 
     started = time.perf_counter()
     print(f"Building canonical wiki locale {primary_locale}", flush=True)
-    site, bt_site = _build_locale_sites(
-        primary_locale, locales=target_locales, options=options, bt_options=bt_options, is_primary=True,
+    site, canonical, bt_site, bt_canonical = _build_canonical_sites(
+        primary_locale, locales=target_locales, options=options, bt_options=bt_options,
     )
     secondary_locales = target_locales[1:]
-    for settings in (options, bt_options):
-        if settings is not None:
-            for key in ("repo", "retail_repo"):
-                supplied = settings[key]
-                if supplied is not None and getattr(supplied, "locale", None) == primary_locale:
-                    settings[key] = None
-    build = partial(_build_locale_sites, locales=target_locales, options=options, bt_options=bt_options)
-    with _render_secondary_locales(build, secondary_locales, locale_workers) as localized_sites:
+    build_overlay = partial(
+        _build_locale_overlay_sites,
+        locales=target_locales,
+        options=options,
+        bt_options=bt_options,
+        canonical=canonical,
+        bt_canonical=bt_canonical,
+    )
+    with _render_secondary_locales(build_overlay, secondary_locales, locale_workers) as localized_sites:
         loc_translator = WikiTranslator(primary_locale, resolved_strings=site.get("ui_strings") or None)
         pack_builder.register_ui_catalog(primary_locale, loc_translator.js_catalog(new_label, old_label))
 
@@ -368,12 +444,12 @@ def run(
 
         for loc, localized in localized_sites:
             started = time.perf_counter()
-            for label, canonical, translated in (
+            for label, canon_paths, translated in (
                 ("Retail", primary_paths, localized.retail_pages), ("BT", bt_primary_paths, localized.bt_pages)
             ):
-                if translated is not None and canonical != translated.keys():
-                    missing = sorted(canonical - translated.keys())
-                    extra = sorted(translated.keys() - canonical)
+                if translated is not None and canon_paths != translated.keys():
+                    missing = sorted(canon_paths - translated.keys())
+                    extra = sorted(translated.keys() - canon_paths)
                     raise ValueError(f"{label} page path mismatch for '{loc}': missing={missing[:5]}, extra={extra[:5]}")
 
             loc_translator = WikiTranslator(loc, resolved_strings=localized.ui_strings or None)
@@ -398,6 +474,7 @@ def run(
             del localized, translated
             print(f"Aligned wiki locale {loc} in {time.perf_counter() - started:.1f}s", flush=True)
 
+    clear_highlight_cache()
     started = time.perf_counter()
     packed = pack_builder.finalize()
     print(f"Packed {len(target_locales)} wiki locales in {time.perf_counter() - started:.1f}s", flush=True)
