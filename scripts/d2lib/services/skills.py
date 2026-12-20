@@ -197,6 +197,7 @@ class SkillAnalyzerService:
         self.skilldesc = {row.get('skilldesc', '').strip().lower(): row for row in repo.get_excel_table('skilldesc')}
         self.monstats = {row.get('Id', '').strip().lower(): row for row in repo.get_excel_table('monstats') if row.get('Id')}
         self.monlvl = {row.get('Level', '').strip(): row for row in repo.get_excel_table('monlvl') if row.get('Level')}
+        self.weapons = repo.get_excel_table('weapons')
         _, self.class_map = get_class_name_maps(repo)
 
     def get_dam_generic(self, s, lvl, prefix):
@@ -1597,6 +1598,131 @@ class SkillAnalyzerService:
 
         return {"name": sid_name, "effect": effect_text.strip()}
 
+    def _compute_descline_effects(
+        self,
+        s: Dict[str, str],
+        dr: Dict[str, str],
+        *,
+        canonical_for_math: bool = False,
+    ) -> List[Dict[str, Any]]:
+        effects: List[Dict[str, Any]] = []
+        for i in range(1, 7):
+            if not dr.get(f"descline{i}") or dr.get(f"descline{i}") == "0":
+                continue
+            raw_text_key = dr.get(f"desctexta{i}", "")
+            text_key = raw_text_key.lower()
+            loc_tl = (
+                resolve_localized_string(self.repo, text_key)
+                or self.repo.get_string(text_key)
+                or raw_text_key
+            )
+            if canonical_for_math:
+                canon_tl = resolve_canonical_string(self.repo, text_key) or raw_text_key
+                # If canonical lookup returned raw key when strings exist in repo, fall back cleanly
+                if canon_tl == raw_text_key and loc_tl != raw_text_key and not resolve_canonical_string(self.repo, raw_text_key):
+                    math_tl = loc_tl
+                else:
+                    math_tl = canon_tl
+            else:
+                math_tl = self.repo.get_string(text_key) or raw_text_key
+
+            unit = self._classify_effect_unit(dr, i, math_tl, "desc")
+            c1, c2 = dr.get(f"desccalca{i}", ""), dr.get(f"desccalcb{i}", "")
+            loc_label = self.build_effect_label(dr, i, loc_tl if canonical_for_math else math_tl, "desc", skill=s)
+            canon_label = self.build_effect_label(dr, i, math_tl, "desc", skill=s) if canonical_for_math else loc_label
+            line_id = str(dr.get(f"descline{i}", "") or "").strip()
+            is_range = bool(re.search(r"%\+?d\s*[-~]\s*%\+?d", math_tl)) and bool(c2)
+            if not is_range and line_id in _RANGE_DESCLINES and bool(c1) and bool(c2):
+                is_range = True
+
+            pts = [(1, 1, False), (10, 10, False), (20, 20, False), (30, 20, bool(self.self_only))]
+            if is_range:
+                sc, cap = self.analyze_range_scaling(c1, c2, s, unit, dr)
+                show_formula = sc == "Complex"
+                v = [self.format_effect_value(c, s, l, bl, dr, "", show_formula=show_formula, with_synergies=ws) for c in [c1, c2] for l, bl, ws in pts]
+                formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=True)
+                effects.append({
+                    "line_idx": i,
+                    "label": loc_label,
+                    "canonical_label": canon_label,
+                    "scaling": sc,
+                    "l1": f"{v[0]}-{v[4]}{unit}",
+                    "l10": f"{v[1]}-{v[5]}{unit}",
+                    "l20": f"{v[2]}-{v[6]}{unit}",
+                    "l30": f"{v[3]}-{v[7]}{unit}",
+                    "limit": cap,
+                    "formula": formula_str,
+                })
+            else:
+                c1_eval = c1
+                applied_divisor = ""
+                if self.self_only and line_id in {"12", "31", "36"}:
+                    cb_raw = str(c2 or "").strip()
+                    if cb_raw:
+                        try:
+                            cb_num = float(cb_raw)
+                        except ValueError:
+                            cb_num = 0.0
+                        c1_low = str(c1 or "").lower()
+                        skip_mana = cb_num == 256.0 and any(tok in c1_low for tok in ("usmc", "mps", "manc", "manv"))
+                        skip_rang = cb_num == 25.0 and bool(re.fullmatch(r"\s*miss\('[^']+'\.rang\)\s*", c1_low))
+                        if cb_num > 0 and not skip_mana and not skip_rang:
+                            c1_base = c1
+                            if cb_num == 25.0 and ".rang)" in c1_low:
+                                c1_base = re.sub(r"(miss\('[^']+'\.rang\))", r"(\1*25)", c1)
+                            c1_eval = f"({c1_base})/({cb_raw})"
+                            applied_divisor = cb_raw
+                sc, cap = self.analyze_scaling(c1_eval, s, unit, dr)
+                raw_values = [self.resolve_calc(c1_eval, s, l, bl, dr, with_synergies=ws) for l, bl, ws in pts]
+                pref = "+" if "%+" in math_tl and not str(raw_values[0]).startswith("-") else ""
+                show_formula = sc == "Complex"
+                v = [self.format_effect_value(c1_eval, s, l, bl, dr, unit, pref, show_formula, with_synergies=ws) for l, bl, ws in pts]
+                formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=False, divisor=applied_divisor)
+                effects.append({
+                    "line_idx": i,
+                    "label": loc_label,
+                    "canonical_label": canon_label,
+                    "scaling": sc,
+                    "l1": v[0],
+                    "l10": v[1],
+                    "l20": v[2],
+                    "l30": v[3],
+                    "limit": cap,
+                    "formula": formula_str,
+                })
+        return effects
+
+    def extract_classic_effects_and_labels(self) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, str]]:
+        """Extract locale-neutral scaling tables + per-locale effect labels for all class skills."""
+        by_skill: Dict[str, List[Dict[str, Any]]] = {}
+        labels: Dict[str, str] = {}
+        for s in self.skills.values():
+            if not s.get("charclass"):
+                continue
+            dr = self.skilldesc.get(s.get("skilldesc", "").lower())
+            if not dr:
+                continue
+            skill_id = str(s.get("skill", "") or "").strip()
+            s_slug = slugify(skill_id)
+            computed = self._compute_descline_effects(s, dr, canonical_for_math=True)
+            rows: List[Dict[str, Any]] = []
+            for eff in computed:
+                eff_key = f"eff:{s_slug}:{eff['line_idx']}"
+                labels[eff_key] = eff["label"]
+                rows.append({
+                    "label_key": eff_key,
+                    "fallback_label": eff["canonical_label"],
+                    "scaling": eff["scaling"],
+                    "l1": eff["l1"],
+                    "l10": eff["l10"],
+                    "l20": eff["l20"],
+                    "l20_soft10": eff["l30"],
+                    "limit": eff["limit"],
+                    "formula": eff["formula"],
+                })
+            by_skill[skill_id.lower()] = rows
+        return by_skill, labels
+
     def generate_skill_tree(self, char_class_abbr: str) -> SkillTreeDTO:
         cc = char_class_abbr.lower()
         cs = [s for s in self.skills.values() if s.get("charclass") == cc]
@@ -1610,62 +1736,19 @@ class SkillAnalyzerService:
             skill_name_key = dr.get("str name", "").lower()
             skill_name = resolve_localized_string(self.repo, skill_name_key) or resolve_localized_string(self.repo, skill_id) or skill_id
 
-            effects = []
-            for i in range(1, 7):
-                if not dr.get(f"descline{i}") or dr.get(f"descline{i}") == "0": continue
-                text_key = dr.get(f"desctexta{i}", "").lower()
-                tl = self.repo.get_string(text_key) or dr.get(f"desctexta{i}", "")
-
-                unit = self._classify_effect_unit(dr, i, tl, "desc")
-
-                c1, c2 = dr.get(f"desccalca{i}", ""), dr.get(f"desccalcb{i}", "")
-                label = self.build_effect_label(dr, i, tl, "desc", skill=s)
-                line_id = str(dr.get(f"descline{i}", "") or "").strip()
-                is_range = bool(re.search(r"%\+?d\s*[-~]\s*%\+?d", tl)) and bool(c2)
-                if not is_range and line_id in _RANGE_DESCLINES and bool(c1) and bool(c2):
-                    is_range = True
-
-                pts = [(1, 1, False), (10, 10, False), (20, 20, False), (30, 20, bool(self.self_only))]
-                if is_range:
-                    sc, cap = self.analyze_range_scaling(c1, c2, s, unit, dr)
-                    show_formula = sc == "Complex"
-                    v = [self.format_effect_value(c, s, l, bl, dr, "", show_formula=show_formula, with_synergies=ws) for c in [c1, c2] for l, bl, ws in pts]
-                    formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=True)
-                    effects.append({
-                        "label": label, "scaling": sc, "l1": f"{v[0]}-{v[4]}{unit}", "l10": f"{v[1]}-{v[5]}{unit}",
-                        "l20": f"{v[2]}-{v[6]}{unit}", "l30": f"{v[3]}-{v[7]}{unit}", "limit": cap,
-                        "formula": formula_str,
-                    })
-                else:
-                    c1_eval = c1
-                    applied_divisor = ""
-                    if self.self_only and line_id in {"12", "31", "36"}:
-                        cb_raw = str(c2 or "").strip()
-                        if cb_raw:
-                            try:
-                                cb_num = float(cb_raw)
-                            except ValueError:
-                                cb_num = 0.0
-                            c1_low = str(c1 or "").lower()
-                            skip_mana = cb_num == 256.0 and any(tok in c1_low for tok in ("usmc", "mps", "manc", "manv"))
-                            skip_rang = cb_num == 25.0 and bool(re.fullmatch(r"\s*miss\('[^']+'\.rang\)\s*", c1_low))
-                            if cb_num > 0 and not skip_mana and not skip_rang:
-                                c1_base = c1
-                                if cb_num == 25.0 and ".rang)" in c1_low:
-                                    c1_base = re.sub(r"(miss\('[^']+'\.rang\))", r"(\1*25)", c1)
-                                c1_eval = f"({c1_base})/({cb_raw})"
-                                applied_divisor = cb_raw
-                    sc, cap = self.analyze_scaling(c1_eval, s, unit, dr)
-                    raw_values = [self.resolve_calc(c1_eval, s, l, bl, dr, with_synergies=ws) for l, bl, ws in pts]
-                    pref = "+" if "%+" in tl and not str(raw_values[0]).startswith("-") else ""
-                    show_formula = sc == "Complex"
-                    v = [self.format_effect_value(c1_eval, s, l, bl, dr, unit, pref, show_formula, with_synergies=ws) for l, bl, ws in pts]
-                    formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=False, divisor=applied_divisor)
-                    effects.append({
-                        "label": label, "scaling": sc, "l1": v[0], "l10": v[1],
-                        "l20": v[2], "l30": v[3], "limit": cap,
-                        "formula": formula_str,
-                    })
+            effects = [
+                {
+                    "label": eff["label"],
+                    "scaling": eff["scaling"],
+                    "l1": eff["l1"],
+                    "l10": eff["l10"],
+                    "l20": eff["l20"],
+                    "l30": eff["l30"],
+                    "limit": eff["limit"],
+                    "formula": eff["formula"],
+                }
+                for eff in self._compute_descline_effects(s, dr, canonical_for_math=False)
+            ]
 
             synergies = []
             for dsc in ["dsc2", "dsc3"]:

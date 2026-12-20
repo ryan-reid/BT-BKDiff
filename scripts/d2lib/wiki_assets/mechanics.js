@@ -1,51 +1,13 @@
 /* Client-side Presentation renderer for Mechanics & Progression: consumes
    locale-neutral data/mechanics.json + per-locale string maps + WikiI18n. */
 (() => {
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let text = String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        text = text.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return text;
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
-  function resolveString(stringsMap, key) {
-    const clean = String(key || "").trim();
-    if (!clean) return "";
-    if (stringsMap && Object.prototype.hasOwnProperty.call(stringsMap, clean)) {
-      return String(stringsMap[clean] || clean);
-    }
-    return clean;
-  }
+  const {
+    escapeHtml,
+    tUi,
+    activeLocaleCode,
+    createStringsLoader,
+    resolveString,
+  } = globalThis.WikiCommon;
 
   function formatCellValue(value) {
     if (value === null || value === undefined || value === "") {
@@ -98,19 +60,6 @@
     }
   }
 
-  function readInlineStrings() {
-    try {
-      const el = typeof document !== "undefined" ? document.querySelector("#mechanics-strings") : null;
-      if (el && el.textContent) {
-        const parsed = JSON.parse(el.textContent);
-        if (parsed && typeof parsed === "object") return parsed;
-      }
-    } catch {
-      // Ignore malformed inline JSON.
-    }
-    return {};
-  }
-
   async function init() {
     const root = typeof document !== "undefined" ? document.querySelector("#mechanics-root") : null;
     if (!root) return null;
@@ -119,45 +68,10 @@
     const dataUrl = ds.mechanicsUrl || root.getAttribute?.("data-mechanics-url") || "";
     const stringsRoot = ds.mechanicsStringsRoot || root.getAttribute?.("data-mechanics-strings-root") || "";
 
-    const defaultLocale = defaultLocaleCode();
-    const stringsCache = new Map();
-    stringsCache.set(defaultLocale, readInlineStrings());
-    const inFlightStrings = new Map();
+    const loadLocaleStrings = createStringsLoader(stringsRoot, "#mechanics-strings");
     let cachedData = null;
     let dataPromise = null;
     let renderToken = 0;
-
-    async function loadLocaleStrings(locale) {
-      const clean = String(locale || defaultLocale).trim() || defaultLocale;
-      if (stringsCache.has(clean)) {
-        return stringsCache.get(clean);
-      }
-      if (!stringsRoot || typeof fetch !== "function") {
-        return stringsCache.get(defaultLocale) || {};
-      }
-      if (inFlightStrings.has(clean)) {
-        return inFlightStrings.get(clean);
-      }
-      const url = `${stringsRoot}${encodeURIComponent(clean)}.json`;
-      const pending = (async () => {
-        try {
-          const resp = await fetch(url);
-          if (!resp || !resp.ok) {
-            return stringsCache.get(defaultLocale) || {};
-          }
-          const json = await resp.json();
-          const map = json && typeof json === "object" ? json : {};
-          stringsCache.set(clean, map);
-          return map;
-        } catch {
-          return stringsCache.get(defaultLocale) || {};
-        } finally {
-          inFlightStrings.delete(clean);
-        }
-      })();
-      inFlightStrings.set(clean, pending);
-      return pending;
-    }
 
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);

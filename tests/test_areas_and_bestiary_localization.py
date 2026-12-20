@@ -761,9 +761,11 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                 retail_data_dir=str(root / "missing_retail"),
                 repo_icon_dir=str(repo_icons),
             )
-            icon_rel = exporter.export_entry_icon(
-                {"display_name": "Merman's Sprocket", "raw_row": {"index": "Merman's Sprocket", "code": "ulb"}},
-                "unique",
+            icon_rel = exporter.export_icon(
+                output_key="unique-Merman's Sprocket",
+                item_code="ulb",
+                quality_family="unique",
+                quality_key="Merman's Sprocket",
             )
             self.assertEqual("assets/item-icons/unique-merman-s-sprocket.png", icon_rel)
             self.assertEqual(fake_base_png, (root / "icon_out" / icon_rel).read_bytes())
@@ -787,9 +789,11 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                 retail_data_dir=str(root / "missing_retail"),
                 repo_icon_dir=str(repo_icons),
             )
-            hd_rel = hd_exporter.export_entry_icon(
-                {"display_name": "Merman's Sprocket", "raw_row": {"index": "Merman's Sprocket", "code": "ulb"}},
-                "unique",
+            hd_rel = hd_exporter.export_icon(
+                output_key="unique-Merman's Sprocket",
+                item_code="ulb",
+                quality_family="unique",
+                quality_key="Merman's Sprocket",
             )
             self.assertNotEqual(fake_base_png, (root / "hd_icon_out" / hd_rel).read_bytes())
 

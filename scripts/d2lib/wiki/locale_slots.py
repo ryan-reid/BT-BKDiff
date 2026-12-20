@@ -9,6 +9,8 @@ from markupsafe import Markup
 
 DIRECT_LOCALE_TEMPLATES = frozenset({
     "items_index.html",
+    "sets_index.html",
+    "runewords_index.html",
     "bases_index.html",
     "mercenaries_index.html",
     "mercenary.html",
@@ -19,6 +21,23 @@ DIRECT_LOCALE_TEMPLATES = frozenset({
     "drop_sources.html",
     "misc_index.html",
     "gems_runes_index.html",
+    "classes_index.html",
+    "class_compact.html",
+    "class.html",
+    "recipes_index.html",
+    "recipes_crafting.html",
+    "recipes_corruptions.html",
+    "recipes_pierce.html",
+    "recipes_reforge_upgrade.html",
+    "recipes_materials.html",
+    "recipes_all.html",
+    "recipes_raw.html",
+    "references_index.html",
+    "reference_table.html",
+    "affix_functions.html",
+    "home.html",
+    "patch_notes.html",
+    "reports_index.html",
 })
 SlotKey = tuple[Any, ...]
 SlotValues = dict[SlotKey, str]

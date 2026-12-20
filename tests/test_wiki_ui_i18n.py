@@ -222,12 +222,13 @@ class TestWikiUII18n(unittest.TestCase):
                 items_html = html_renderer.render_page(items_dto, site)
                 self.assertIn(expected_nav, items_html)
                 self.assertIn(expected_runeword_heading, items_html)
-                self.assertIn(f"<strong>{expected_stat}:</strong>", items_html)
+                self.assertIn('id="items-strings"', items_html)
                 self.assertIn('<option value="all">', items_html)
 
                 parsed = _LinkAndI18nParser()
                 parsed.feed(items_html)
                 i18n_payload = json.loads(parsed.i18n_json)
+                self.assertEqual(expected_stat, i18n_payload["stat.level_req"])
                 self.assertEqual(
                     WikiTranslator(locale).t("status.mod_only", new_label="AscendedMod"),
                     i18n_payload["status.mod_only"],
@@ -320,7 +321,10 @@ class TestWikiUII18n(unittest.TestCase):
             self.assertEqual(WikiTranslator("koKR").t("status.modified"), ko_pack["ui"]["status.modified"])
             self.assertIn("Runenworte", set(de_pack["s"].values()))
             self.assertIn("사냥터", set(ko_pack["s"].values()))
-            self.assertIn("테스트 고유", set(ko_pack["s"].values()))
+            de_items_pack = json.loads((multi_out / "assets" / "locales" / "items" / "deDE.json").read_text(encoding="utf-8"))
+            ko_items_pack = json.loads((multi_out / "assets" / "locales" / "items" / "koKR.json").read_text(encoding="utf-8"))
+            self.assertEqual("Test Unique", de_items_pack["Test Unique"])
+            self.assertEqual("테스트 고유", ko_items_pack["Test Unique"])
 
 
 if __name__ == "__main__":
