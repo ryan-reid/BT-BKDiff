@@ -1790,7 +1790,7 @@ class TestWikiGenerator(unittest.TestCase):
                 html = handle.read()
             with open(os.path.join(root, "data", "references.json"), encoding="utf-8") as handle:
                 refs_data = json.load(handle)
-            with open(os.path.join(root, "assets", "locales", "references", "enUS.json"), encoding="utf-8") as handle:
+            with open(os.path.join(self.output, "assets", "locales", "references", "enUS.json"), encoding="utf-8") as handle:
                 refs_strings = json.load(handle)
 
             card_counterpart = "../" + counterpart.replace("/affixes/", "/affixes/cards/")
@@ -2123,8 +2123,8 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertEqual("uber", exporter._item_code_tier("8ss"))
         self.assertEqual("ultra", exporter._item_code_tier("6ss"))
 
-        norm_icon = exporter.export_entry_icon({"raw_row": {"code": "a01", "index": "Test Sprite Blade"}}, "unique")
-        uber_icon = exporter.export_entry_icon({"raw_row": {"code": "b02", "index": "Test Sprite Blade"}}, "unique")
+        norm_icon = exporter.export_icon(output_key="unique-Test Sprite Blade", item_code="a01", quality_family="unique", quality_key="Test Sprite Blade")
+        uber_icon = exporter.export_icon(output_key="unique-Test Sprite Blade", item_code="b02", quality_family="unique", quality_key="Test Sprite Blade")
         # Separate quality keys verify distinct PNG payloads are chosen by base tier rather than cached output_key.
         norm_bytes_path = os.path.join(out_dir, norm_icon)
         uber_Direct = exporter.export_icon("test-sprite-uber-b02", item_code="b02", quality_family="unique", quality_key="Test Sprite Blade")
@@ -2250,6 +2250,34 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('<label class="filter-heading" for="item-group-filter">', items_html)
         self.assertIn('<label class="filter-heading" for="item-type-filter">', items_html)
         self.assertIn('<label class="filter-heading" for="item-drop-level-filter">', items_html)
+
+    def test_retail_excel_discovery_and_cwd_relative_cli_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            retail_root = os.path.join(tmp, "retail")
+            os.makedirs(os.path.join(retail_root, "global", "excel"), exist_ok=True)
+            with open(os.path.join(retail_root, "global", "excel", "uniqueitems.txt"), "w", encoding="utf-8") as handle:
+                handle.write("index\tcode\n")
+            with open(os.path.join(retail_root, "global", "excel", "armor.txt"), "w", encoding="utf-8") as handle:
+                handle.write("name\tcode\n")
+
+            from d2lib.wiki.generator import WikiContentBuilder
+            from cli.generate_wiki import _resolve_cli_path
+
+            builder = WikiContentBuilder(None, "", os.path.join(tmp, "out"), game_data_dir=retail_root, retail_data_dir=retail_root)
+            self.assertEqual(["armor", "uniqueitems"], builder._available_excel_tables())
+
+            fake_repo = os.path.join(tmp, "repo")
+            # Explicit relative path resolves against CWD, not scripts_root
+            self.assertEqual(
+                os.path.normpath(os.path.abspath("data/retail")),
+                _resolve_cli_path("data/retail", "data/retail", fake_repo),
+            )
+            # Omitted CLI arg falls back to repo_root/default_rel
+            self.assertEqual(
+                os.path.normpath(os.path.join(fake_repo, "data/retail")),
+                _resolve_cli_path(None, "data/retail", fake_repo),
+            )
+
 
 
 if __name__ == "__main__":

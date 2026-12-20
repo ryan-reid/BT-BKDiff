@@ -24,135 +24,25 @@
     "Used when determining which random prefixes and suffixes this base can roll. "
     + "Does not grant skill levels, spell damage, or Magic Find, and does not improve runeword stats.";
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
+  const {
+    escapeHtml,
+    normalizeText,
+    tUi,
+    activeLocaleCode,
+    slugifyLocale,
+    assetRootPath,
+    resolveString,
+    highlightComparison,
+    comparisonCellContent,
+    createStringsLoader: createCommonStringsLoader,
+  } = globalThis.WikiCommon;
 
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let text = String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        text = text.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return text;
-  }
+  const createStringsLoader = (stringsRoot) => createCommonStringsLoader(stringsRoot, "#bases-strings");
 
   function statLabel(statKey) {
     const spec = STAT_LABELS[String(statKey || "")];
     if (!spec) return String(statKey || "");
     return tUi(spec[0], spec[1]);
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
-  function slugifyLocale(locale) {
-    const clean = String(locale || "enUS").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-    return clean || "enus";
-  }
-
-  function assetRootPath() {
-    if (typeof document === "undefined" || !document.body || !document.body.dataset) return "../";
-    return document.body.dataset.assetRoot || document.body.dataset.siteRoot || "../";
-  }
-
-  function resolveString(stringsMap, key, fallback = "") {
-    const clean = String(key ?? "").trim();
-    if (!clean) return String(fallback ?? "");
-    if (stringsMap && Object.prototype.hasOwnProperty.call(stringsMap, clean) && stringsMap[clean]) {
-      return String(stringsMap[clean]);
-    }
-    return String(fallback || clean);
-  }
-
-  function tokenizeComparison(text) {
-    return text.match(/\d+(?:[.\-]\d+)*%?|\p{L}+|\s+|./gu) || [];
-  }
-
-  function highlightComparison(value, baseline, side, status) {
-    const text = String(value ?? "");
-    const other = String(baseline ?? "");
-    if (!text) return '<span class="diff-empty">&mdash;</span>';
-    if (status === "same" || text === other) return escapeHtml(text);
-    const kind = side === "old" ? "old" : "new";
-    if (!other) {
-      return `<mark class="diff-token diff-token-${kind}">${escapeHtml(text)}</mark>`;
-    }
-    const tokens = tokenizeComparison(text);
-    const otherTokens = tokenizeComparison(other);
-    const n = tokens.length;
-    const m = otherTokens.length;
-    if (n * m > 4096) {
-      return `<mark class="diff-token diff-token-${kind}">${escapeHtml(text)}</mark>`;
-    }
-    const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        dp[i][j] = tokens[i] === otherTokens[j]
-          ? dp[i + 1][j + 1] + 1
-          : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
-    }
-    const parts = [];
-    let i = 0;
-    let j = 0;
-    while (i < n && j < m) {
-      if (tokens[i] === otherTokens[j]) {
-        parts.push(escapeHtml(tokens[i]));
-        i++;
-        j++;
-      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-        const chunk = escapeHtml(tokens[i]);
-        parts.push(chunk.trim() ? `<mark class="diff-token diff-token-${kind}">${chunk}</mark>` : chunk);
-        i++;
-      } else {
-        j++;
-      }
-    }
-    while (i < n) {
-      const chunk = escapeHtml(tokens[i]);
-      parts.push(chunk.trim() ? `<mark class="diff-token diff-token-${kind}">${chunk}</mark>` : chunk);
-      i++;
-    }
-    return parts.join("");
-  }
-
-  function comparisonCellContent(label, value, other, side, status, alwaysLabel) {
-    const highlighted = highlightComparison(value, other, side, status);
-    if (label || alwaysLabel) {
-      return `<strong>${escapeHtml(label)}:</strong> ${highlighted}`;
-    }
-    return highlighted;
   }
 
   function eventLinkHtml(ev) {
@@ -195,50 +85,6 @@
       return tUi("bases.sockets_exact_singular", "{count} socket", { count });
     }
     return tUi("bases.sockets_exact_plural", "{count} sockets", { count });
-  }
-
-  function readInlineStrings() {
-    try {
-      const el = typeof document !== "undefined" ? document.querySelector("#bases-strings") : null;
-      if (el && el.textContent) {
-        const parsed = JSON.parse(el.textContent);
-        if (parsed && typeof parsed === "object") return parsed;
-      }
-    } catch {
-      // Ignore invalid inline JSON.
-    }
-    return {};
-  }
-
-  function createStringsLoader(stringsRoot) {
-    const defaultLocale = defaultLocaleCode();
-    const cache = new Map();
-    cache.set(defaultLocale, readInlineStrings());
-    const inFlight = new Map();
-
-    return async function loadLocaleStrings(locale) {
-      const clean = String(locale || defaultLocale).trim() || defaultLocale;
-      if (cache.has(clean)) return cache.get(clean);
-      if (!stringsRoot || typeof fetch !== "function") return cache.get(defaultLocale) || {};
-      if (inFlight.has(clean)) return inFlight.get(clean);
-      const url = `${stringsRoot}${encodeURIComponent(clean)}.json`;
-      const pending = (async () => {
-        try {
-          const resp = await fetch(url);
-          if (!resp || !resp.ok) return cache.get(defaultLocale) || {};
-          const json = await resp.json();
-          const map = json && typeof json === "object" ? json : {};
-          cache.set(clean, map);
-          return map;
-        } catch {
-          return cache.get(defaultLocale) || {};
-        } finally {
-          inFlight.delete(clean);
-        }
-      })();
-      inFlight.set(clean, pending);
-      return pending;
-    };
   }
 
   function memberRollTexts(member, stringsMap) {
@@ -356,10 +202,16 @@
       details.push(classTags.join(", "));
     }
     const maxS = Number(family.max_sockets || 0);
-    details.push(`up to ${maxS} socket${maxS === 1 ? "" : "s"}`);
+    details.push(
+      tUi(
+        maxS === 1 ? "bases.up_to_sockets_singular" : "bases.up_to_sockets_plural",
+        maxS === 1 ? "up to {count} socket" : "up to {count} sockets",
+        { count: maxS }
+      )
+    );
     const fastest = Number(family.fastest_speed || 0);
     if (fastest < 0) {
-      details.push(`fastest speed ${fastest}`);
+      details.push(tUi("bases.fastest_speed", "fastest speed {speed}", { speed: fastest }));
     }
     return `${tiers}. ${details.join("; ")}.`;
   }

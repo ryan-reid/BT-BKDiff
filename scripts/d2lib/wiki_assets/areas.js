@@ -1,6 +1,15 @@
 /* Client-side Presentation renderer for Areas Farming Guide: consumes
    locale-neutral data/areas.json + per-locale string maps + WikiI18n. */
 (() => {
+  const {
+    escapeHtml,
+    normalizeText,
+    tUi,
+    activeLocaleCode,
+    defaultLocaleCode,
+    resolveString,
+  } = globalThis.WikiCommon;
+
   const IMMUNITY_CLASS = {
     fire: "im-fire",
     cold: "im-cold",
@@ -9,61 +18,6 @@
     physical: "im-physical",
     magic: "im-magic",
   };
-
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
-
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let text = String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        text = text.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return text;
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
-  function resolveString(stringsMap, key, fallback = "") {
-    const clean = String(key ?? "").trim();
-    if (!clean) return String(fallback ?? "");
-    if (stringsMap && Object.prototype.hasOwnProperty.call(stringsMap, clean) && stringsMap[clean]) {
-      return String(stringsMap[clean]);
-    }
-    return String(fallback || clean);
-  }
 
   function areaChestKinds(area) {
     const kinds = new Set();

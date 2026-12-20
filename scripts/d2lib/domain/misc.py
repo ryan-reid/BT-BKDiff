@@ -498,12 +498,15 @@ def compare_misc(
             entry[0].casefold(),
         ),
     ):
-        sorted_members = tuple(
-            sorted(
-                members,
-                key=lambda m: (m.level, m.fallback_name.casefold(), m.name_key.casefold(), m.code),
-            )
-        )
+        def _member_sort_key(member: MiscItemSummary) -> Tuple[Any, ...]:
+            if cat_key == "runes":
+                code_l = member.code.strip().lower()
+                if code_l.startswith("r") and code_l[1:].isdigit():
+                    return (0, int(code_l[1:]), member.level, member.fallback_name.casefold(), member.name_key.casefold(), member.code)
+                return (1, 0, member.level, member.fallback_name.casefold(), member.name_key.casefold(), member.code)
+            return (member.level, member.fallback_name.casefold(), member.name_key.casefold(), member.code)
+
+        sorted_members = tuple(sorted(members, key=_member_sort_key))
         meta = CATEGORY_META.get(cat_key, {})
         ordered_groups.append(
             MiscGroupSummary(

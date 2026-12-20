@@ -20,7 +20,6 @@ WIKI_EXCEL_TABLE_ALLOWLIST: frozenset[str] = frozenset()
 
 #: Legacy presentation modules still touching raw_row dicts; shrink on each migrated slice.
 WIKI_RAW_ROW_ALLOWLIST = frozenset({
-    "builders.py",
     "comparison.py",
     "item_helpers.py",
 })
@@ -59,7 +58,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertTrue(data_dir.is_dir(), "Expected Backend scripts/d2lib/data directory")
         forbidden_prefixes = ("d2lib.domain", "d2lib.services", "d2lib.wiki", "jinja2", "markupsafe", "html")
 
-        for py_file in sorted(data_dir.glob("*.py")):
+        for py_file in sorted(data_dir.rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             imported = _imported_roots_and_names(tree)
             for mod in imported:
@@ -72,7 +71,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
     def test_business_domain_layer_is_pure_and_locale_neutral(self):
         domain_dir = SCRIPTS_D2LIB / "domain"
         self.assertTrue(domain_dir.is_dir(), "Expected Business scripts/d2lib/domain directory")
-        forbidden_modules = ("d2lib.wiki", "jinja2", "markupsafe", "html")
+        forbidden_modules = ("d2lib.services", "d2lib.wiki", "jinja2", "markupsafe", "html")
         forbidden_symbols = frozenset({
             "D2Repository",
             "get_excel_table",
@@ -80,7 +79,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "get_string",
         })
 
-        for py_file in sorted(domain_dir.glob("*.py")):
+        for py_file in sorted(domain_dir.rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             imported = _imported_roots_and_names(tree)
             for mod in imported:
@@ -104,24 +103,38 @@ class TestArchitectureBoundaries(unittest.TestCase):
 
     def test_wiki_presentation_raw_tsv_ratchet(self):
         wiki_dir = SCRIPTS_D2LIB / "wiki"
-        for py_file in sorted(wiki_dir.glob("*.py")):
+        for py_file in sorted(wiki_dir.rglob("*.py")):
             text = py_file.read_text(encoding="utf-8")
             if "get_excel_table" in text:
                 self.assertIn(
                     py_file.name,
                     WIKI_EXCEL_TABLE_ALLOWLIST,
-                    f"Presentation file {py_file.name} must not read raw TSVs via get_excel_table",
+                    f"Presentation file {py_file.relative_to(wiki_dir)} must not read raw TSVs via get_excel_table",
                 )
             if "raw_row" in text:
                 self.assertIn(
                     py_file.name,
                     WIKI_RAW_ROW_ALLOWLIST,
-                    f"Presentation file {py_file.name} must not inspect raw_row TSV dicts",
+                    f"Presentation file {py_file.relative_to(wiki_dir)} must not inspect raw_row TSV dicts",
                 )
+
+    def test_active_wiki_generator_slices_never_import_legacy_comparison_or_item_helpers(self):
+        wiki_dir = SCRIPTS_D2LIB / "wiki"
+        checked = [wiki_dir / "generator.py", wiki_dir / "history.py", *sorted((wiki_dir / "slices").rglob("*.py"))]
+        forbidden = ("d2lib.wiki.comparison", "d2lib.wiki.item_helpers")
+        for py_file in checked:
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            imported = _imported_roots_and_names(tree)
+            for mod in imported:
+                for bad in forbidden:
+                    self.assertFalse(
+                        mod == bad or mod.startswith(f"{bad}."),
+                        f"Active wiki module {py_file.relative_to(wiki_dir)} imports legacy module {mod!r}",
+                    )
 
     def test_services_never_import_wiki_or_markup(self):
         services_dir = SCRIPTS_D2LIB / "services"
-        for py_file in sorted(services_dir.glob("*.py")):
+        for py_file in sorted(services_dir.rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             imported = _imported_roots_and_names(tree)
             for mod in imported:
@@ -133,16 +146,17 @@ class TestArchitectureBoundaries(unittest.TestCase):
             self.assertNotIn("Markup", imported)
 
     def test_generator_contains_no_mercenary_parsing_or_math(self):
-        gen_path = SCRIPTS_D2LIB / "wiki" / "generator.py"
-        text = gen_path.read_text(encoding="utf-8")
-        tree = ast.parse(text, filename=str(gen_path))
-        method_names = {
-            sub.name
-            for node in tree.body
-            if isinstance(node, ast.ClassDef)
-            for sub in node.body
-            if isinstance(sub, ast.FunctionDef)
-        }
+        wiki_dir = SCRIPTS_D2LIB / "wiki"
+        checked_paths = [wiki_dir / "generator.py", *sorted((wiki_dir / "slices").glob("*.py"))]
+        text = "\n".join(p.read_text(encoding="utf-8") for p in checked_paths)
+        method_names: set[str] = set()
+        for py_path in checked_paths:
+            tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    for sub in node.body:
+                        if isinstance(sub, ast.FunctionDef):
+                            method_names.add(sub.name)
         for legacy in (
             "_load_mercenary_data",
             "_mercenary_stats_at_level",
