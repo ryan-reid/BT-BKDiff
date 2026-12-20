@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import hashlib
 import html.parser
 import json
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Dict, List
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
 
@@ -490,6 +492,115 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             self.assertEqual(2, len(cache_files), f"Expected separate locale presentation caches, got {cache_files}")
             self.assertTrue(any(name.startswith("presentation-enus-") for name in cache_files))
             self.assertTrue(any(name.startswith("presentation-kokr-") for name in cache_files))
+
+    def test_repository_with_locale_shares_excel_cache_and_matches_fresh_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bk_data = os.path.join(tmp, "bk_data")
+            _seed_frozen_dataset(bk_data, variant="bk")
+
+            repo_en = D2Repository(bk_data, locale="enUS")
+            weapons_en = repo_en.get_excel_table("weapons")
+            repo_ko = repo_en.with_locale("koKR")
+            fresh_ko = D2Repository(bk_data, locale="koKR")
+
+            self.assertIs(repo_en, repo_en.with_locale("enUS"))
+            self.assertEqual("koKR", repo_ko.locale)
+            self.assertEqual(fresh_ko.strings, repo_ko.strings)
+            self.assertEqual(fresh_ko.exact_strings, repo_ko.exact_strings)
+            self.assertEqual(fresh_ko.canonical_strings, repo_ko.canonical_strings)
+            self.assertEqual(fresh_ko.exact_canonical_strings, repo_ko.exact_canonical_strings)
+            self.assertEqual(fresh_ko.fallback_to_en_keys, repo_ko.fallback_to_en_keys)
+            self.assertIs(repo_ko.get_excel_table("weapons"), weapons_en)
+
+    def test_multilocale_build_runs_domain_analysis_once_and_emits_all_domain_locale_packs(self):
+        import d2lib.domain.areas as domain_areas
+        import d2lib.domain.bases as domain_bases
+        import d2lib.domain.catalog as domain_catalog
+        import d2lib.domain.drops as domain_drops
+        import d2lib.domain.items as domain_items
+        import d2lib.domain.mechanics as domain_mechanics
+        import d2lib.domain.mercenaries as domain_mercenaries
+        import d2lib.domain.misc as domain_misc
+        import d2lib.domain.monsters as domain_monsters
+        import d2lib.domain.recipes as domain_recipes
+        import d2lib.domain.references as domain_references
+        import d2lib.domain.skills as domain_skills
+
+        targets = [
+            ("d2lib.domain.bases.compare_bases", domain_bases.compare_bases),
+            ("d2lib.domain.items.compare_items", domain_items.compare_items),
+            ("d2lib.domain.misc.compare_misc", domain_misc.compare_misc),
+            ("d2lib.domain.mercenaries.compare_mercenaries", domain_mercenaries.compare_mercenaries),
+            ("d2lib.domain.monsters.compare_monsters", domain_monsters.compare_monsters),
+            ("d2lib.domain.areas.analyze_areas", domain_areas.analyze_areas),
+            ("d2lib.domain.mechanics.compare_mechanics", domain_mechanics.compare_mechanics),
+            ("d2lib.domain.drops.analyze_drop_weights", domain_drops.analyze_drop_weights),
+            ("d2lib.domain.drops.analyze_drop_sources", domain_drops.analyze_drop_sources),
+            ("d2lib.domain.skills.compare_skills", domain_skills.compare_skills),
+            ("d2lib.domain.recipes.normalize_recipes_report", domain_recipes.normalize_recipes_report),
+            ("d2lib.domain.references.normalize_references_report", domain_references.normalize_references_report),
+            ("d2lib.domain.catalog.build_catalog_report", domain_catalog.build_catalog_report),
+        ]
+        all_domains = (
+            "areas", "bases", "bestiary", "drops", "items", "mechanics",
+            "mercenaries", "misc", "recipes", "references", "skills",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bk_data = os.path.join(tmp, "bk_data")
+            rt_data = os.path.join(tmp, "rt_data")
+            bt_data = os.path.join(tmp, "bt_data")
+            out_single = os.path.join(tmp, "wiki_single")
+            out_bt = os.path.join(tmp, "wiki_bt")
+            _seed_frozen_dataset(bk_data, variant="bk")
+            _seed_frozen_dataset(rt_data, variant="rt")
+            _seed_frozen_dataset(bt_data, variant="bt")
+
+            with ExitStack() as stack:
+                spies = [
+                    (name, stack.enter_context(patch(name, wraps=orig)))
+                    for name, orig in targets
+                ]
+                generate_wiki.run(
+                    item_db_dir=None,
+                    skill_tree_dir="",
+                    output_dir=out_single,
+                    game_data_dir=bk_data,
+                    retail_data_dir=rt_data,
+                    locales=["enUS", "koKR", "frFR"],
+                    locale_workers=2,
+                )
+                for name, mock_fn in spies:
+                    self.assertEqual(
+                        1,
+                        mock_fn.call_count,
+                        f"Expected single-pass call_count=1 for {name}, got {mock_fn.call_count}",
+                    )
+                    mock_fn.reset_mock()
+
+                generate_wiki.run(
+                    item_db_dir=None,
+                    skill_tree_dir="",
+                    output_dir=out_bt,
+                    game_data_dir=bk_data,
+                    retail_data_dir=rt_data,
+                    bt_data_dir=bt_data,
+                    locales=["enUS", "koKR", "frFR"],
+                    locale_workers=2,
+                )
+                for name, mock_fn in spies:
+                    self.assertEqual(
+                        2,
+                        mock_fn.call_count,
+                        f"Expected BT+Retail single-pass call_count=2 for {name}, got {mock_fn.call_count}",
+                    )
+
+            for loc in ("enUS", "koKR", "frFR"):
+                for domain in all_domains:
+                    pack_path = Path(out_bt, "assets", "locales", domain, f"{loc}.json")
+                    self.assertTrue(pack_path.is_file(), f"Missing domain locale pack: {pack_path}")
+                    parsed = json.loads(pack_path.read_text(encoding="utf-8"))
+                    self.assertIsInstance(parsed, dict, f"Expected JSON dict in {pack_path}")
 
 
 if __name__ == "__main__":

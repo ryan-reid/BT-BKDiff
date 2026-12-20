@@ -134,6 +134,8 @@ class BaseItemRawRecord:
     throw_damage_max: Optional[int]
     is_2handed: bool
     is_1or2handed: bool
+    inv_width: int = 0
+    inv_height: int = 0
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,7 @@ class BaseTablesRecord:
     item_types: Tuple[BaseItemTypeRecord, ...] = ()
     automagic: Tuple[AutomagicRawRecord, ...] = ()
     quality_items: Tuple[QualityItemRawRecord, ...] = ()
+    block_factors: Tuple[Tuple[str, int], ...] = ()
 
 
 def _to_int(value: Any) -> int:
@@ -224,6 +227,8 @@ def parse_base_item_row(row: Dict[str, str], source_table: str = "") -> Optional
         throw_damage_max=_opt_int(row, "maxmisdam"),
         is_2handed=str(row.get("2handed", "") or "").strip() == "1",
         is_1or2handed=str(row.get("1or2handed", "") or "").strip() == "1",
+        inv_width=_to_int(row.get("invwidth")),
+        inv_height=_to_int(row.get("invheight")),
     )
 
 
@@ -275,12 +280,31 @@ def _parse_item_type_rows(rows: List[Dict[str, str]]) -> Tuple[BaseItemTypeRecor
     return tuple(result)
 
 
+def load_charstats_block_factors(repo: Optional[D2RepositoryProtocol]) -> Tuple[Tuple[str, int], ...]:
+    """Extract per-class 3-letter code -> ``BlockFactor`` pairs from ``charstats.txt``."""
+    if repo is None:
+        return ()
+    factors: List[Tuple[str, int]] = []
+    seen: set[str] = set()
+    for row in safe_excel_table(repo, "charstats"):
+        cls_name = str(row.get("class", "") or "").strip()
+        if not cls_name or cls_name.casefold() == "expansion":
+            continue
+        abbr = cls_name[:3].casefold()
+        if abbr in seen:
+            continue
+        seen.add(abbr)
+        factors.append((abbr, _to_int(row.get("BlockFactor"))))
+    return tuple(factors)
+
+
 def load_bases_tables(repo: Optional[D2RepositoryProtocol]) -> BaseTablesRecord:
-    """Load and normalize ``armor.txt``, ``weapons.txt``, ``itemtypes.txt``, ``automagic.txt``, and ``qualityitems.txt``."""
+    """Load and normalize ``armor.txt``, ``weapons.txt``, ``itemtypes.txt``, ``automagic.txt``, ``qualityitems.txt``, and ``charstats.txt``."""
     if repo is None:
         return BaseTablesRecord()
 
     item_types = _parse_item_type_rows(safe_excel_table(repo, "itemtypes"))
+    block_factors = load_charstats_block_factors(repo)
 
     armor: List[BaseItemRawRecord] = []
     for row in safe_excel_table(repo, "armor"):
@@ -322,6 +346,7 @@ def load_bases_tables(repo: Optional[D2RepositoryProtocol]) -> BaseTablesRecord:
         item_types=item_types,
         automagic=tuple(automagic),
         quality_items=tuple(quality_items),
+        block_factors=block_factors,
     )
 
 

@@ -1441,56 +1441,79 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn("<h3>Item Diff</h3>", reports_page)
         self.assertIn("reports/items/retail-bk/", reports_page)
 
+        with open(os.path.join(self.output, "data", "recipes.json"), "r", encoding="utf-8") as f:
+            recipes_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "recipes", "enUS.json"), "r", encoding="utf-8") as f:
+            recipes_strings = json.load(f)
+
         with open(os.path.join(self.output, "recipes", "index.html"), "r", encoding="utf-8") as f:
             recipes_page = f.read()
         self.assertIn("Player-facing cube systems", recipes_page)
-        self.assertIn('href="crafting/"', recipes_page)
-        self.assertIn('href="corruptions/"', recipes_page)
-        self.assertIn('href="pierce/"', recipes_page)
-        self.assertIn('href="reforge-upgrade/"', recipes_page)
-        self.assertIn('href="materials/"', recipes_page)
-        self.assertIn('href="raw/"', recipes_page)
-        self.assertNotIn("<strong>1 Socket</strong>", recipes_page)
-        self.assertNotIn("<strong>1 Magic Axe + Blood Crafting Tablet -&gt; Blood Weapon</strong>", recipes_page)
+        self.assertIn('id="recipes-root"', recipes_page)
+        self.assertIn('data-recipes-url="../data/recipes.json"', recipes_page)
+        self.assertIn("assets/recipes.js", recipes_page)
+        overview_hrefs = {card["href"] for card in recipes_data["overview"]["cards"]}
+        for expected_href in ("crafting/", "corruptions/", "pierce/", "reforge-upgrade/", "materials/", "raw/"):
+            self.assertIn(expected_href, overview_hrefs)
 
         with open(os.path.join(self.output, "recipes", "crafting", "index.html"), "r", encoding="utf-8") as f:
             crafting_page = f.read()
         self.assertIn("Crafting", crafting_page)
-        self.assertIn("Blood", crafting_page)
-        self.assertIn("Caster", crafting_page)
-        self.assertIn("Safety", crafting_page)
-        self.assertIn("Hit Power", crafting_page)
-        self.assertIn("Classic", crafting_page)
-        self.assertIn("Tablet", crafting_page)
-        self.assertIn("Ascended", crafting_page)
-        self.assertIn("<strong>Weapons</strong>", crafting_page)
-        self.assertIn("<strong>Belts</strong>", crafting_page)
-        self.assertNotIn("<strong>1 Magic Axe + Blood Crafting Tablet -&gt; Blood Weapon</strong>", crafting_page)
+        self.assertIn("assets/recipes.js", crafting_page)
+        crafting_texts = " ".join(
+            [recipes_strings.get(sec["title_key"], "") for sec in recipes_data["crafting"]["sections"]]
+            + [
+                recipes_strings.get(row["item_type_key"], "")
+                for sec in recipes_data["crafting"]["sections"]
+                for row in sec["rows"]
+            ]
+        )
+        for token in ("Blood", "Caster", "Safety", "Hit Power", "Classic", "Tablet", "Ascended", "Weapons", "Belts"):
+            self.assertIn(token, crafting_texts)
 
         with open(os.path.join(self.output, "recipes", "corruptions", "index.html"), "r", encoding="utf-8") as f:
             corruptions_page = f.read()
         self.assertIn("Corruptions", corruptions_page)
-        self.assertIn("30%", corruptions_page)
-        self.assertIn("70%", corruptions_page)
-        self.assertIn("Socketed (1)", corruptions_page)
-        self.assertIn("Weapons (Set) + Standard of Heroes", corruptions_page)
-        self.assertIn("28%", corruptions_page)
-        self.assertIn("42%", corruptions_page)
-        self.assertNotIn("Any Item (Set) + Standard of Heroes", corruptions_page)
-        self.assertNotIn('data-recipe-filter="gloves"', corruptions_page)
-        self.assertNotIn('data-recipe-filter="boots"', corruptions_page)
-        self.assertNotIn('data-recipe-filter="belts"', corruptions_page)
+        self.assertIn("assets/recipes.js", corruptions_page)
+        corr_sections = recipes_data["corruptions"].get("sections") or []
+        corr_summaries = [s for sec in corr_sections for s in sec.get("summaries", [])]
+        corr_texts = " ".join(
+            [recipes_strings.get(s["title_key"], "") for s in corr_summaries]
+            + [
+                f"{recipes_strings.get(o['chance_key'], '')} {recipes_strings.get(o['label_key'], '')}"
+                for s in corr_summaries
+                for o in s.get("outcomes", [])
+            ]
+        )
+        for token in ("30%", "70%", "Socketed (1)", "Weapons (Set) + Standard of Heroes", "28%", "42%"):
+            self.assertIn(token, corr_texts)
+        self.assertNotIn("Any Item (Set) + Standard of Heroes", corr_texts)
+        corr_filter_vals = {f["value"] for f in recipes_data["corruptions"].get("filters", [])}
+        for absent_tag in ("gloves", "boots", "belts"):
+            self.assertNotIn(absent_tag, corr_filter_vals)
 
         with open(os.path.join(self.output, "recipes", "materials", "index.html"), "r", encoding="utf-8") as f:
             materials_page = f.read()
         self.assertIn("Runes and Materials", materials_page)
-        self.assertIn("Amn Rune + Amethyst \u2192 Thul Rune", materials_page)
+        self.assertIn("assets/recipes.js", materials_page)
+        mat_texts = " ".join(
+            recipes_strings.get(row["description_key"], "")
+            for sec in recipes_data["materials"]["sections"]
+            for row in sec["rows"]
+        )
+        self.assertIn("Amn Rune + Amethyst \u2192 Thul Rune", mat_texts)
 
         with open(os.path.join(self.output, "recipes", "raw", "index.html"), "r", encoding="utf-8") as f:
             raw_recipes_page = f.read()
         self.assertIn("Raw Cube Rows", raw_recipes_page)
-        self.assertIn("1 amn + standard gem -&gt; thul rune", raw_recipes_page)
-        self.assertIn("1 Magic Axe + Blood Crafting Tablet -&gt; Blood Weapon", raw_recipes_page)
+        self.assertIn("assets/recipes.js", raw_recipes_page)
+        raw_texts = " ".join(
+            f"{recipes_strings.get(row['description_key'], '')} "
+            + " ".join(recipes_strings.get(k, "") for k in row.get("inputs_keys", []))
+            for row in recipes_data["raw"]["rows"]
+        )
+        self.assertIn("1 amn + standard gem -> thul rune", raw_texts)
+        self.assertIn("1 Magic Axe + Blood Crafting Tablet -> Blood Weapon", raw_texts)
 
         with open(os.path.join(self.output, "data", "recipes-crafting.json"), "r", encoding="utf-8") as f:
             crafting_data = json.load(f)
@@ -1594,22 +1617,45 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertEqual("Diadem", drops_strings["base.ci3"])
         self.assertEqual("Amethyst", drops_strings["base.gsw"])
 
+        with open(os.path.join(self.output, "data", "references.json"), "r", encoding="utf-8") as f:
+            refs_data = json.load(f)
+        with open(os.path.join(self.output, "assets", "locales", "references", "enUS.json"), "r", encoding="utf-8") as f:
+            refs_strings = json.load(f)
+
         self.assertIn("References", references_page)
-        self.assertIn("<h3>Affixes</h3>", references_page)
-        self.assertIn("<h3>Automagic</h3>", references_page)
-        self.assertIn('href="../references/affixes/"', references_page)
-        self.assertIn('href="../references/automagic/"', references_page)
-        self.assertIn("Monster Specials", references_page)
-        self.assertIn("Raw Coverage", references_page)
-        self.assertNotIn("Piercing Test", affixes_page)
-        self.assertIn("Piercing Test", automagic_page)
-        self.assertIn("Piercing Attack", automagic_page)
-        self.assertIn('data-family="automagic"', automagic_page)
-        self.assertNotIn("qualityitems.txt", affixes_page)
-        self.assertNotIn("Quality Item Modifiers", affixes_page)
-        self.assertIn("treasureclassex", raw_coverage_page)
-        self.assertIn("Drop Sources", raw_coverage_page)
-        self.assertIn("Raw Tables", raw_coverage_page)
+        self.assertIn('id="references-root"', references_page)
+        self.assertIn('data-references-url="../data/references.json"', references_page)
+        self.assertIn("assets/references.js", references_page)
+        self.assertIn("affixes", [e["slug"] for e in refs_data["index_entries"]])
+        self.assertIn("automagic", [e["slug"] for e in refs_data["index_entries"]])
+        self.assertIn("monster-specials", [e["slug"] for e in refs_data["index_entries"]])
+
+        self.assertIn('id="references-root"', affixes_page)
+        self.assertIn("assets/references.js", affixes_page)
+        self.assertIn('id="references-root"', automagic_page)
+        self.assertIn("assets/references.js", automagic_page)
+        self.assertIn('id="references-root"', raw_coverage_page)
+        self.assertIn("assets/references.js", raw_coverage_page)
+
+        affix_func_texts = " ".join(
+            refs_strings.get(r["name_key"], "")
+            for s in refs_data["affixes_by_function"]["sections"]
+            for r in s["rows"]
+        )
+        self.assertNotIn("Piercing Test", affix_func_texts)
+        automagic_cards = [
+            card
+            for s in refs_data["affix_cards_pages"]["automagic"]["sections"]
+            for card in s["cards"]
+        ]
+        automagic_texts = " ".join(
+            [refs_strings.get(c["title_key"], "") for c in automagic_cards]
+            + [refs_strings.get(p["new_key"], "") for c in automagic_cards for p in c["property_rows"]]
+        )
+        self.assertIn("Piercing Test", automagic_texts)
+        self.assertIn("Piercing Attack", automagic_texts)
+        self.assertNotIn("qualityitems.txt", affix_func_texts)
+        self.assertEqual("Drop Sources", refs_strings.get(next(r["coverage_key"] for r in refs_data["coverage"]["rows"] if r["table"] == "treasureclassex"), ""))
 
         for relative_path, expected_text in [
             (os.path.join("bases", "index.html"), "Base Items"),
@@ -1742,10 +1788,17 @@ class TestWikiGenerator(unittest.TestCase):
         ):
             with open(os.path.join(root, "references", "affixes", "cards", "index.html"), encoding="utf-8") as handle:
                 html = handle.read()
-            self.assertIn(f'<div class="sp-sub"><span>{baseline}</span><span>BKDiablo</span></div>', html)
+            with open(os.path.join(root, "data", "references.json"), encoding="utf-8") as handle:
+                refs_data = json.load(handle)
+            with open(os.path.join(self.output, "assets", "locales", "references", "enUS.json"), encoding="utf-8") as handle:
+                refs_strings = json.load(handle)
+
             card_counterpart = "../" + counterpart.replace("/affixes/", "/affixes/cards/")
             self.assertIn(f'href="{card_counterpart}" data-comparison-link', html)
             self.assertIn('data-affix-view="cards"', html)
+            self.assertIn(f'data-old-label="{baseline}"', html)
+            self.assertIn('data-new-label="BKDiablo"', html)
+            self.assertIn('id="references-root"', html)
             self.assertIn("<h1>Affix Cards</h1>", html)
             self.assertIn('references/affixes/?view=function', html)
             with open(os.path.join(root, "references", "affixes", "index.html"), encoding="utf-8") as handle:
@@ -1758,22 +1811,26 @@ class TestWikiGenerator(unittest.TestCase):
             with open(os.path.join(root, "references", "affixes-by-function", "index.html"), encoding="utf-8") as handle:
                 function_page = handle.read()
             self.assertIn("<h1>Affixes by Function</h1>", function_page)
+            self.assertIn('id="references-root"', function_page)
             self.assertNotIn("data-comparison-link", function_page)
-            self.assertIn(">Poison Damage</h2>", function_page)
-            self.assertIn(">Suffix</small>", function_page)
-            self.assertNotIn("of Old Venom", function_page)
-            self.assertNotIn("Old type (old)", function_page)
-            self.assertIn("Excludes · Amulet (amul)", function_page)
-            self.assertIn('<option value="test">Test type (test)</option>', function_page)
-            self.assertNotIn('<option value="amul">', function_page)
-            self.assertIn('data-filter-tags="test"', function_page)
             self.assertIn('<option value="prefix">Prefixes</option>', function_page)
             self.assertIn('<option value="suffix">Suffixes</option>', function_page)
-            self.assertIn('data-affix-kind="suffix"', function_page)
             self.assertIn('id="affix-rare-filter" type="checkbox"', function_page)
-            self.assertEqual(1, function_page.count('data-roll-quality="rare"'))
-            self.assertIn('class="affix-eligibility-rare" title="Magic and Rare items">Test type (test)</span>', function_page)
-            self.assertIn('class="affix-eligibility-magic" title="Magic items only">Test type (test)</span>', function_page)
+
+            af = refs_data["affixes_by_function"]
+            self.assertEqual(1, len(af["sections"]))
+            poison_sec = af["sections"][0]
+            self.assertEqual("Poison Damage", refs_strings.get(poison_sec["title_key"]))
+            self.assertEqual(["Suffix"], sorted({r["kind"] for r in poison_sec["rows"]}))
+            fn_excludes = [refs_strings.get(k, "") for r in poison_sec["rows"] for k in r["excludes_keys"]]
+            self.assertIn("Amulet (amul)", fn_excludes)
+            self.assertEqual({"test": "Test type (test)"}, {it["code"]: refs_strings.get(it["label_key"], "") for it in af["item_types"]})
+            self.assertEqual(1, sum(1 for r in poison_sec["rows"] if r["can_roll_on_rares"]))
+            self.assertEqual(3, sum(1 for r in poison_sec["rows"] if not r["can_roll_on_rares"]))
+            fn_names = [refs_strings.get(r["name_key"], "") for r in poison_sec["rows"]]
+            self.assertNotIn("of Old Venom", fn_names)
+            self.assertNotIn("Test Prefix", fn_names)
+
             with open(os.path.join(root, "data", "references-affixes-by-function.json"), encoding="utf-8") as handle:
                 poison, = json.load(handle)["sections"]
             self.assertEqual("Poison Damage", poison["title"])
@@ -1781,34 +1838,30 @@ class TestWikiGenerator(unittest.TestCase):
                 [5, 5, 5, 15],
                 [int(row["level"]) for row in poison["rows"]],
             )
-            self.assertNotIn("Test Prefix", function_page)
             self.assertIn('id="affix-changes-filter"', html)
             self.assertIn('id="affix-rare-filter"', html)
             self.assertIn('id="affix-disabled-filter"', html)
-            self.assertIn('class="family-items-grid"', html)
-            self.assertIn('class="base-item-card item-index-card" style="padding:0;overflow:hidden" data-family="magicsuffix"', html)
+
+            affixes_bundle = refs_data["affix_cards_pages"]["affixes"]
+            all_affix_cards = [c for sec in affixes_bundle["sections"] for c in sec["cards"]]
             venom_cards = [
-                card for card in html.split('<div class="base-item-card') if ">of Test Venom</span>" in card
+                c for c in all_affix_cards
+                if c["family"] == "magicsuffix" and refs_strings.get(c["title_key"]) == "of Test Venom"
             ]
             self.assertEqual(3, len(venom_cards))
             for roll, status in zip(venom_cards, ("changed", "unchanged", "added")):
-                self.assertIn(f'data-status="{status}"', roll)
-                roll = roll.split(">of Test Venom</span>", 1)[1]
-                stats, properties = roll.split('<div class="sp-sep">Properties</div>', 1)
-                self.assertIn("Affix level", stats)
-                self.assertIn("poison damage", re.sub(r"<[^>]+>", "", properties).lower())
-                self.assertNotIn("Source details", roll)
-                self.assertNotIn("Group 333", roll)
-                self.assertNotIn("Version 100", roll)
-            self.assertNotIn('<div class="sp-sep">Roll ', html)
-            self.assertEqual(1, html.count('<option value="test">Test type (test)</option>'))
-            self.assertIn('<option value="old">Old type (old)</option>', html)
-            self.assertNotIn('<option value="amul">', html)
-            self.assertNotIn('<option value="ring">', html)
-            self.assertIn("poison damage over", html)
-            self.assertIn("9", html)
-            self.assertNotIn("Poison Duration: 3 seconds (75 frames)", html)
-            self.assertNotIn("Over 0 Seconds", html)
+                self.assertEqual(status, roll["status"])
+                stats_text = " ".join(refs_strings.get(r["new_key"], "") or refs_strings.get(r["old_key"], "") for r in roll["stat_rows"])
+                props_text = " ".join(refs_strings.get(r["new_key"], "") or refs_strings.get(r["old_key"], "") for r in roll["property_rows"])
+                self.assertIn("Affix level", stats_text)
+                self.assertIn("poison damage", props_text.lower())
+                self.assertNotIn("Group 333", stats_text)
+                self.assertNotIn("Version 100", stats_text)
+            affix_type_codes = [it["code"] for it in affixes_bundle["item_types"]]
+            self.assertEqual(1, affix_type_codes.count("test"))
+            self.assertIn("old", affix_type_codes)
+            self.assertNotIn("amul", affix_type_codes)
+            self.assertNotIn("ring", affix_type_codes)
             with open(os.path.join(root, "data", "references-affixes.json"), encoding="utf-8") as handle:
                 prefix, suffix, *_ = json.load(handle)["sections"]
             self.assertEqual("Unchanged", prefix["comparison_rows"][0]["status"])
@@ -1850,12 +1903,15 @@ class TestWikiGenerator(unittest.TestCase):
             self.assertIn('data-affix-index="automagic rolls"', automagic_html)
             self.assertIn('id="affix-disabled-filter"', automagic_html)
             self.assertIn('id="affix-rare-filter"', automagic_html)
-            self.assertIn('data-family="automagic"', automagic_html)
-            self.assertIn('<option value="test">Test type (test)</option>', automagic_html)
-            self.assertIn('<option value="old">Old type (old)</option>', automagic_html)
-            self.assertIn(f'<div class="sp-sub"><span>{baseline}</span><span>BKDiablo</span></div>', automagic_html)
+            self.assertIn('id="references-root"', automagic_html)
+            self.assertIn(f'data-old-label="{baseline}"', automagic_html)
             self.assertIn(f'href="{counterpart.replace("/affixes/", "/automagic/")}" data-comparison-link', automagic_html)
-            self.assertNotIn("Test Automatic Roll", html)
+            auto_bundle = refs_data["affix_cards_pages"]["automagic"]
+            auto_type_codes = {it["code"] for it in auto_bundle["item_types"]}
+            self.assertIn("test", auto_type_codes)
+            self.assertIn("old", auto_type_codes)
+            affix_card_titles = [refs_strings.get(c["title_key"], "") for c in all_affix_cards]
+            self.assertNotIn("Test Automatic Roll", affix_card_titles)
             with open(os.path.join(root, "data", "references-automagic.json"), encoding="utf-8") as handle:
                 automatic = json.load(handle)["sections"][0]["comparison_rows"][0]
             self.assertIn({
@@ -2067,8 +2123,8 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertEqual("uber", exporter._item_code_tier("8ss"))
         self.assertEqual("ultra", exporter._item_code_tier("6ss"))
 
-        norm_icon = exporter.export_entry_icon({"raw_row": {"code": "a01", "index": "Test Sprite Blade"}}, "unique")
-        uber_icon = exporter.export_entry_icon({"raw_row": {"code": "b02", "index": "Test Sprite Blade"}}, "unique")
+        norm_icon = exporter.export_icon(output_key="unique-Test Sprite Blade", item_code="a01", quality_family="unique", quality_key="Test Sprite Blade")
+        uber_icon = exporter.export_icon(output_key="unique-Test Sprite Blade", item_code="b02", quality_family="unique", quality_key="Test Sprite Blade")
         # Separate quality keys verify distinct PNG payloads are chosen by base tier rather than cached output_key.
         norm_bytes_path = os.path.join(out_dir, norm_icon)
         uber_Direct = exporter.export_icon("test-sprite-uber-b02", item_code="b02", quality_family="unique", quality_key="Test Sprite Blade")
@@ -2194,6 +2250,34 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertIn('<label class="filter-heading" for="item-group-filter">', items_html)
         self.assertIn('<label class="filter-heading" for="item-type-filter">', items_html)
         self.assertIn('<label class="filter-heading" for="item-drop-level-filter">', items_html)
+
+    def test_retail_excel_discovery_and_cwd_relative_cli_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            retail_root = os.path.join(tmp, "retail")
+            os.makedirs(os.path.join(retail_root, "global", "excel"), exist_ok=True)
+            with open(os.path.join(retail_root, "global", "excel", "uniqueitems.txt"), "w", encoding="utf-8") as handle:
+                handle.write("index\tcode\n")
+            with open(os.path.join(retail_root, "global", "excel", "armor.txt"), "w", encoding="utf-8") as handle:
+                handle.write("name\tcode\n")
+
+            from d2lib.wiki.generator import WikiContentBuilder
+            from cli.generate_wiki import _resolve_cli_path
+
+            builder = WikiContentBuilder(None, "", os.path.join(tmp, "out"), game_data_dir=retail_root, retail_data_dir=retail_root)
+            self.assertEqual(["armor", "uniqueitems"], builder._available_excel_tables())
+
+            fake_repo = os.path.join(tmp, "repo")
+            # Explicit relative path resolves against CWD, not scripts_root
+            self.assertEqual(
+                os.path.normpath(os.path.abspath("data/retail")),
+                _resolve_cli_path("data/retail", "data/retail", fake_repo),
+            )
+            # Omitted CLI arg falls back to repo_root/default_rel
+            self.assertEqual(
+                os.path.normpath(os.path.join(fake_repo, "data/retail")),
+                _resolve_cli_path(None, "data/retail", fake_repo),
+            )
+
 
 
 if __name__ == "__main__":
