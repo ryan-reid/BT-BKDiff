@@ -1,106 +1,62 @@
 {% extends "base.html" %}
-{% from "history.html" import item_history with context %}
-{% block title %}{{ t("runewords.page_title") }} | {{ new_label }}{% endblock %}
+
+{% block title %}{{ locale_slot(t("runewords.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_runewords %} class="is-active"{% endblock %}
+
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("runewords.eyebrow") }}</span>
-  <h1>{{ t("runewords.heading") }}</h1>
-  <p class="hero-copy">{{ t("runewords.subtitle") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("runewords.eyebrow"), "runewords.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("runewords.heading"), "runewords.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("runewords.subtitle"), "runewords.subtitle") }}</p>
 </section>
 
-<div class="toolbar runeword-filter-toolbar" data-runeword-filters>
+<div class="toolbar runeword-filter-toolbar" data-runewords-toolbar>
   <div class="filter-row">
     <label class="filter-wide">
-      <span>{{ t("common.search") }}</span>
-      <input id="page-search" class="search-input" type="search" placeholder="{{ t('runewords.search_placeholder') }}" />
+      <span>{{ locale_slot(t("common.search"), "runewords.common.search") }}</span>
+      <input id="runewords-search" class="search-input" type="search" placeholder="{{ locale_slot(t('runewords.search_placeholder'), 'runewords.search_placeholder') }}" />
     </label>
     <label>
-      <span>{{ t("runewords.name_prefix") }}</span>
-      <input id="runeword-prefix-filter" class="search-input" type="search" placeholder="{{ t('runewords.prefix_placeholder') }}" />
+      <span>{{ locale_slot(t("runewords.name_prefix"), "runewords.name_prefix") }}</span>
+      <input id="runeword-prefix-filter" class="search-input" type="search" placeholder="{{ locale_slot(t('runewords.prefix_placeholder'), 'runewords.prefix_placeholder') }}" />
     </label>
     <label>
-      <span>{{ t("runewords.base") }}</span>
+      <span>{{ locale_slot(t("runewords.base"), "runewords.base") }}</span>
       <select id="runeword-base-filter" class="filter-select">
-        <option value="all">{{ t("runewords.all_bases") }}</option>
+        <option value="all">{{ locale_slot(t("runewords.all_bases"), "runewords.all_bases") }}</option>
         {% for base in base_options %}
-        <option value="{{ base.code }}">{{ t_or('itemtype.' ~ base.code, base.label) }}</option>
+        <option value="{{ base.code }}">{{ locale_slot(t_or('itemtype.' ~ base.code, base.label), 'runewords.base_opt', base.code) }}</option>
         {% endfor %}
       </select>
     </label>
-    <span class="runeword-result-summary"><b id="runeword-result-count">{{ runewords|length }}</b> {{ t("runewords.count_noun") }}</span>
+    <span class="runeword-result-summary"><b id="runeword-result-count">{{ runeword_count|default(0) }}</b> {{ locale_slot(t("runewords.count_noun"), "runewords.count_noun") }}</span>
   </div>
   <div class="runeword-selector-panel">
     <div class="runeword-selector-tools">
-      <span class="rune-selector-title">{{ t("runewords.runes_i_have") }} <b id="runeword-selected-count">0</b></span>
-      <button id="runeword-clear-runes" class="filter-button" type="button">{{ t("common.clear") }}</button>
+      <span class="rune-selector-title">{{ locale_slot(t("runewords.runes_i_have"), "runewords.runes_i_have") }} <b id="runeword-selected-count">0</b></span>
+      <button id="runeword-clear-runes" class="filter-button" type="button">{{ locale_slot(t("common.clear"), "runewords.common.clear") }}</button>
     </div>
-    <div class="runeword-rune-selector" data-rune-selector aria-label="{{ t('runewords.runes_i_have') }}">
+    <div class="runeword-rune-selector" data-rune-selector aria-label="{{ locale_slot(t('runewords.runes_i_have'), 'runewords.runes_aria') }}">
       {% for rune in rune_options %}
-      <button class="rune-chip rune-option" type="button" data-rune-option data-rune-code="{{ rune.code }}" data-rune-terms="{{ rune.filter_terms }}" aria-pressed="false" title="{{ rune.name }}">
-        {% if rune.icon_src %}<img class="wiki-item-icon rune-chip-icon" src="{{ asset_root|default(site_root) }}{{ rune.icon_src }}" alt="{{ rune.name }}" width="30" height="30" loading="lazy" decoding="async" />{% endif %}
-        <span>{{ rune.name }}</span>
+      <button class="rune-chip rune-option" type="button" data-rune-option data-rune-code="{{ rune.code }}" data-rune-terms="{{ rune.filter_terms }}" aria-pressed="false" title="{{ locale_slot(rune.name, 'runewords.rune_title', rune.code, loop.index0) }}">
+        {% if rune.icon_src %}<img class="wiki-item-icon rune-chip-icon" src="{{ asset_root|default(site_root) }}{{ rune.icon_src }}" alt="{{ locale_slot(rune.name, 'runewords.rune_alt', rune.code, loop.index0) }}" width="30" height="30" loading="lazy" decoding="async" />{% endif %}
+        <span>{{ locale_slot(rune.name, 'runewords.rune_name', rune.code, loop.index0) }}</span>
       </button>
       {% endfor %}
     </div>
   </div>
 </div>
 
-<p class="muted">{{ t("runewords.base_note") }}</p>
-<div class="family-items-grid">
-  {% for runeword in runewords %}
-  {% set comp = runeword.comparison %}
-  <div class="base-item-card" style="padding:0;overflow:hidden;display:block;text-decoration:none;color:inherit" data-runeword-card data-runeword-title="{{ runeword.title }}" data-base-items="{{ runeword.base_filter_codes|default(runeword.base_filter_terms) }}" data-runes="{{ runeword.rune_filter_terms }}" data-rune-codes="{{ runeword.rune_requirement_codes }}" data-search="{{ runeword.search_text }}">
-
-    <div class="sp-head">
-      <div style="min-width:0;flex:1">
-        <span class="set-th-name" style="color:var(--q-runeword)">{{ runeword.title }}</span>
-        <span class="set-th-meta">{{ runeword.base_items|join(', ') }}</span>
-        {% if runeword.runes %}
-        <div class="rune-sequence" style="margin-top:6px;justify-content:flex-start;flex-wrap:wrap;gap:4px">
-          {% for rune in runeword.runes %}
-          <span class="rune-chip" style="min-width:44px" title="{{ rune.name }}">
-            {% if rune.icon_src %}<img class="wiki-item-icon rune-chip-icon" src="{{ asset_root|default(site_root) }}{{ rune.icon_src }}" alt="{{ rune.name }}" width="30" height="30" loading="lazy" decoding="async" />{% endif %}
-            <span>{{ rune.name }}</span>
-          </span>
-          {% endfor %}
-        </div>
-        {% endif %}
-      </div>
-    </div>
-
-    {{ item_history(runeword.history) }}
-    <div class="sp-sub"><span>{{ old_label }}</span><span>{{ new_label }}</span></div>
-
-    {% for r in comp.stat_rows %}
-    {% set label = t_stat(r) %}
-    <div class="sp-row">
-      <span class="sp-cell is-{{ r.status }}"><strong>{{ label }}:</strong> {{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
-      <span class="sp-cell is-{{ r.status }}"><strong>{{ label }}:</strong> {{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
-    </div>
-    {% endfor %}
-
-    {% if comp.property_rows %}
-    <div class="sp-sep">{{ t("common.properties") }}</div>
-    {% for r in comp.property_rows %}
-    <div class="sp-row">
-      <span class="sp-cell is-{{ r.status }}">{{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
-      <span class="sp-cell is-{{ r.status }}">{{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
-    </div>
-    {% endfor %}
-    {% endif %}
-
-    {% if comp.rune_property_rows %}
-    <div class="sp-sep">{{ t("runewords.properties_from_runes") }}</div>
-    {% for r in comp.rune_property_rows %}
-    <div class="sp-row">
-      <span class="sp-cell is-{{ r.status }}">{{ r.old | comparison_highlight(r.new, "old", r.status) }}</span>
-      <span class="sp-cell is-{{ r.status }}">{{ r.new | comparison_highlight(r.old, "new", r.status) }}</span>
-    </div>
-    {% endfor %}
-    {% endif %}
-
-  </div>
-  {% endfor %}
-</div>
+<p class="muted">{{ locale_slot(t("runewords.base_note"), "runewords.base_note") }}</p>
+<div
+  id="runewords-root"
+  class="family-items-grid"
+  data-runewords-url="{{ site_root }}data/runewords.json"
+  data-items-strings-root="{{ asset_root|default(site_root) }}assets/locales/items/"
+  data-new-label="{{ new_label|e }}"
+  data-old-label="{{ old_label|e }}"
+></div>
+<p id="runewords-empty-message" class="muted" hidden>{{ locale_slot(t("runewords.no_matches"), "runewords.no_matches") }}</p>
+<script id="items-strings" type="application/json">{{ items_strings_json|default('{}')|safe }}</script>
 {% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/items.js?v=20261213-items1" defer></script>{% endblock %}

@@ -1,0 +1,104 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const COMMON_JS = fs.readFileSync(
+  path.join(__dirname, "../scripts/d2lib/wiki_assets/common.js"),
+  "utf8"
+);
+
+function loadCommon(overrides = {}) {
+  const ctx = {
+    URL,
+    URLSearchParams,
+    console,
+    ...overrides,
+  };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(COMMON_JS, ctx);
+  return ctx.WikiCommon;
+}
+
+test("WikiCommon escapeHtml and normalizeText handle entities, diacritics, and spacing", () => {
+  const common = loadCommon();
+  assert.equal(common.escapeHtml('<a href="x&y">\'z\'</a>'), "&lt;a href=&quot;x&amp;y&quot;&gt;&#39;z&#39;&lt;/a&gt;");
+  assert.equal(common.normalizeText("  Été   de\tFeu  "), "ete de feu");
+});
+
+test("WikiCommon tUi delegates to WikiI18n and falls back cleanly to #wiki-i18n", () => {
+  const inlineDoc = {
+    querySelector(sel) {
+      return sel === "#wiki-i18n"
+        ? { textContent: JSON.stringify({ "skills.tracked_effects": "{count} effets suivis" }) }
+        : null;
+    },
+  };
+  const noI18n = loadCommon({ document: inlineDoc, window: {} });
+  assert.equal(noI18n.tUi("skills.tracked_effects", "{count} tracked effects", { count: 4 }), "4 effets suivis");
+  assert.equal(noI18n.tUi("missing.key", "Hello {name}", { name: "D2" }), "Hello D2");
+
+  const withI18n = loadCommon({
+    document: inlineDoc,
+    window: {
+      WikiI18n: {
+        tUi: (k, fb, vars) => `i18n:${k}:${fb}:${vars && vars.count}`,
+        getLocale: () => "koKR",
+        getDefaultLocale: () => "enUS",
+      },
+    },
+  });
+  assert.equal(withI18n.tUi("k", "fb", { count: 2 }), "i18n:k:fb:2");
+  assert.equal(withI18n.activeLocaleCode(), "koKR");
+  assert.equal(withI18n.defaultLocaleCode(), "enUS");
+});
+
+test("WikiCommon resolveString supports fallbackToKey true and false", () => {
+  const common = loadCommon();
+  const map = { foo: "Bar" };
+  assert.equal(common.resolveString(map, "foo"), "Bar");
+  assert.equal(common.resolveString(map, "missing"), "missing");
+  assert.equal(common.resolveString(map, "missing", "Fallback"), "Fallback");
+  assert.equal(common.resolveString(map, "missing", "", false), "");
+});
+
+test("WikiCommon highlightComparison supports single-side toggle and statusBadgeLabel", () => {
+  const common = loadCommon();
+  assert.equal(common.highlightComparison("", "10", "new", "modified"), '<span class="diff-empty">&mdash;</span>');
+  assert.equal(common.highlightComparison("+10 Str", "", "new", "added"), '<mark class="diff-token diff-token-new">+10 Str</mark>');
+  assert.equal(
+    common.highlightComparison("+10 Str", "", "new", "added", { highlightSingleSide: false }),
+    "+10 Str"
+  );
+  assert.equal(
+    common.highlightComparison("+10 Str", "+5 Str", "new", "modified"),
+    '+<mark class="diff-token diff-token-new">10</mark> Str'
+  );
+  assert.equal(common.statusBadgeLabel("added", "BKDiablo"), "BKDiablo Only");
+  assert.equal(common.statusBadgeLabel("changed", "BKDiablo"), "Changed");
+});
+
+test("WikiCommon createStringsLoader caches inline bootstrap and fetched locale packs", async () => {
+  let fetches = 0;
+  const common = loadCommon({
+    document: {
+      body: { dataset: { locale: "enUS" } },
+      querySelector(sel) {
+        return sel === "#items-strings" ? { textContent: JSON.stringify({ key1: "One" }) } : null;
+      },
+    },
+    fetch: async (url) => {
+      fetches += 1;
+      assert.equal(url, "assets/locales/items/frFR.json");
+      return { ok: true, json: async () => ({ key1: "Un" }) };
+    },
+  });
+  const loader = common.createStringsLoader("assets/locales/items/", "#items-strings");
+  assert.deepEqual(JSON.parse(JSON.stringify(await loader("enUS"))), { key1: "One" });
+  assert.equal(fetches, 0);
+  const [a, b] = await Promise.all([loader("frFR"), loader("frFR")]);
+  assert.equal(fetches, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(a)), { key1: "Un" });
+  assert.deepEqual(JSON.parse(JSON.stringify(b)), { key1: "Un" });
+});

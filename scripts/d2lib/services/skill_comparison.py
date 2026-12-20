@@ -19,8 +19,8 @@ from d2lib.repository import (
     resolve_localized_string,
 )
 from d2lib.game_math import parse_param_pair
-from d2lib.services.skill_damage import skill_damage_preview
-from d2lib.services.skill_procs import classify_skill_procs
+from d2lib.domain.skill_damage import skill_damage_preview
+from d2lib.domain.skill_procs import classify_skill_procs
 from d2lib.utils import slugify
 
 

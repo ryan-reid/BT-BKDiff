@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
 from d2lib.repository import D2Repository
 from d2lib.services.skill_comparison import SkillComparisonService
-from d2lib.services.skill_procs import classify_skill_procs
+from d2lib.domain.skill_procs import classify_skill_procs
 from d2lib.services.skills import SkillAnalyzerService
 from d2lib.wiki.comparison import skill_card_context, skill_classic_context
 from d2lib.wiki.generator import WikiContentBuilder

@@ -1,14 +1,24 @@
 {% extends "base.html" %}
-{% block title %}{{ t("classes.page_title") }} | {{ new_label }}{% endblock %}
+{% block title %}{{ locale_slot(t("classes.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_classes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow">{{ t("classes.eyebrow") }}</span>
-  <h1>{{ t("classes.heading") }}</h1>
-  <p class="hero-copy">{{ t("classes.subtitle") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("classes.eyebrow"), "classes.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("classes.heading"), "classes.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("classes.subtitle"), "classes.subtitle") }}</p>
 </section>
 
-<input id="page-search" class="search-input" type="search" placeholder="{{ t('classes.search_placeholder') }}" style="margin-bottom:18px" />
+{% if skills_data_url %}
+<input id="classes-search" class="search-input" type="search" placeholder="{{ locale_slot(t('classes.search_placeholder'), 'classes.search_placeholder') }}" aria-label="{{ locale_slot(t('classes.search_placeholder'), 'classes.search_aria') }}" style="margin-bottom:18px" />
+<div
+  id="classes-root"
+  class="portal-grid"
+  data-skills-url="{{ site_root }}{{ skills_data_url }}"
+  data-skills-strings-root="{{ asset_root|default(site_root) }}assets/locales/skills/"
+></div>
+<script id="skills-strings" type="application/json">{{ skills_strings_json|default('{}')|safe }}</script>
+{% else %}
+<input id="page-search" class="search-input" type="search" placeholder="{{ locale_slot(t('classes.search_placeholder'), 'classes.search_placeholder') }}" style="margin-bottom:18px" />
 
 <div class="portal-grid">
   {% for entry in classes %}
@@ -19,4 +29,6 @@
   </a>
   {% endfor %}
 </div>
+{% endif %}
 {% endblock %}
+{% block scripts %}{% if skills_data_url %}<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261213-skills1" defer></script>{% endif %}{% endblock %}
