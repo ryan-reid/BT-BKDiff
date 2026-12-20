@@ -35,6 +35,9 @@ DIRECT_LOCALE_TEMPLATES = frozenset({
     "references_index.html",
     "reference_table.html",
     "affix_functions.html",
+    "home.html",
+    "patch_notes.html",
+    "reports_index.html",
 })
 SlotKey = tuple[Any, ...]
 SlotValues = dict[SlotKey, str]

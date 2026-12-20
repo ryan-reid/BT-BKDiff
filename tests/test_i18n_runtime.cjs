@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const I18N_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/i18n.js'), 'utf8');
 const SITE_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/site.js'), 'utf8');
+const COMMON_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/common.js'), 'utf8');
 const SKILLS_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/skills.js'), 'utf8');
 const HISTORY_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/history.js'), 'utf8');
 
@@ -486,6 +487,7 @@ test('WikiI18n startup ?lang= integrates with site.js area index, skills.js, and
   };
   vm.createContext(ctxBt);
   vm.runInContext(I18N_JS, ctxBt);
+  vm.runInContext(COMMON_JS, ctxBt);
   vm.runInContext(SKILLS_JS, ctxBt);
   vm.runInContext(HISTORY_JS, ctxBt);
 

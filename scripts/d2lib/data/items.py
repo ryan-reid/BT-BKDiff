@@ -14,6 +14,7 @@ import json
 import os
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from d2lib.data.bases import load_charstats_block_factors
 from d2lib.data.strings import resolve_string_keys, safe_excel_table
 from d2lib.repository import D2RepositoryProtocol, resolve_localized_string
 
@@ -70,6 +71,19 @@ class BaseLookupRecord:
     level_req: int
     gem_sockets: int
     source_table: str
+    inv_width: int = 0
+    inv_height: int = 0
+    defense_min: int = 0
+    defense_max: int = 0
+    min_dam: int = 0
+    max_dam: int = 0
+    two_hand_min_dam: int = 0
+    two_hand_max_dam: int = 0
+    req_str: int = 0
+    req_dex: int = 0
+    block: int = 0
+    is_2handed: bool = False
+    is_1or2handed: bool = False
 
 
 @dataclass(frozen=True)
@@ -89,6 +103,7 @@ class ItemTypeMetaRecord:
     max_sockets_3: int
     magic: str
     rare: str
+    class_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -120,6 +135,8 @@ class UniqueItemRawRecord:
     raw_prop_codes: Tuple[str, ...]
     has_raw_code_col: bool
     has_raw_lvl_req: bool
+    spawnable: str = ""
+    has_spawnable_col: bool = False
 
 
 @dataclass(frozen=True)
@@ -192,6 +209,9 @@ class ItemsTablesRecord:
     item_types: Tuple[ItemTypeMetaRecord, ...] = ()
     gems: Tuple[GemSocketModsRecord, ...] = ()
     from_json: bool = False
+    skill_reqlevels: Tuple[Tuple[str, int], ...] = ()
+    property_group_codes: Tuple[str, ...] = ()
+    block_factors: Tuple[Tuple[str, int], ...] = ()
 
 
 def _to_int(value: Any, default: int = 0) -> int:
@@ -281,6 +301,7 @@ def _load_support_tables(
             max_sockets_3=_to_int(merged_types[code].get("MaxSockets3")),
             magic=str(merged_types[code].get("Magic", "") or "").strip(),
             rare=str(merged_types[code].get("Rare", "") or "").strip(),
+            class_code=str(merged_types[code].get("Class", "") or "").strip(),
         )
         for code in type_order
     )
@@ -305,6 +326,19 @@ def _load_support_tables(
                     level_req=_to_int(row.get("levelreq")),
                     gem_sockets=_to_int(row.get("gemsockets")),
                     source_table=table_name,
+                    inv_width=_to_int(row.get("invwidth")),
+                    inv_height=_to_int(row.get("invheight")),
+                    defense_min=_to_int(row.get("minac")),
+                    defense_max=_to_int(row.get("maxac")),
+                    min_dam=_to_int(row.get("mindam")),
+                    max_dam=_to_int(row.get("maxdam")),
+                    two_hand_min_dam=_to_int(row.get("2handmindam")),
+                    two_hand_max_dam=_to_int(row.get("2handmaxdam")),
+                    req_str=_to_int(row.get("reqstr")),
+                    req_dex=_to_int(row.get("reqdex")),
+                    block=_to_int(row.get("block")),
+                    is_2handed=str(row.get("2handed", "") or "").strip() == "1",
+                    is_1or2handed=str(row.get("1or2handed", "") or "").strip() == "1",
                 )
             )
 
@@ -360,12 +394,39 @@ def _load_support_tables(
     return tuple(bases_list), item_types, tuple(gems_list), tuple(sets_list)
 
 
+def _load_extra_lookup_tables(
+    repo: Optional[D2RepositoryProtocol],
+) -> Tuple[Tuple[Tuple[str, int], ...], Tuple[str, ...]]:
+    """Load lowercase skill reqlevels and propertygroup codes for item domain rules."""
+    if repo is None:
+        return (), ()
+    req_pairs: Dict[str, int] = {}
+    for row in safe_excel_table(repo, "skills"):
+        req_val = _to_int(row.get("reqlevel"))
+        sid = str(row.get("*Id", "") or "").strip()
+        sname = str(row.get("skill", "") or "").strip().lower()
+        if sid:
+            req_pairs[sid.lower()] = req_val
+        if sname:
+            req_pairs[sname] = req_val
+    pg_codes = tuple(
+        sorted({
+            code
+            for row in safe_excel_table(repo, "propertygroups")
+            if (code := str(row.get("code", "") or "").strip().lower())
+        })
+    )
+    return tuple(sorted(req_pairs.items())), pg_codes
+
+
 def load_items_tables(repo: Optional[D2RepositoryProtocol]) -> ItemsTablesRecord:
     """Load and normalize ``uniqueitems``, ``sets``, ``setitems``, ``runes``, and support tables."""
     if repo is None:
         return ItemsTablesRecord()
 
     bases, item_types, gems, sets = _load_support_tables(repo)
+    skill_reqlevels, property_group_codes = _load_extra_lookup_tables(repo)
+    block_factors = load_charstats_block_factors(repo)
 
     uniques: List[UniqueItemRawRecord] = []
     for row in safe_excel_table(repo, "uniqueitems"):
@@ -390,6 +451,8 @@ def load_items_tables(repo: Optional[D2RepositoryProtocol]) -> ItemsTablesRecord
                 raw_prop_codes=tuple(p.code.lower() for p in raw_props),
                 has_raw_code_col=("code" in row),
                 has_raw_lvl_req=("lvl req" in row),
+                spawnable=str(row.get("spawnable", "") or "").strip(),
+                has_spawnable_col=("spawnable" in row),
             )
         )
 
@@ -489,6 +552,9 @@ def load_items_tables(repo: Optional[D2RepositoryProtocol]) -> ItemsTablesRecord
         item_types=item_types,
         gems=gems,
         from_json=False,
+        skill_reqlevels=skill_reqlevels,
+        property_group_codes=property_group_codes,
+        block_factors=block_factors,
     )
 
 
@@ -513,6 +579,8 @@ def load_items_tables_from_json(
 ) -> ItemsTablesRecord:
     """Load pre-exported item JSON fixtures together with repo support tables."""
     bases, item_types, gems, sets = _load_support_tables(repo)
+    skill_reqlevels, property_group_codes = _load_extra_lookup_tables(repo)
+    block_factors = load_charstats_block_factors(repo)
 
     uniques: List[UniqueItemRawRecord] = []
     set_items: List[SetItemRawRecord] = []
@@ -570,6 +638,8 @@ def load_items_tables_from_json(
                                 raw_prop_codes=raw_prop_codes,
                                 has_raw_code_col=("code" in raw_row),
                                 has_raw_lvl_req=("lvl req" in raw_row),
+                                spawnable=str(raw_row.get("spawnable", "") or "").strip(),
+                                has_spawnable_col=("spawnable" in raw_row),
                             )
                         )
                     elif family == "set":
@@ -680,6 +750,9 @@ def load_items_tables_from_json(
         item_types=item_types,
         gems=gems,
         from_json=True,
+        skill_reqlevels=skill_reqlevels,
+        property_group_codes=property_group_codes,
+        block_factors=block_factors,
     )
 
 
