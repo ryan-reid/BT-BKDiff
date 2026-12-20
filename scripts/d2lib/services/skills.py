@@ -1643,6 +1643,7 @@ class SkillAnalyzerService:
                 formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=True)
                 effects.append({
                     "line_idx": i,
+                    "raw_text_key": raw_text_key,
                     "label": loc_label,
                     "canonical_label": canon_label,
                     "scaling": sc,
@@ -1680,6 +1681,7 @@ class SkillAnalyzerService:
                 formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=False, divisor=applied_divisor)
                 effects.append({
                     "line_idx": i,
+                    "raw_text_key": raw_text_key,
                     "label": loc_label,
                     "canonical_label": canon_label,
                     "scaling": sc,
@@ -1696,6 +1698,7 @@ class SkillAnalyzerService:
         """Extract locale-neutral scaling tables + per-locale effect labels for all class skills."""
         by_skill: Dict[str, List[Dict[str, Any]]] = {}
         labels: Dict[str, str] = {}
+        label_specs: List[Tuple[str, str, str, str]] = []
         for s in self.skills.values():
             if not s.get("charclass"):
                 continue
@@ -1703,12 +1706,14 @@ class SkillAnalyzerService:
             if not dr:
                 continue
             skill_id = str(s.get("skill", "") or "").strip()
+            etype = str(s.get("EType", "") or "").strip()
             s_slug = slugify(skill_id)
             computed = self._compute_descline_effects(s, dr, canonical_for_math=True)
             rows: List[Dict[str, Any]] = []
             for eff in computed:
                 eff_key = f"eff:{s_slug}:{eff['line_idx']}"
                 labels[eff_key] = eff["label"]
+                label_specs.append((eff_key, str(eff.get("raw_text_key") or ""), etype, str(eff["canonical_label"] or "")))
                 rows.append({
                     "label_key": eff_key,
                     "fallback_label": eff["canonical_label"],
@@ -1721,7 +1726,15 @@ class SkillAnalyzerService:
                     "formula": eff["formula"],
                 })
             by_skill[skill_id.lower()] = rows
+        self._last_classic_label_specs = tuple(label_specs)
         return by_skill, labels
+
+    def extract_classic_effects_labels_and_specs(
+        self,
+    ) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, str], Tuple[Tuple[str, str, str, str], ...]]:
+        """Extract scaling tables, resolved labels, and reusable label specs in one pass."""
+        by_skill, labels = self.extract_classic_effects_and_labels()
+        return by_skill, labels, getattr(self, "_last_classic_label_specs", ())
 
     def generate_skill_tree(self, char_class_abbr: str) -> SkillTreeDTO:
         cc = char_class_abbr.lower()

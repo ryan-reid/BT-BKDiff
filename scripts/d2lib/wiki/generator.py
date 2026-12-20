@@ -12,7 +12,6 @@ from d2lib.models import CubeRecipeGroupDTO
 from d2lib.repository import D2Repository
 from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups
-from d2lib.services.skills import SkillAnalyzerService
 from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG
 from d2lib.wiki.builders import ItemIconExporter
 from d2lib.wiki.history_cache import WikiHistoryCollector
@@ -23,6 +22,12 @@ from d2lib.wiki.history_comparison import (
     resolve_history_strings,
 )
 from d2lib.wiki.i18n import WikiTranslator
+from d2lib.wiki.overlay_templates import (
+    OverlayTemplateCatalog,
+    record_recipes_templates,
+    record_references_templates,
+    resolve_overlay_templates,
+)
 from d2lib.wiki.publication import WikiSiteDTO, WikiSiteRecordingWriter, empty_wiki_site
 from d2lib.wiki.renderers import HtmlWikiRenderer, WikiPublisher
 from d2lib.wiki.routes import REPORT_SOURCES, WikiRoutes
@@ -78,14 +83,17 @@ class _CanonicalWikiAnalysis:
     drop_sources_report: Any
     skills_report: Any
     classic_eff_labels: Dict[str, str]
+    classic_eff_label_specs: Tuple[Tuple[str, str, str, str], ...]
     recipes_report: Any
     canon_recipe_groups: List[CubeRecipeGroupDTO]
     canon_recipe_pages: Dict[str, Any]
+    recipes_templates: OverlayTemplateCatalog
     references_report: Any
     available_excel_tables: List[str]
     canon_ref_pages: List[Dict[str, Any]]
     canon_ref_coverage: Dict[str, Any]
     canon_ref_cards: Dict[str, Dict[str, Any]]
+    references_templates: OverlayTemplateCatalog
     report_entries: List[Dict[str, str]]
     rune_icons: Dict[str, str]
 
@@ -219,7 +227,7 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         areas_report = self._analyze_areas_report()
         mechanics_report = self._analyze_mechanics_report()
         drop_weights_report, drop_sources_report = self._analyze_drops_reports()
-        skills_report, classic_eff_labels = self._analyze_skills_report()
+        skills_report, classic_eff_labels, classic_eff_label_specs = self._analyze_skills_report()
         recipes_report, canon_recipe_groups, canon_recipe_pages = self._analyze_recipes_report()
         (
             references_report,
@@ -228,6 +236,31 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             canon_ref_coverage,
             canon_ref_cards,
         ) = self._analyze_references_report()
+
+        # Record locale-neutral overlay templates once during canonical build so
+        # secondary locales run zero legacy service calls.
+        from d2lib.domain.references import CORE_RAW_TABLE_COVERAGE
+
+        recipes_templates = record_recipes_templates(
+            self._repo,
+            self._retail_repo,
+            self._item_data.resolver,
+            self._taxonomy,
+            canon_recipe_pages,
+            canon_recipe_groups,
+        )
+        references_templates = record_references_templates(
+            self._repo,
+            self._retail_repo,
+            self._item_data.resolver,
+            self._retail_item_data.resolver,
+            available_excel_tables,
+            canon_ref_pages,
+            canon_ref_coverage,
+            canon_ref_cards,
+            self._translator,
+            CORE_RAW_TABLE_COVERAGE,
+        )
 
         # 2. Resolve primary-locale strings and history links.
         bases_strings, history_base_groups, base_history_by_code = self._resolve_bases_slice(bases_report)
@@ -346,14 +379,17 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             drop_sources_report=drop_sources_report,
             skills_report=skills_report,
             classic_eff_labels=classic_eff_labels,
+            classic_eff_label_specs=classic_eff_label_specs,
             recipes_report=recipes_report,
             canon_recipe_groups=canon_recipe_groups,
             canon_recipe_pages=canon_recipe_pages,
+            recipes_templates=recipes_templates,
             references_report=references_report,
             available_excel_tables=available_excel_tables,
             canon_ref_pages=canon_ref_pages,
             canon_ref_coverage=canon_ref_coverage,
             canon_ref_cards=canon_ref_cards,
+            references_templates=references_templates,
             report_entries=report_entries,
             rune_icons=rune_icons,
         )
@@ -396,34 +432,53 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         misc_strings, _, gem_history_by_code = self._resolve_misc_slice(
             canonical.misc_report, include_history=False,
         )
-        recipes_strings, recipe_groups, recipe_pages_data = self._resolve_recipes_overlay(
-            canonical.recipes_report,
-            canonical.canon_recipe_groups,
-            canonical.canon_recipe_pages,
-            shared_bk_overlay=shared_bk_overlay,
-        )
-        references_strings, reference_pages, reference_coverage, reference_card_bundles = self._resolve_references_overlay(
-            canonical.references_report,
-            canonical.available_excel_tables,
-            canonical.canon_ref_pages,
-            canonical.canon_ref_coverage,
-            canonical.canon_ref_cards,
-            shared_bk_overlay=shared_bk_overlay,
-            canon_resolver=canonical.canon_bk_resolver,
-            fast_overlay=True,
+        atom_cache = (
+            shared_bk_overlay.setdefault("resolved_atoms", {})
+            if shared_bk_overlay is not None
+            else None
         )
         if self.locale == canonical.repo_primary.locale:
+            recipes_strings = dict(canonical.recipes_report.canonical_strings)
+            references_strings = dict(canonical.references_report.canonical_strings)
             classic_eff_labels = canonical.classic_eff_labels
-        elif self._repo is not None:
-            if shared_bk_overlay is not None and "classic_eff_labels" in shared_bk_overlay:
-                classic_eff_labels = shared_bk_overlay["classic_eff_labels"]
-            else:
-                _, classic_eff_labels = SkillAnalyzerService(self._repo, self_only=True).extract_classic_effects_and_labels()
-                if shared_bk_overlay is not None:
-                    shared_bk_overlay["classic_eff_labels"] = classic_eff_labels
+            classic_eff_label_specs: Tuple[Tuple[str, str, str, str], ...] = ()
         else:
+            recipes_strings = resolve_overlay_templates(
+                canonical.recipes_templates,
+                canonical.recipes_report.canonical_strings,
+                bk_repo=self._repo,
+                retail_repo=self._retail_repo,
+                bk_resolver=self._item_data.resolver,
+                retail_resolver=self._retail_item_data.resolver,
+                bk_taxonomy=self._taxonomy,
+                retail_taxonomy=self._retail_item_data.taxonomy,
+                translator=self._translator,
+                shared_atom_cache=atom_cache,
+            )
+            references_strings = resolve_overlay_templates(
+                canonical.references_templates,
+                canonical.references_report.canonical_strings,
+                bk_repo=self._repo,
+                retail_repo=self._retail_repo,
+                bk_resolver=self._item_data.resolver,
+                retail_resolver=self._retail_item_data.resolver,
+                bk_taxonomy=self._taxonomy,
+                retail_taxonomy=self._retail_item_data.taxonomy,
+                translator=self._translator,
+                shared_atom_cache=atom_cache,
+            )
             classic_eff_labels = {}
-        skills_strings = self._resolve_skills_strings(canonical.skills_report, classic_eff_labels)
+            classic_eff_label_specs = canonical.classic_eff_label_specs
+        recipe_groups = canonical.canon_recipe_groups
+        recipe_pages_data = canonical.canon_recipe_pages
+        reference_pages = canonical.canon_ref_pages
+        reference_coverage = canonical.canon_ref_coverage
+        reference_card_bundles = canonical.canon_ref_cards
+        skills_strings = self._resolve_skills_strings(
+            canonical.skills_report,
+            classic_eff_labels,
+            classic_effect_label_specs=classic_eff_label_specs,
+        )
 
         if shared_bk_overlay is not None and "history_strings" in shared_bk_overlay:
             history_strings = shared_bk_overlay["history_strings"]

@@ -624,7 +624,11 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                     self.assertIsInstance(parsed, dict, f"Expected JSON dict in {pack_path}")
 
     def test_overlay_shared_bk_cache_matches_fresh_recipes_and_references_strings(self):
+        from d2lib.services.recipes import CubeAnalyzerService, RecipePresentationBuilder
         from d2lib.services.references import ReferenceAnalyzerService
+        from d2lib.services.skills import SkillAnalyzerService
+        from d2lib.wiki import affix_functions, generator as wiki_generator, overlay_templates
+        from d2lib.wiki.slices import skills_and_refs
 
         with tempfile.TemporaryDirectory() as tmp:
             bk_data = os.path.join(tmp, "bk_data")
@@ -635,14 +639,50 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             _seed_frozen_dataset(rt_data, variant="rt")
             _seed_frozen_dataset(bt_data, variant="bt")
 
-            orig_build_pages = ReferenceAnalyzerService.build_pages
-            bt_precomputed_seen = []
+            in_overlay = False
+            overlay_calls = 0
+            overlay_service_calls: Dict[str, int] = {}
 
-            def spy_build_pages(self_ref, *args, **kwargs):
-                bt_precomputed_seen.append(kwargs.get("precomputed_pages") is not None)
-                return orig_build_pages(self_ref, *args, **kwargs)
+            def _make_spy(name: str, orig):
+                def _spy(*args, **kwargs):
+                    if in_overlay:
+                        overlay_service_calls[name] = overlay_service_calls.get(name, 0) + 1
+                    return orig(*args, **kwargs)
+                return _spy
 
-            with patch.object(ReferenceAnalyzerService, "build_pages", spy_build_pages):
+            orig_overlay = wiki_generator.WikiContentBuilder.build_locale_overlay
+
+            def _wrap_overlay(self_builder, *args, **kwargs):
+                nonlocal in_overlay, overlay_calls
+                overlay_calls += 1
+                prev = in_overlay
+                in_overlay = True
+                try:
+                    return orig_overlay(self_builder, *args, **kwargs)
+                finally:
+                    in_overlay = prev
+
+            spy_specs = [
+                (SkillAnalyzerService, "extract_classic_effects_and_labels"),
+                (CubeAnalyzerService, "analyze_all_recipes"),
+                (CubeAnalyzerService, "analyze_raw_recipes"),
+                (RecipePresentationBuilder, "build"),
+                (ReferenceAnalyzerService, "build_pages"),
+                (affix_functions, "affix_function_groups"),
+                (skills_and_refs, "affix_function_groups"),
+                (overlay_templates, "affix_function_groups"),
+                (wiki_generator, "analyze_history_comparisons"),
+            ]
+
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch.object(wiki_generator.WikiContentBuilder, "build_locale_overlay", _wrap_overlay)
+                )
+                for target_obj, attr in spy_specs:
+                    label = f"{target_obj.__name__ if isinstance(target_obj, type) else target_obj.__name__}.{attr}"
+                    orig_fn = getattr(target_obj, attr)
+                    stack.enter_context(patch.object(target_obj, attr, _make_spy(label, orig_fn)))
+
                 generate_wiki.run(
                     item_db_dir=None,
                     skill_tree_dir="",
@@ -650,11 +690,16 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                     game_data_dir=bk_data,
                     retail_data_dir=rt_data,
                     bt_data_dir=bt_data,
-                    locales=["enUS", "koKR"],
+                    locales=["enUS", "koKR", "frFR"],
                 )
 
-            # Canonical enUS (Retail + BT) = False, False; koKR Retail = False; koKR BT = True (reused BK pages).
-            self.assertEqual([False, False, False, True], bt_precomputed_seen)
+            # 2 secondary locales (koKR, frFR) x 2 baselines (Retail, BT) = 4 overlay passes.
+            self.assertEqual(4, overlay_calls)
+            self.assertEqual(
+                {},
+                overlay_service_calls,
+                f"Secondary locale overlays must run zero legacy services, got: {overlay_service_calls}",
+            )
 
             fresh_site = WikiGenerator(
                 item_db_dir=None,
@@ -664,11 +709,16 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 retail_data_dir=rt_data,
                 locale="koKR",
             ).build_site()
-            for domain in ("recipes", "references"):
+            for domain in ("skills", "recipes", "references"):
                 packed = json.loads(
                     Path(out_dir, "assets", "locales", domain, "koKR.json").read_text(encoding="utf-8")
                 )
                 fresh = fresh_site["domain_strings"][domain]
+                self.assertEqual(
+                    set(fresh.keys()),
+                    set(packed.keys()),
+                    f"Key mismatch in {domain}: missing={set(fresh) - set(packed)}, extra={set(packed) - set(fresh)}",
+                )
                 for key, val in fresh.items():
                     self.assertEqual(val, packed.get(key), f"Mismatch in {domain} key {key!r}")
 

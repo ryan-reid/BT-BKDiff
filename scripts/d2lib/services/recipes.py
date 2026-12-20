@@ -279,6 +279,17 @@ class CubeAnalyzerService:
         string_key, fallback = entry
         return resolve_localized_string(self.repo, string_key) or fallback
 
+    def weapons_label(self) -> str:
+        return (resolve_localized_string(self.repo, "StrGemX3") or "").rstrip(":： ").strip() or "Weapons"
+
+    def wearables_label(self) -> str:
+        armor_lbl = resolve_localized_string(self.repo, "armor")
+        return "Armor & Wearables" if (not armor_lbl or armor_lbl.lower() == "armor") else armor_lbl
+
+    def named_uniques_label(self) -> str:
+        unique_lbl = resolve_localized_string(self.repo, "LootFilterUniqueRarity")
+        return "Named Uniques" if (not unique_lbl or unique_lbl.lower() == "unique") else unique_lbl
+
     def state_label(self, code: str, value: str = "") -> str:
         clean = (code or "").strip().lower()
         if clean == "eth":
@@ -2089,12 +2100,10 @@ class RecipePresentationBuilder:
 
         repo = self.analyzer.repo
         charms_lbl = resolve_localized_string(repo, "Charm") or "Charms"
-        weapons_lbl = resolve_localized_string(repo, "StrGemX3").rstrip(":： ").strip() or "Weapons"
+        weapons_lbl = self.analyzer.weapons_label()
         shields_lbl = resolve_localized_string(repo, "shlds") or "Shields"
-        armor_lbl = resolve_localized_string(repo, "armor")
-        wearables_lbl = "Armor & Wearables" if (not armor_lbl or armor_lbl.lower() == "armor") else armor_lbl
-        unique_lbl = resolve_localized_string(repo, "LootFilterUniqueRarity")
-        named_uniques_lbl = "Named Uniques" if (not unique_lbl or unique_lbl.lower() == "unique") else unique_lbl
+        wearables_lbl = self.analyzer.wearables_label()
+        named_uniques_lbl = self.analyzer.named_uniques_label()
 
         filter_defs = [
             ("charms", charms_lbl),
@@ -2919,7 +2928,7 @@ class RecipePresentationBuilder:
             resolved = self.analyzer.resolver.resolve_property(code, param, mn, mx).get("resolved_text", "").strip()
             if not resolved or resolved.startswith("Unknown property ("):
                 continue
-            label = PropertyResolverService.label_from_template(resolved) or resolved
+            label = self.analyzer.resolver.label_from_template(resolved) or resolved
             if label and label not in labels:
                 labels.append(label)
         if labels:

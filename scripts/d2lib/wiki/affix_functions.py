@@ -145,6 +145,7 @@ def affix_function_groups(
     service: ReferenceAnalyzerService,
     *,
     canon_resolver: Optional[PropertyResolverService] = None,
+    include_title_meta: bool = False,
 ):
     groups = defaultdict(list)
     resolver = service.resolver
@@ -260,28 +261,33 @@ def affix_function_groups(
     result_with_keys: List[Tuple[Tuple[str, str], Dict[str, Any]]] = []
     for (title, identity), rows in groups.items():
         canon_title = rows[0]["_canon_title"] if rows else title
+        base_title = title
+        ctx = contexts[identity]
+        stats, parameters = identity
+        detail = ", ".join([*stats, *(f"{code} {param}" for code, param in parameters)])
         if title_counts[title] > 1:
-            if contexts[identity]:
-                title = f"{title} {contexts[identity]}"
+            if ctx:
+                title = f"{title} {ctx}"
             elif unqualified_counts[title] > 1:
-                stats, parameters = identity
-                detail = ", ".join([*stats, *(f"{code} {param}" for code, param in parameters)])
                 title = f"{title} ({detail})"
         if canon_title_counts[canon_title] > 1:
             if canon_contexts[identity]:
                 canon_title = f"{canon_title} {canon_contexts[identity]}"
             elif canon_unqualified_counts[canon_title] > 1:
-                stats, parameters = identity
-                detail = ", ".join([*stats, *(f"{code} {param}" for code, param in parameters)])
                 canon_title = f"{canon_title} ({detail})"
         sorted_rows = [
             {k: v for k, v in row.items() if k not in {"_roll_numbers", "_canon_name", "_canon_title"}}
             for row in sorted(rows, key=sort_key)
         ]
         anchor = anchors_by_identity[identity]
+        group_dict: Dict[str, Any] = {"title": title, "anchor": anchor, "rows": sorted_rows}
+        if include_title_meta:
+            group_dict["_base_title"] = base_title
+            group_dict["_context"] = ctx
+            group_dict["_detail"] = detail
         result_with_keys.append((
             (canon_title.casefold(), anchor),
-            {"title": title, "anchor": anchor, "rows": sorted_rows},
+            group_dict,
         ))
     return [group for _, group in sorted(result_with_keys, key=lambda pair: pair[0])]
 

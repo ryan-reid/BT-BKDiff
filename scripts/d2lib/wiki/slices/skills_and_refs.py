@@ -508,9 +508,11 @@ class _SkillsAndRefsSlicesMixin:
         baseline_tables = load_skills_tables(getattr(self, "_retail_repo", None))
         analyzer = SkillAnalyzerService(self._repo, self_only=True) if getattr(self, "_repo", None) else None
         if analyzer is not None:
-            classic_by_skill, classic_eff_labels = analyzer.extract_classic_effects_and_labels()
+            classic_by_skill, classic_eff_labels, classic_eff_label_specs = (
+                analyzer.extract_classic_effects_labels_and_specs()
+            )
         else:
-            classic_by_skill, classic_eff_labels = {}, {}
+            classic_by_skill, classic_eff_labels, classic_eff_label_specs = {}, {}, ()
 
         report = compare_skills(
             current_tables,
@@ -518,10 +520,16 @@ class _SkillsAndRefsSlicesMixin:
             classic_by_skill=classic_by_skill,
             calc_analyzer=analyzer,
         )
-        return report, classic_eff_labels
+        return report, classic_eff_labels, classic_eff_label_specs
 
 
-    def _resolve_skills_strings(self, report, classic_eff_labels: Dict[str, str]) -> Dict[str, str]:
+    def _resolve_skills_strings(
+        self,
+        report,
+        classic_eff_labels: Dict[str, str],
+        *,
+        classic_effect_label_specs: Tuple[Tuple[str, str, str, str], ...] = (),
+    ) -> Dict[str, str]:
         from d2lib.data.skills import resolve_skills_strings
 
         return resolve_skills_strings(
@@ -532,14 +540,19 @@ class _SkillsAndRefsSlicesMixin:
             element_codes=report.element_codes,
             synergy_effect_specs=report.synergy_effect_specs,
             classic_effect_labels=classic_eff_labels,
+            classic_effect_label_specs=classic_effect_label_specs,
             string_fallbacks=dict(report.string_fallbacks),
             fallback_repos=(getattr(self, "_retail_repo", None),),
         )
 
 
     def _build_skills_slice(self):
-        report, classic_eff_labels = self._analyze_skills_report()
-        skills_strings = self._resolve_skills_strings(report, classic_eff_labels)
+        report, classic_eff_labels, classic_eff_label_specs = self._analyze_skills_report()
+        skills_strings = self._resolve_skills_strings(
+            report,
+            classic_eff_labels,
+            classic_effect_label_specs=classic_eff_label_specs if not classic_eff_labels else (),
+        )
         return report, skills_strings
 
 
