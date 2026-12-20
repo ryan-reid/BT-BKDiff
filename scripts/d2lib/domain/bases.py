@@ -9,7 +9,7 @@ Contains zero ``D2Repository`` calls, zero locale parameters, zero pre-baked
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha1
 import json
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -20,6 +20,8 @@ from d2lib.data.bases import (
     BaseItemTypeRecord,
     BaseTablesRecord,
 )
+from d2lib.domain.properties import collapse_raw_properties
+from d2lib.game_math import calculate_shield_block
 
 SCHEMA_VERSION = 1
 
@@ -333,6 +335,7 @@ class BaseMemberReport:
     auto_prefix_fx_keys: Tuple[str, ...]
     quality_bonus_fx_keys: Tuple[str, ...]
     comparison: BaseMemberComparison
+    block_by_class: Dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -363,6 +366,7 @@ class BaseMemberReport:
             "str_req": self.str_req,
             "dex_req": self.dex_req,
             "block": self.block,
+            "block_by_class": dict(self.block_by_class),
             "sockets": self.sockets,
             "max_sockets_by_ilvl": dict(self.max_sockets_by_ilvl),
             "magic_level": self.magic_level,
@@ -492,7 +496,8 @@ def analyze_base_item(
             staffmod_class_code = t_rec.staff_mods_code.casefold()
             break
 
-    base_sockets = row.gem_sockets
+    inv_cap = (row.inv_width * row.inv_height) if (row.inv_width > 0 and row.inv_height > 0) else 0
+    base_sockets = min(row.gem_sockets, inv_cap) if inv_cap > 0 else row.gem_sockets
     type_sockets = (
         (item_type.max_sockets_1, item_type.max_sockets_2, item_type.max_sockets_3)
         if item_type is not None
@@ -514,8 +519,10 @@ def analyze_base_item(
         for p_row in automagic_by_group.get(row.auto_prefix, ()):
             if not _automagic_row_applies(p_row, chain_set):
                 continue
-            for mod in p_row.mods:
-                auto_prefix_raw.append((mod.as_tuple(),))
+            collapsed_mods = collapse_raw_properties([mod.as_tuple() for mod in p_row.mods])
+            for mod_tuple in collapsed_mods:
+                if mod_tuple and mod_tuple[0]:
+                    auto_prefix_raw.append((mod_tuple,))
     auto_prefix_collapsed = collapse_mod_groups(auto_prefix_raw)
 
     quality_cols = quality_columns_for_item_type(chain)
@@ -806,6 +813,7 @@ def compare_bases(
 
     family_reports: List[BaseFamilyReport] = []
     all_member_comparisons: Dict[str, BaseMemberComparison] = {}
+    block_factors_map = dict(current.block_factors)
 
     for fam in current_families:
         present_groups.add(fam.group_key)
@@ -840,6 +848,19 @@ def compare_bases(
 
             comp = compare_base_member(item, old_item)
             all_member_comparisons[item.code] = comp
+
+            block_by_class: Dict[str, int] = {}
+            if item.block > 0 and block_factors_map:
+                if item.class_restriction_code and item.class_restriction_code in block_factors_map:
+                    block_by_class[item.class_restriction_code] = calculate_shield_block(
+                        item.block,
+                        block_factors_map[item.class_restriction_code],
+                    )
+                else:
+                    block_by_class = {
+                        cls_code: calculate_shield_block(item.block, factor)
+                        for cls_code, factor in current.block_factors
+                    }
 
             member_reports.append(
                 BaseMemberReport(
@@ -879,6 +900,7 @@ def compare_bases(
                     auto_prefix_fx_keys=auto_keys,
                     quality_bonus_fx_keys=quality_keys,
                     comparison=comp,
+                    block_by_class=block_by_class,
                 )
             )
 

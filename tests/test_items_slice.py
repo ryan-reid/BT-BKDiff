@@ -376,6 +376,196 @@ class TestItemsSlice(unittest.TestCase):
         self.assertIn("Angelic Raiment", sets_wiki)
         self.assertIn("Steelwind", rw_wiki)
 
+    def test_retail_audit_bug_fixes_across_uniques_sets_and_runewords(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "mod"
+            excel = root / "data" / "global" / "excel"
+            _write_tsv(
+                excel / "itemtypes.txt",
+                ["ItemType", "Code", "Equiv1", "Equiv2", "StorePage", "UICategory", "MaxSockets1", "MaxSockets2", "MaxSockets3"],
+                [
+                    ["Weapons", "weap", "", "", "weap", "weap", "3", "4", "6"],
+                    ["Sword", "swor", "weap", "", "weap", "swor", "3", "4", "6"],
+                    ["Axe", "axe", "weap", "", "weap", "axe", "3", "4", "6"],
+                    ["Scepter", "scep", "weap", "", "weap", "scep", "2", "3", "5"],
+                    ["Armor", "armo", "", "", "armo", "armor", "2", "3", "4"],
+                    ["Helm", "helm", "armo", "", "armo", "hlms", "2", "2", "3"],
+                    ["Belt", "belt", "armo", "", "armo", "belt", "0", "0", "0"],
+                    ["Ring", "ring", "", "", "", "ring", "0", "0", "0"],
+                    ["Charm", "char", "", "", "", "char", "0", "0", "0"],
+                    ["Runes", "rune", "", "", "", "rune", "0", "0", "0"],
+                ],
+            )
+            _write_tsv(
+                excel / "weapons.txt",
+                ["name", "namestr", "code", "type", "spawnable", "level", "levelreq", "mindam", "maxdam", "invwidth", "invheight", "gemsockets"],
+                [
+                    ["Tulwar", "9fc", "9fc", "swor", "1", "37", "25", "16", "35", "2", "3", "2"],
+                    ["Mighty Scepter", "7sc", "7sc", "scep", "1", "62", "46", "40", "52", "1", "3", "2"],
+                    ["Caduceus", "7ws", "7ws", "scep", "1", "85", "66", "37", "43", "2", "3", "5"],
+                    ["Gothic Axe", "9ga", "9ga", "axe", "1", "46", "25", "18", "70", "2", "4", "6"],
+                    ["Crystal Sword", "crs", "crs", "swor", "1", "11", "0", "5", "15", "2", "3", "6"],
+                    ["Phase Blade", "7cr", "7cr", "swor", "1", "73", "54", "31", "35", "2", "3", "6"],
+                ],
+            )
+            _write_tsv(
+                excel / "armor.txt",
+                ["name", "namestr", "code", "type", "spawnable", "level", "levelreq", "minac", "maxac", "invwidth", "invheight", "gemsockets"],
+                [
+                    ["Armet", "ulm", "ulm", "helm", "1", "68", "51", "105", "149", "2", "2", "2"],
+                    ["Battle Belt", "ztb", "ztb", "belt", "1", "49", "25", "37", "42", "2", "1", "0"],
+                ],
+            )
+            _write_tsv(
+                excel / "misc.txt",
+                ["name", "namestr", "code", "type", "spawnable", "level", "levelreq"],
+                [
+                    ["Ring", "rin", "rin", "ring", "1", "1", "0"],
+                    ["Grand Charm", "cm3", "cm3", "char", "1", "1", "0"],
+                    ["El Rune", "r01", "r01", "rune", "1", "11", "11"],
+                ],
+            )
+            _write_tsv(excel / "gems.txt", ["name", "letter", "code"], [])
+            _write_tsv(
+                excel / "skills.txt",
+                ["skill", "*Id", "reqlevel", "charclass", "skilldesc"],
+                [
+                    ["Holy Bolt", "101", "6", "pal", "holy bolt"],
+                    ["Blizzard", "59", "24", "sor", "blizzard"],
+                ],
+            )
+            _write_tsv(
+                excel / "skilldesc.txt",
+                ["skilldesc", "str name"],
+                [["holy bolt", "skillname101"], ["blizzard", "skillname59"]],
+            )
+            _write_tsv(
+                excel / "propertygroups.txt",
+                ["code", "PickMode", "Prop1", "ModMin1", "ModMax1"],
+                [["skilltab-war", "1", "ac", "10", "10"]],
+            )
+            _write_tsv(
+                excel / "properties.txt",
+                ["code", "func1", "stat1"],
+                [
+                    ["ac", "1", "armorclass"],
+                    ["sock", "14", "item_numsockets"],
+                    ["hit-skill", "15", "item_skillonhit"],
+                    ["gethit-skill", "15", "item_skillongethit"],
+                    ["ethereal", "23", ""],
+                    ["dmg%", "7", ""],
+                    ["res-cold", "1", "coldresist"],
+                ],
+            )
+            _write_tsv(
+                excel / "itemstatcost.txt",
+                ["Stat", "descfunc", "descval", "descstrpos", "descstrneg"],
+                [
+                    ["armorclass", "19", "1", "ModStr1i", "ModStr1i"],
+                    ["coldresist", "19", "1", "ModStr1k", "ModStr1k"],
+                    ["item_skillonhit", "15", "", "ItemExpansiveChanc1", "ItemExpansiveChanc1"],
+                    ["item_skillongethit", "15", "", "ItemExpansiveChanc2", "ItemExpansiveChanc2"],
+                ],
+            )
+            _write_tsv(
+                excel / "uniqueitems.txt",
+                [
+                    "index", "spawnable", "lvl", "lvl req", "code",
+                    "prop1", "par1", "min1", "max1",
+                    "prop2", "par2", "min2", "max2",
+                ],
+                [
+                    ["Blade of Ali Baba", "1", "43", "35", "9fc", "sock", "3", "", "", "", "", "", ""],
+                    ["Heaven's Light", "1", "69", "61", "7sc", "sock", "", "1", "3", "", "", "", ""],
+                    ["Astreon's Iron Ward", "1", "68", "60", "7ws", "ac", "", "10", "10", "", "", "", ""],
+                    ["Boneslayer Blade", "1", "50", "42", "9ga", "gethit-skill", "101", "50", "0", "", "", "", ""],
+                    ["Snowclash", "1", "49", "42", "ztb", "gethit-skill", "59", "5", "0", "", "", "", ""],
+                    ["Rogue's Bow", "1", "27", "20", "9fc", "ac", "", "5", "5", "roguesbow-affix1", "", "1", "1"],
+                    ["Cold Rupture", "", "69", "75", "cm3", "res-cold", "", "-90", "-70", "", "", "", ""],
+                    ["Azurewrath", "0", "18", "13", "crs", "ac", "", "5", "5", "", "", "", ""],
+                    ["Azurewrath", "1", "87", "85", "7cr", "ac", "", "10", "10", "", "", "", ""],
+                    ["Constricting Ring", "0", "95", "95", "rin", "ac", "", "1", "1", "", "", "", ""],
+                    ["Darkfear", "", "", "", "ulm", "", "", "", "", "", "", "", ""],
+                ],
+            )
+            _write_tsv(
+                excel / "sets.txt",
+                ["index", "name", "FCode1", "FParam1", "FMin1", "FMax1"],
+                [["Griswold's Legacy", "Griswold's Legacy", "ac", "", "50", "50"]],
+            )
+            _write_tsv(
+                excel / "setitems.txt",
+                ["index", "set", "item", "lvl", "lvl req", "add func", "prop1", "par1", "min1", "max1"],
+                [["Griswold's Redemption", "Griswold's Legacy", "7ws", "44", "53", "2", "sock", "", "3", "6"]],
+            )
+            _write_tsv(
+                excel / "runes.txt",
+                ["Name", "*Rune Name", "complete", "itype1", "Rune1", "T1Code1", "T1Min1", "T1Max1", "T1Code2", "T1Min2", "T1Max2"],
+                [["Runeword39", "Famine", "1", "axe", "r01", "dmg%", "270", "320", "ethereal", "1", "1"]],
+            )
+            strings = root / "data" / "local" / "lng" / "strings"
+            _write_strings(strings / "item-modifiers.json", [
+                {"Key": "ModStr1i", "enUS": "%+d Defense"},
+                {"Key": "ModStr1k", "enUS": "Cold Resist %+d%%"},
+                {"Key": "Socketable", "enUS": "Socketed (%d)"},
+                {"Key": "ItemExpansiveChanc1", "enUS": "%d%% Chance to cast level %d %s on striking"},
+                {"Key": "ItemExpansiveChanc2", "enUS": "%d%% Chance to cast level %d %s when struck"},
+                {"Key": "strModEnhancedDamage", "enUS": "+%d%% Enhanced Damage"},
+                {"Key": "Strethereal", "enUS": "Ethereal (Cannot be Repaired)"},
+            ])
+            _write_strings(strings / "skills.json", [
+                {"Key": "skillname101", "enUS": "Holy Bolt"},
+                {"Key": "skillname59", "enUS": "Blizzard"},
+            ])
+
+            repo = D2Repository(str(root), locale="enUS")
+            tables = load_items_tables(repo)
+            report = compare_items(tables, None)
+            resolver = PropertyResolverService(repo)
+            strings_out = resolve_items_strings(
+                repo,
+                report.string_keys,
+                rune_codes=report.rune_codes,
+                type_codes=report.type_codes,
+                loot_category_specs=report.loot_category_specs,
+                fx_specs=report.fx_specs,
+                resolve_props=lambda raw: [
+                    dto["resolved_text"]
+                    for dto in resolve_property_sequence(resolver, raw)
+                    if dto.get("resolved_text")
+                ],
+            )
+
+            uniques_by_id = {u["identity"]: u for u in report.items_by_family["unique"]}
+            # spawnable=0 and empty rows excluded; blank-spawnable Sunder preserved; single Azurewrath remains
+            self.assertIn("unique|cold-rupture", uniques_by_id)
+            self.assertIn("unique|azurewrath", uniques_by_id)
+            self.assertNotIn("unique|azurewrath|crs", uniques_by_id)
+            self.assertNotIn("unique|constricting-ring", uniques_by_id)
+            self.assertNotIn("unique|darkfear", uniques_by_id)
+
+            # Sockets capped by base gemsockets (Ali Baba 3->2, Heaven's Light 1-3->1-2, Griswold's Redemption 3-6->3-5)
+            self.assertEqual(["Socketed (2)"], [strings_out[r["new_fx_key"]] for r in uniques_by_id["unique|blade-of-ali-baba"]["comparison"]["property_rows"]])
+            self.assertEqual(["Socketed (1-2)"], [strings_out[r["new_fx_key"]] for r in uniques_by_id["unique|heavens-light"]["comparison"]["property_rows"]])
+
+            # lvl_req = max(item.lvl_req, base.level_req)
+            self.assertEqual("66", uniques_by_id["unique|astreons-iron-ward"]["lvl_req"])
+            gris = report.items_by_family["set"][0]
+            self.assertEqual("66", gris["lvl_req"])
+            self.assertEqual(["Socketed (3-5)"], [strings_out[r["new_fx_key"]] for r in gris["comparison"]["property_rows"]])
+
+            # Dynamic CTC levels (max=0) calculated from drop_level + skill reqlevel
+            self.assertEqual(["50% Chance to cast level 12-20 Holy Bolt when struck"], [strings_out[r["new_fx_key"]] for r in uniques_by_id["unique|boneslayer-blade"]["comparison"]["property_rows"]])
+            self.assertEqual(["5% Chance to cast level 7-19 Blizzard when struck"], [strings_out[r["new_fx_key"]] for r in uniques_by_id["unique|snowclash"]["comparison"]["property_rows"]])
+
+            # Missing Retail propertygroup omitted cleanly
+            self.assertEqual(["+5 Defense"], [strings_out[r["new_fx_key"]] for r in uniques_by_id["unique|rogues-bow"]["comparison"]["property_rows"]])
+
+            # Runeword drops invalid ethereal property
+            famine = report.runewords[0]
+            self.assertEqual(["+270-320% Enhanced Damage"], [strings_out[r["new_fx_key"]] for r in famine["comparison"]["property_rows"]])
+
+
 
 if __name__ == "__main__":
     unittest.main()

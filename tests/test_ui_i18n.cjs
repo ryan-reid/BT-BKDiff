@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const SITE_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/site.js'), 'utf8');
+const COMMON_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/common.js'), 'utf8');
 const SKILLS_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/skills.js'), 'utf8');
 const HISTORY_JS = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/history.js'), 'utf8');
 
@@ -171,7 +172,7 @@ test('skills.js translates visible result counter via #wiki-i18n', () => {
     URLSearchParams,
     URL,
   };
-  vm.runInNewContext(SKILLS_JS, context);
+  vm.runInNewContext(`${COMMON_JS}\n${SKILLS_JS}`, context);
   assert.equal(resultsEl.textContent, '1개 기술 중 1개');
 });
 

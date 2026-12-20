@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
+const COMMON_JS_CODE = fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/common.js'), 'utf8');
 const BASES_JS_PATH = path.join(__dirname, '../scripts/d2lib/wiki_assets/bases.js');
 const BASES_JS_CODE = fs.readFileSync(BASES_JS_PATH, 'utf8');
 
@@ -267,7 +268,7 @@ test('bases.js renders diffs, tags, unpacked/packed history paths, and handles f
     },
   };
 
-  vm.runInNewContext(BASES_JS_CODE, context);
+  vm.runInNewContext(`${COMMON_JS_CODE}\n${BASES_JS_CODE}`, context);
   await new Promise((resolve) => setTimeout(resolve, 15));
 
   assert.equal(dataFetchCount, 1);

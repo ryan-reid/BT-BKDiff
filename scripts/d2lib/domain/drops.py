@@ -245,6 +245,8 @@ def analyze_drop_weights(tables: DropsTablesRecord) -> DropWeightsReport:
     for item in tables.quality_items:
         if item.disabled or not item.spawnable or not item.base_code or item.rarity <= 0:
             continue
+        if item.quality == "unique" and not item.has_props and not (item.level or "").strip():
+            continue
         grouped.setdefault((item.quality, item.base_code), []).append(item)
 
     groups_with_sort: List[Tuple[Tuple[Any, ...], DropWeightGroup]] = []

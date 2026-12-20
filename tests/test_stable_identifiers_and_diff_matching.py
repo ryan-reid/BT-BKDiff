@@ -551,8 +551,9 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
                 rw_parsed = _parse_html(os.path.join(out_dir, "runewords", "index.html"))
                 gems_parsed = _parse_html(os.path.join(out_dir, "gems-runes", "index.html"))
                 misc_parsed = _parse_html(os.path.join(out_dir, "misc", "index.html"))
-                affix_parsed = _parse_html(os.path.join(out_dir, "references", "affixes", "index.html"))
-                cls_parsed = _parse_html(os.path.join(out_dir, "classes", "amazon", "index.html"))
+                refs_data = json.loads(Path(out_dir, "data", "references.json").read_text(encoding="utf-8"))
+                skills_data = json.loads(Path(out_dir, "data", "skills.json").read_text(encoding="utf-8"))
+                ama_cls = next((c for c in skills_data.get("classes", []) if c.get("class_slug") == "amazon"), {})
 
                 all_items = [
                     e for fam in ("unique", "set", "runeword") for e in items_data["families"].get(fam, [])
@@ -565,6 +566,7 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
                     "item_optgroup_codes": [g["group_code"] for g in items_parsed.optgroups if g["select"] == "item-type-filter"],
                     "items_data": items_data,
                     "sets_data": sets_data,
+                    "skills_data": skills_data,
                     "items_strings": items_strings,
                     "base_select_values": {k: [o["value"] for o in v] for k, v in bases_parsed.selects.items()},
                     "base_select_labels": {k: [o["label"] for o in v] for k, v in bases_parsed.selects.items()},
@@ -574,8 +576,12 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
                     "gem_hrefs": gems_parsed.hash_hrefs,
                     "misc_ids": misc_parsed.ids,
                     "misc_hrefs": misc_parsed.hash_hrefs,
-                    "affix_ids": [i for i in affix_parsed.ids if i.startswith("affix-function-")],
-                    "cls_ids": cls_parsed.ids,
+                    "affix_ids": [
+                        sec["anchor"]
+                        for sec in refs_data.get("affixes_by_function", {}).get("sections", [])
+                        if str(sec.get("anchor", "")).startswith("affix-function-")
+                    ],
+                    "cls_ids": [s["slug"] for s in ama_cls.get("skills", [])],
                     "items_html": Path(out_dir, "items", "index.html").read_text(encoding="utf-8"),
                 }
 
@@ -660,6 +666,7 @@ class TestStableIdentifiersAndDiffMatching(unittest.TestCase):
                 self.assertEqual(base_locale["misc_ids"], cur["misc_ids"])
                 self.assertEqual(base_locale["misc_hrefs"], cur["misc_hrefs"])
                 self.assertEqual(set(base_locale["affix_ids"]), set(cur["affix_ids"]))
+                self.assertEqual(base_locale["skills_data"], cur["skills_data"])
                 self.assertEqual(base_locale["cls_ids"], cur["cls_ids"])
 
             # Dummy Charm Blank & Runeword56 must be excluded even in Korean

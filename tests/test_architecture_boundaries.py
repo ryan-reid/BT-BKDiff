@@ -15,18 +15,12 @@ import unittest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS_D2LIB = REPO_ROOT / "scripts" / "d2lib"
 
-#: Legacy presentation modules still touching raw TSVs; shrink on each migrated slice.
-WIKI_EXCEL_TABLE_ALLOWLIST = frozenset({
-    "builders.py",
-    "comparison.py",
-    "history_comparison.py",
-})
+#: Legacy presentation modules still touching raw TSVs; zero remaining in final architecture.
+WIKI_EXCEL_TABLE_ALLOWLIST: frozenset[str] = frozenset()
 
 #: Legacy presentation modules still touching raw_row dicts; shrink on each migrated slice.
 WIKI_RAW_ROW_ALLOWLIST = frozenset({
-    "builders.py",
     "comparison.py",
-    "history_comparison.py",
     "item_helpers.py",
 })
 
@@ -64,7 +58,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertTrue(data_dir.is_dir(), "Expected Backend scripts/d2lib/data directory")
         forbidden_prefixes = ("d2lib.domain", "d2lib.services", "d2lib.wiki", "jinja2", "markupsafe", "html")
 
-        for py_file in sorted(data_dir.glob("*.py")):
+        for py_file in sorted(data_dir.rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             imported = _imported_roots_and_names(tree)
             for mod in imported:
@@ -77,7 +71,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
     def test_business_domain_layer_is_pure_and_locale_neutral(self):
         domain_dir = SCRIPTS_D2LIB / "domain"
         self.assertTrue(domain_dir.is_dir(), "Expected Business scripts/d2lib/domain directory")
-        forbidden_modules = ("d2lib.wiki", "jinja2", "markupsafe", "html")
+        forbidden_modules = ("d2lib.services", "d2lib.wiki", "jinja2", "markupsafe", "html")
         forbidden_symbols = frozenset({
             "D2Repository",
             "get_excel_table",
@@ -85,7 +79,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "get_string",
         })
 
-        for py_file in sorted(domain_dir.glob("*.py")):
+        for py_file in sorted(domain_dir.rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             imported = _imported_roots_and_names(tree)
             for mod in imported:
@@ -109,24 +103,38 @@ class TestArchitectureBoundaries(unittest.TestCase):
 
     def test_wiki_presentation_raw_tsv_ratchet(self):
         wiki_dir = SCRIPTS_D2LIB / "wiki"
-        for py_file in sorted(wiki_dir.glob("*.py")):
+        for py_file in sorted(wiki_dir.rglob("*.py")):
             text = py_file.read_text(encoding="utf-8")
             if "get_excel_table" in text:
                 self.assertIn(
                     py_file.name,
                     WIKI_EXCEL_TABLE_ALLOWLIST,
-                    f"Presentation file {py_file.name} must not read raw TSVs via get_excel_table",
+                    f"Presentation file {py_file.relative_to(wiki_dir)} must not read raw TSVs via get_excel_table",
                 )
             if "raw_row" in text:
                 self.assertIn(
                     py_file.name,
                     WIKI_RAW_ROW_ALLOWLIST,
-                    f"Presentation file {py_file.name} must not inspect raw_row TSV dicts",
+                    f"Presentation file {py_file.relative_to(wiki_dir)} must not inspect raw_row TSV dicts",
                 )
+
+    def test_active_wiki_generator_slices_never_import_legacy_comparison_or_item_helpers(self):
+        wiki_dir = SCRIPTS_D2LIB / "wiki"
+        checked = [wiki_dir / "generator.py", wiki_dir / "history.py", *sorted((wiki_dir / "slices").rglob("*.py"))]
+        forbidden = ("d2lib.wiki.comparison", "d2lib.wiki.item_helpers")
+        for py_file in checked:
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            imported = _imported_roots_and_names(tree)
+            for mod in imported:
+                for bad in forbidden:
+                    self.assertFalse(
+                        mod == bad or mod.startswith(f"{bad}."),
+                        f"Active wiki module {py_file.relative_to(wiki_dir)} imports legacy module {mod!r}",
+                    )
 
     def test_services_never_import_wiki_or_markup(self):
         services_dir = SCRIPTS_D2LIB / "services"
-        for py_file in sorted(services_dir.glob("*.py")):
+        for py_file in sorted(services_dir.rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             imported = _imported_roots_and_names(tree)
             for mod in imported:
@@ -138,16 +146,17 @@ class TestArchitectureBoundaries(unittest.TestCase):
             self.assertNotIn("Markup", imported)
 
     def test_generator_contains_no_mercenary_parsing_or_math(self):
-        gen_path = SCRIPTS_D2LIB / "wiki" / "generator.py"
-        text = gen_path.read_text(encoding="utf-8")
-        tree = ast.parse(text, filename=str(gen_path))
-        method_names = {
-            sub.name
-            for node in tree.body
-            if isinstance(node, ast.ClassDef)
-            for sub in node.body
-            if isinstance(sub, ast.FunctionDef)
-        }
+        wiki_dir = SCRIPTS_D2LIB / "wiki"
+        checked_paths = [wiki_dir / "generator.py", *sorted((wiki_dir / "slices").glob("*.py"))]
+        text = "\n".join(p.read_text(encoding="utf-8") for p in checked_paths)
+        method_names: set[str] = set()
+        for py_path in checked_paths:
+            tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    for sub in node.body:
+                        if isinstance(sub, ast.FunctionDef):
+                            method_names.add(sub.name)
         for legacy in (
             "_load_mercenary_data",
             "_mercenary_stats_at_level",
@@ -178,6 +187,9 @@ class TestArchitectureBoundaries(unittest.TestCase):
             "_item_drop_info",
             "_sets_lookup",
             "_set_display_name",
+            "_load_class_pages",
+            "_load_reference_pages",
+            "_core_raw_table_coverage",
         ):
             self.assertNotIn(legacy, method_names, f"Legacy logic {legacy} still lives in generator.py")
         self.assertNotIn("MechanicsAnalyzerService", text)
@@ -187,6 +199,9 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertNotIn("MiscAnalyzerService", text)
         self.assertNotIn("BaseItemAnalyzerService", text)
         self.assertNotIn("ItemAnalyzerService", text)
+        self.assertNotIn("SkillComparisonService", text)
+        self.assertNotIn("skill_card_context", text)
+        self.assertNotIn("skill_classic_context", text)
         self.assertNotIn("gem_rune_comparison_context", text)
         self.assertNotIn("base_item_comparison_context", text)
         self.assertNotIn("item_comparison_context", text)
@@ -194,6 +209,31 @@ class TestArchitectureBoundaries(unittest.TestCase):
         self.assertNotIn("rune_property_comparison_rows", text)
         self.assertNotIn('get_excel_table, "hireling"', text)
         self.assertNotIn('get_excel_table("hireling")', text)
+
+    def test_all_top_level_templates_registered_in_direct_locale_templates(self):
+        import sys
+        scripts_dir = str(REPO_ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from d2lib.wiki.locale_slots import DIRECT_LOCALE_TEMPLATES
+
+        partials_and_layouts = frozenset({
+            "base.html",
+            "components.html",
+            "history.html",
+            "history_revision.html",
+            "item_index_cards.html",
+            "affix_comparison.html",
+            "affix_view_toggle.html",
+        })
+        templates_dir = SCRIPTS_D2LIB / "wiki_templates"
+        all_templates = {p.name for p in templates_dir.glob("*.html")}
+        unregistered = sorted(all_templates - partials_and_layouts - DIRECT_LOCALE_TEMPLATES)
+        self.assertEqual(
+            [],
+            unregistered,
+            f"Top-level templates missing from DIRECT_LOCALE_TEMPLATES: {unregistered}",
+        )
 
 
 if __name__ == "__main__":
