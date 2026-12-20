@@ -193,10 +193,9 @@ class TestSkillComparison(unittest.TestCase):
         builder = WikiContentBuilder("unused", "this-path-does-not-exist", "unused")
         builder._repo = repo
         builder._retail_repo = repo
-        pages = builder._load_class_pages()
-        card = pages[0]["skills"][0]
-        self.assertIn("missiles:holybolt", [r["id"] for r in card["records"]])
-        self.assertNotIn("effects", card)
+        report, _ = builder._build_skills_slice()
+        card = report.to_dict()["classes"][0]["skills"][0]
+        self.assertTrue(any("missiles:holybolt" in f.get("evidence", "") for f in card["facts"]))
 
     def test_source_provenance_tracks_actual_fallback(self):
         with tempfile.TemporaryDirectory() as folder:

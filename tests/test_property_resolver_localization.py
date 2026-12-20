@@ -668,6 +668,51 @@ class TestPropertyResolverLocalization(unittest.TestCase):
         es = PropertyResolverService(_FakeResolverRepo(tables, es_strings, locale="esES"))
         self.assertEqual("+7 a Reducción de resistencia", es.resolve_property("skill", "91", "7", "7")["resolved_text"])
 
+    def test_howl_truncation_dynamic_ctc_fallback_and_dangling_property_groups(self):
+        tables = _base_tables()
+        tables["skills"] = [
+            {"Id": "59", "*Id": "59", "skill": "Blizzard", "reqlevel": "24", "charclass": "sor", "skilldesc": "blizzard"},
+        ]
+        tables["skilldesc"] = [
+            {"skilldesc": "blizzard", "str name": "skillname59"},
+        ]
+        strings = dict(
+            _STRINGS_BY_LOCALE["enUS"],
+            skillname59="Blizzard",
+            ModStr3u="Hit Causes Monster to Flee +%d%%",
+            ItemExpansiveChanc1="%d%% Chance to cast level %d %s on striking",
+        )
+        # Loaded propertygroups triggers empty resolution for known-dangling groups;
+        # when propertygroups defines the group, it expands normally.
+        loaded_groups = [{"code": "skilltab-war", "PickMode": "1", "Prop1": "ac", "ModMin1": "10", "ModMax1": "10"}]
+        resolver = PropertyResolverService(_FakeResolverRepo(tables, strings, locale="enUS"), loaded_groups)
+
+        # Howl integer truncation: 32 -> 25%, 33 -> 25%, 52 -> 40%, 64 -> 50%
+        self.assertEqual("Hit Causes Monster to Flee +25%", resolver.resolve_property("howl", "", "32", "32")["resolved_text"])
+        self.assertEqual("Hit Causes Monster to Flee +25%", resolver.resolve_property("howl", "", "33", "33")["resolved_text"])
+        self.assertEqual("Hit Causes Monster to Flee +40%", resolver.resolve_property("howl", "", "52", "52")["resolved_text"])
+        self.assertEqual("Hit Causes Monster to Flee +50%", resolver.resolve_property("howl", "", "64", "64")["resolved_text"])
+
+        # Dynamic CTC (max="0") and min="0" default chance (5%) never emit level 0, even without drop_level
+        dyn_ctc = resolver.resolve_property("hit-skill", "59", "0", "0")
+        self.assertEqual("5% Chance to cast level 1-19 Blizzard on striking", dyn_ctc["resolved_text"])
+        # Domain-normalized CTC range string preserves bounds cleanly
+        self.assertEqual("5% Chance to cast level 7-19 Blizzard on striking", resolver.resolve_property("hit-skill", "59", "5", "7-19")["resolved_text"])
+        # Missing localization falls back cleanly to skills.txt skill name (real D2Repository returns "" when missing)
+        no_loc_repo = _FakeResolverRepo(tables, {"ModStr3u": "Hit Causes Monster to Flee +%d%%"}, locale="enUS")
+        no_loc_repo.get_string = lambda key: strip_d2_formatting(no_loc_repo.strings.get(key.lower(), "")) if key else ""
+        no_loc_resolver = PropertyResolverService(no_loc_repo, loaded_groups)
+        self.assertEqual("5% Chance to cast Level 7-19 Blizzard on striking", no_loc_resolver.resolve_property("hit-skill", "59", "5", "7-19")["resolved_text"])
+
+        # Dangling property groups resolve empty when propertygroups is loaded and absent
+        self.assertEqual("", resolver.resolve_property("roguesbow-affix1", "", "1", "1")["resolved_text"])
+        self.assertEqual("", resolver.resolve_property("Gelid-Affix5", "", "1", "1")["resolved_text"])
+        # Mod-defined property group resolves normally
+        mod_groups = loaded_groups + [{"code": "roguesbow-affix1", "PickMode": "1", "Prop1": "ac", "ModMin1": "15", "ModMax1": "15"}]
+        mod_resolver = PropertyResolverService(_FakeResolverRepo(tables, strings, locale="enUS"), mod_groups)
+        self.assertEqual("+15 Defense", mod_resolver.resolve_property("roguesbow-affix1", "", "1", "1")["resolved_text"])
+
+
 
 if __name__ == "__main__":
     unittest.main()

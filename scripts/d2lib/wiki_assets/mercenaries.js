@@ -1,6 +1,16 @@
 /* Client-side Presentation renderer for Mercenaries: consumes locale-neutral
    data/mercenaries.json + per-locale string maps + WikiI18n UI labels. */
 (() => {
+  const {
+    escapeHtml,
+    normalizeText,
+    tUi,
+    activeLocaleCode,
+    defaultLocaleCode,
+    highlightComparison,
+    resolveString,
+  } = globalThis.WikiCommon;
+
   const STAT_SECTIONS = [
     {
       titleKey: "merc.section.stats",
@@ -40,52 +50,6 @@
 
   const EMPTY_CELL = '<span class="diff-empty">&mdash;</span>';
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
-
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let text = String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        text = text.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return text;
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
   function formatStatValue(val) {
     if (val === null || val === undefined || val === "") {
       return "";
@@ -93,53 +57,8 @@
     return String(val);
   }
 
-  function tokenizeDiff(text) {
-    return String(text || "").match(/\d+(?:[.\-]\d+)*%?|[^\W\d_]+|\s+|./gu) || [];
-  }
-
   function highlightDiff(value, other, side, status) {
-    const text = String(value ?? "");
-    const baseline = String(other ?? "");
-    if (!text) {
-      return EMPTY_CELL;
-    }
-    if (text === baseline || status === "same") {
-      return escapeHtml(text);
-    }
-    const tokens = tokenizeDiff(text);
-    const otherTokens = tokenizeDiff(baseline);
-    const n = tokens.length;
-    const m = otherTokens.length;
-    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-    for (let i = n - 1; i >= 0; i -= 1) {
-      for (let j = m - 1; j >= 0; j -= 1) {
-        dp[i][j] = tokens[i] === otherTokens[j]
-          ? dp[i + 1][j + 1] + 1
-          : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
-    }
-    const kind = side === "old" ? "old" : "new";
-    const parts = [];
-    let i = 0;
-    let j = 0;
-    while (i < n || j < m) {
-      if (i < n && j < m && tokens[i] === otherTokens[j]) {
-        parts.push(escapeHtml(tokens[i]));
-        i += 1;
-        j += 1;
-      } else if (j < m && (i === n || dp[i][j + 1] >= dp[i + 1][j])) {
-        j += 1;
-      } else if (i < n) {
-        const chunk = tokens[i];
-        if (chunk.trim()) {
-          parts.push(`<mark class="diff-token diff-token-${kind}">${escapeHtml(chunk)}</mark>`);
-        } else {
-          parts.push(escapeHtml(chunk));
-        }
-        i += 1;
-      }
-    }
-    return parts.join("");
+    return highlightComparison(value, other, side, status, { emptyHtml: EMPTY_CELL });
   }
 
   function diffStatus(oldVal, newVal) {

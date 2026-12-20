@@ -54,6 +54,11 @@ class MediaWikiRenderer:
         }
 
     def _render_bases_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("bases_data"):
+            return self._render_bases_from_json(
+                payload["bases_data"].get("families", []),
+                payload.get("bases_strings") or {},
+            )
         lines = []
         for family in payload.get("families", []):
             lines.extend([f"== {self._text(family.get('name'))} ==", self._text(family.get("summary")), ""])
@@ -72,11 +77,65 @@ class MediaWikiRenderer:
             lines.append("")
         return lines
 
+    def _render_bases_from_json(self, families: List[Dict[str, Any]], strings: Dict[str, str]) -> List[str]:
+        lines: List[str] = []
+        for family in families:
+            fam_name = strings.get(family.get("name_key", ""), family.get("fallback_name", family.get("head_code", "")))
+            group_label = strings.get(f"group.{family.get('group_key', '')}", str(family.get("group_key", "")).title())
+            members = family.get("members", [])
+            tier_names = " / ".join(
+                strings.get(m.get("name_key", ""), m.get("fallback_name", m.get("code", "")))
+                for m in members
+            )
+            max_sockets = int(family.get("max_sockets") or 0)
+            summary = f"{tier_names}. {group_label}; up to {max_sockets} socket{'s' if max_sockets != 1 else ''}."
+            lines.extend([f"== {self._text(fam_name)} ==", self._text(summary), ""])
+            rows = [
+                [
+                    strings.get(item.get("name_key", ""), item.get("fallback_name", item.get("code", ""))),
+                    strings.get(f"type.{str(item.get('type_code', '')).lower()}", item.get("type_code", "")),
+                    strings.get(f"tier.{item.get('tier_key', '')}", str(item.get("tier_key", "")).title()),
+                    item.get("level_req", ""),
+                    item.get("sockets", ""),
+                    item.get("speed", "") if item.get("defense_min") is None else "",
+                ]
+                for item in members
+            ]
+            lines.extend(self._table(["Item", "Type", "Tier", "Req Lvl", "Sockets", "WSM"], rows))
+            lines.append("")
+        return lines
+
     def _render_misc_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("misc_groups_data"):
+            return self._render_misc_groups_from_json(
+                payload["misc_groups_data"].get("groups", []),
+                payload.get("misc_strings") or {},
+            )
         return self._render_misc_groups(payload.get("groups", []))
 
     def _render_gems_runes_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("misc_groups_data"):
+            return self._render_misc_groups_from_json(
+                payload["misc_groups_data"].get("groups", []),
+                payload.get("misc_strings") or {},
+            )
         return self._render_misc_groups(payload.get("groups", []))
+
+    def _render_misc_groups_from_json(self, groups: List[Dict[str, Any]], strings: Dict[str, str]) -> List[str]:
+        lines = []
+        for group in groups:
+            cat_key = group.get("category_key", "")
+            cat_title = strings.get(f"cat.label.{cat_key}", cat_key)
+            lines.extend([f"== {self._text(cat_title)} ==", self._text(group.get("summary_fallback")), ""])
+            rows = []
+            for item in group.get("members", []):
+                stack = f"Max {item.get('max_stack')}" if item.get("stackable") else ""
+                name = strings.get(item.get("name_key", ""), item.get("fallback_name", item.get("code", "")))
+                desc = strings.get(item.get("desc_key", ""), "") if item.get("desc_key") else ""
+                rows.append([name, item.get("code", ""), item.get("level", ""), item.get("level_req", ""), stack, desc])
+            lines.extend(self._table(["Item", "Code", "Level", "Req Lvl", "Stack", "Description"], rows))
+            lines.append("")
+        return lines
 
     def _render_misc_groups(self, groups: List[Dict[str, Any]]) -> List[str]:
         lines = []
@@ -172,6 +231,11 @@ class MediaWikiRenderer:
         return self._table(["ID", "Status", "Description", "Inputs", "Outputs"], rows)
 
     def _render_items_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("items_data"):
+            return self._render_items_index_from_json(
+                payload["items_data"],
+                payload.get("items_strings") or {},
+            )
         family_defs = (("unique", "Uniques"), ("set", "Sets"), ("runeword", "Runewords"))
         item_entries = payload.get("item_entries", {})
         lines = ["== All Items ==", "__TOC__", ""]
@@ -188,6 +252,88 @@ class MediaWikiRenderer:
             lines.append(f"=== {label} ===")
             for entry in sorted(entries, key=lambda row: self._text(row.get("title", "")).lower()):
                 page = self._entry_page(entry, family)
+                lines.append(f"== {self._text(page['title'])} ==")
+                lines.extend(self._item_compare_table(page))
+                lines.append("")
+        return lines
+
+    def _render_items_index_from_json(self, data: Dict[str, Any], strings: Dict[str, str]) -> List[str]:
+        family_defs = (("unique", "Uniques"), ("set", "Sets"), ("runeword", "Runewords"))
+        families = data.get("families", {})
+        lines = ["== All Items ==", "__TOC__", ""]
+        for family, label in family_defs:
+            entries = families.get(family, [])
+            if entries:
+                lines.append(f"* [[#{label}|{label}]] ({len(entries)})")
+        lines.append("")
+
+        for family, label in family_defs:
+            entries = families.get(family, [])
+            if not entries:
+                continue
+            lines.append(f"=== {label} ===")
+            resolved_entries = []
+            for entry in entries:
+                title = strings.get(entry.get("name_key", ""), "") or entry.get("fallback_name", "") or entry.get("identity", "")
+                comp = entry.get("comparison", {})
+                stat_rows = []
+                for row in comp.get("stat_rows", []):
+                    key = row.get("key", "")
+                    if key == "base_item":
+                        stat_rows.append({
+                            "key": key,
+                            "label": "Base Item",
+                            "old": strings.get(row.get("old_key", ""), "") or row.get("old_fallback", ""),
+                            "new": strings.get(row.get("new_key", ""), "") or row.get("new_fallback", ""),
+                            "status": row.get("status", "same"),
+                        })
+                    elif key == "item_type":
+                        o_tc = row.get("old_type_code", "")
+                        n_tc = row.get("new_type_code", "")
+                        stat_rows.append({
+                            "key": key,
+                            "label": "Item Type",
+                            "old": (strings.get(f"type.{o_tc.lower()}", "") if o_tc else "") or row.get("old_fallback", ""),
+                            "new": (strings.get(f"type.{n_tc.lower()}", "") if n_tc else "") or row.get("new_fallback", ""),
+                            "status": row.get("status", "same"),
+                        })
+                    elif key == "set":
+                        stat_rows.append({
+                            "key": key,
+                            "label": "Set",
+                            "old": strings.get(row.get("old_key", ""), "") or row.get("old_fallback", ""),
+                            "new": strings.get(row.get("new_key", ""), "") or row.get("new_fallback", ""),
+                            "status": row.get("status", "same"),
+                        })
+                    elif key == "runes":
+                        o_runes = [strings.get(f"rune.full.{rc}", "") or rc for rc in (row.get("old_codes") or [])] or (row.get("old_fallbacks") or [])
+                        n_runes = [strings.get(f"rune.full.{rc}", "") or rc for rc in (row.get("new_codes") or [])] or (row.get("new_fallbacks") or [])
+                        stat_rows.append({"key": key, "label": "Runes", "old": " + ".join(o_runes), "new": " + ".join(n_runes), "status": row.get("status", "same")})
+                    elif key == "base_items":
+                        o_bases = [strings.get(f"type.{tc.lower()}", "") or tc for tc in (row.get("old_type_codes") or [])] or (row.get("old_fallbacks") or [])
+                        n_bases = [strings.get(f"type.{tc.lower()}", "") or tc for tc in (row.get("new_type_codes") or [])] or (row.get("new_fallbacks") or [])
+                        stat_rows.append({"key": key, "label": "Base Items", "old": ", ".join(o_bases), "new": ", ".join(n_bases), "status": row.get("status", "same")})
+                    else:
+                        lbl = "Required Level" if key == "required_level" else "Level Requirement" if key == "level_req" else key
+                        stat_rows.append({"key": key, "label": lbl, "old": row.get("old", ""), "new": row.get("new", ""), "status": row.get("status", "same")})
+
+                prop_rows = []
+                for row in comp.get("property_rows", []):
+                    o_txt = strings.get(row.get("old_fx_key") or "", "") if row.get("old_fx_key") else ""
+                    n_txt = strings.get(row.get("new_fx_key") or "", "") if row.get("new_fx_key") else ""
+                    prop_rows.append({"old": o_txt, "new": n_txt, "status": row.get("status", "same")})
+
+                props_preview = [strings.get(fk, "") for fk in entry.get("preview_fx_keys", []) if strings.get(fk, "")]
+                resolved_entries.append({
+                    "title": title,
+                    "status": entry.get("status", "unchanged"),
+                    "properties": props_preview,
+                    "stat_rows": stat_rows,
+                    "property_rows": prop_rows,
+                })
+
+            for resolved_entry in sorted(resolved_entries, key=lambda row: self._text(row.get("title", "")).lower()):
+                page = self._entry_page(resolved_entry, family)
                 lines.append(f"== {self._text(page['title'])} ==")
                 lines.extend(self._item_compare_table(page))
                 lines.append("")
@@ -261,6 +407,16 @@ class MediaWikiRenderer:
         return lines
 
     def _render_runewords_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("runewords_data"):
+            strings = payload.get("items_strings") or {}
+            rows = []
+            for rw in payload["runewords_data"].get("runewords", []):
+                title = strings.get(rw.get("name_key", ""), "") or rw.get("fallback_name", "")
+                bases = [strings.get(f"type.{tc.lower()}", "") or tc for tc in (rw.get("base_type_codes") or [])] or (rw.get("base_type_fallbacks") or [])
+                runes = [strings.get(f"rune.full.{rc}", "") or rc for rc in (rw.get("rune_codes") or [])] or (rw.get("rune_fallbacks") or [])
+                props = [strings.get(fk, "") for fk in (rw.get("preview_fx_keys") or []) if strings.get(fk, "")]
+                rows.append([title, ", ".join(bases), " + ".join(runes), "; ".join(props), rw.get("status", "")])
+            return self._table(["Runeword", "Bases", "Runes", "Properties", "Status"], rows)
         rows = []
         for runeword in payload.get("runewords", []):
             rows.append([
@@ -273,6 +429,33 @@ class MediaWikiRenderer:
         return self._table(["Runeword", "Bases", "Runes", "Properties", "Status"], rows)
 
     def _render_sets_index(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("sets_data"):
+            strings = payload.get("items_strings") or {}
+            lines: List[str] = []
+            for set_family in payload["sets_data"].get("sets", []):
+                set_name = strings.get(set_family.get("name_key", ""), "") or set_family.get("fallback_name", "") or set_family.get("id", "")
+                count = int(set_family.get("member_count") or len(set_family.get("members", [])))
+                lines.extend([f"== {self._text(set_name)} ==", self._text(f"A {count}-piece set."), ""])
+                member_rows = []
+                for m in set_family.get("members", []):
+                    m_name = strings.get(m.get("name_key", ""), "") or m.get("fallback_name", "")
+                    b_name = strings.get(m.get("base_name_key", ""), "") or m.get("base_fallback", "")
+                    t_name = (strings.get(f"type.{str(m.get('item_type_code', '')).lower()}", "") if m.get("item_type_code") else "") or m.get("item_type_fallback", "")
+                    member_rows.append([m_name, b_name, t_name, m.get("lvl_req", "")])
+                lines.extend(self._table(["Item", "Base", "Type", "Req Lvl"], member_rows))
+                bonus_rows = []
+                for b in set_family.get("set_bonuses", []):
+                    if b.get("is_separator"):
+                        lbl = "Full Set" if b.get("is_full_set") else f"{b.get('bonus_count')} Pieces"
+                        bonus_rows.append({"cells": [lbl, "", ""], "status": "same"})
+                    else:
+                        o_txt = strings.get(b.get("old_fx_key") or "", "") if b.get("old_fx_key") else ""
+                        n_txt = strings.get(b.get("new_fx_key") or "", "") if b.get("new_fx_key") else ""
+                        bonus_rows.append({"cells": ["", o_txt, n_txt], "status": b.get("status", "same")})
+                if bonus_rows:
+                    lines.extend(["", "=== Set Bonuses ===", *self._table(["Bonus", "Old", "New"], bonus_rows)])
+                lines.append("")
+            return lines
         lines = []
         for set_family in payload.get("sets", []):
             lines.extend([f"== {self._text(set_family.get('name'))} ==", self._text(set_family.get("summary")), ""])
@@ -500,6 +683,67 @@ class MediaWikiRenderer:
         return self._table(["Base", "Quality", "Total Weight", "Candidates"], rows)
 
     def _render_class(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        if payload.get("skills_data"):
+            skills_data = payload["skills_data"]
+            strings = payload.get("skills_strings") or {}
+            class_id = payload.get("class_id", "")
+            cls_entry = next(
+                (c for c in skills_data.get("classes", []) if c.get("class_id") == class_id),
+                {},
+            )
+            fact_labels = {
+                "reqlevel": "Required level",
+                "maxlvl": "Maximum hard points",
+                "mana": "Mana cost",
+                "lvlmana": "Mana per level",
+                "etype": "Damage element",
+                "missile_range": "Missile range",
+                "skill_tree_page": "Skill tree page",
+                "full_damage_targets": "Full-damage targets",
+                "ally_healing": "Ally healing",
+            }
+            lines: List[str] = []
+            for skill in cls_entry.get("skills", []):
+                s_name = strings.get(skill.get("name_key", ""), skill.get("fallback_name", skill.get("id", "")))
+                lines.extend([f"== {self._text(s_name)} ==", ""])
+                o_tt = strings.get(skill.get("tooltip_old_key", ""), "") if skill.get("tooltip_old_key") else ""
+                n_tt = strings.get(skill.get("tooltip_new_key", ""), "") if skill.get("tooltip_new_key") else ""
+                base_rows: List[Dict[str, Any]] = []
+                if o_tt or n_tt:
+                    base_rows.append({"label": "In-game description", "old": o_tt, "new": n_tt})
+                for fact in skill.get("facts", []):
+                    fk = fact.get("key", "")
+                    rec_k = fact.get("record_key", "")
+                    lbl = fact_labels.get(fk, fk)
+                    if rec_k and fk in ("full_damage_targets", "ally_healing"):
+                        lbl = f"{rec_k} · {lbl}"
+                    o_v = strings.get(fact.get("old_key", ""), fact.get("old", "")) if fact.get("old_key") else fact.get("old", "")
+                    n_v = strings.get(fact.get("new_key", ""), fact.get("new", "")) if fact.get("new_key") else fact.get("new", "")
+                    base_rows.append({"label": lbl, "old": o_v, "new": n_v})
+                syn_rows = [
+                    {
+                        "label": strings.get(sr.get("skill_key", ""), sr.get("fallback_skill", "")),
+                        "old": strings.get(sr.get("old_syn_key", ""), "") if sr.get("old_syn_key") else "",
+                        "new": strings.get(sr.get("new_syn_key", ""), "") if sr.get("new_syn_key") else "",
+                    }
+                    for sr in skill.get("synergy_rows", [])
+                ]
+                for title, rows in (
+                    ("Base skill information", base_rows),
+                    ("Formulas", skill.get("formula_rows", [])),
+                    ("Synergies", syn_rows),
+                ):
+                    if rows:
+                        lines.extend([
+                            f"=== {title} ===",
+                            *self._table(
+                                ["Field", _site["old_label"], _site["new_label"]],
+                                [[row["label"], row["old"], row["new"]] for row in rows],
+                            ),
+                        ])
+                lines.append("")
+            return lines
+
         page = payload.get("page", {})
         lines = []
         for skill in page.get("skills", []):
@@ -517,6 +761,9 @@ class MediaWikiRenderer:
                         [[row["label"], row["old"], row["new"]] for row in rows])])
             lines.append("")
         return lines
+
+    def _render_class_compact(self, payload: Dict[str, Any], _site: WikiSiteDTO) -> List[str]:
+        return self._render_class(payload, _site)
 
     def _render_generic(self, payload: Dict[str, Any]) -> List[str]:
         lines = []

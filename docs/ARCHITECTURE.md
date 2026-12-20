@@ -44,7 +44,7 @@ Enforce a strict three-layer separation — **Backend**, **Business**, and **Pre
   - Accepting a `locale` parameter or importing `D2Repository`.
   - Calling `get_excel_table`, `resolve_localized_string`, or `get_string`.
   - Emitting HTML markup, URLs/routes, UI search strings (`search_text`), or pre-baked localized prose.
-  - Importing `d2lib.wiki`, `jinja2`, `markupsafe`, or `html`.
+  - Importing `d2lib.services`, `d2lib.wiki`, `jinja2`, `markupsafe`, or `html`.
 
 ### Layer 3: Presentation (`scripts/d2lib/wiki/`, `wiki_templates/`, `wiki_assets/`)
 - **Owns:**
@@ -78,9 +78,30 @@ Before approving or merging any PR, reviewers and agents must verify:
 
 - [ ] **Layer Purity:** Does any code in `d2lib/data/` contain formulas or diffs? Does any code in `d2lib/domain/` accept `locale` or format strings/HTML? Does any new code in `d2lib/wiki/` read `get_excel_table` or `raw_row`?
 - [ ] **Automated Boundary Ratchet:** Does `python -m unittest tests/test_architecture_boundaries.py` pass without growing `WIKI_EXCEL_TABLE_ALLOWLIST` or `WIKI_RAW_ROW_ALLOWLIST`?
+- [ ] **1-Pass Locale Parity:** Does `python -m unittest tests/test_multilocale_wiki_build.py` confirm every domain analyzer executes **1x** per baseline across multi-locale builds?
 - [ ] **Locale-Neutrality Test:** Does the slice's unit test prove `compare_*()` output is byte-identical across different repository locales (e.g., `enUS` vs `deDE`)?
 - [ ] **Single-Responsibility Sizing:** Are functions and modules focused and easy to read (no God classes, no duplicated formatting helpers across backend/business/JS)?
 - [ ] **Ratchet Shrinkage:** When migrating a legacy slice out of `d2lib/services/` or `WikiContentBuilder`, were legacy helpers removed and allowlists tightened where possible?
+
+---
+
+## Steady-State Pipeline & Guardrails
+
+### 1-Pass Multi-Locale Pipeline
+- **`scripts/d2lib/repository.py` (`D2Repository.with_locale(locale)`):** Caches parsed TSV Excel tables and raw string catalogs once per repository instance, spawning lightweight locale views without re-reading TSVs or binary assets.
+- **`scripts/d2lib/wiki/generator.py` (`WikiContentBuilder`):**
+  - `build_canonical()` loads Backend DTOs once, runs all 11 Business analyzers once (`_CanonicalWikiAnalysis`), writes locale-neutral `data/*.json` + HTML shells + icons once, and returns referenced metadata.
+  - `build_locale_overlay(canonical)` resolves strings via `resolve_<domain>_strings(...)` and emits `assets/locales/<domain>/{locale}.json` in parallel or sequentially via `scripts/cli/generate_wiki.py`.
+
+### Modular Presentation Architecture
+- **Server Orchestration (`scripts/d2lib/wiki/`):** Domain slice builders/writers live in focused mixins under `scripts/d2lib/wiki/slices/` (`catalogs.py`, `world.py`, `skills_and_refs.py`), orchestrated by `WikiContentBuilder` (`generator.py`). `ItemIconExporter` (`builders.py`) operates strictly on typed fields with zero `raw_row` access.
+- **Browser Rendering (`scripts/d2lib/wiki_assets/`):** Shared formatting, i18n lookup (`tUi`, `resolveString`), comparison highlighting, and cached locale pack loading live in `scripts/d2lib/wiki_assets/common.js` (`WikiCommon`), loaded via `base.html` across all domain JS renderers.
+
+### Permanent CI & Regression Gates (`.github/workflows/tests.yml`)
+- **Boundary Enforcement (`tests/test_architecture_boundaries.py`):** AST checks across `data/`, `domain/`, `wiki/` (including `wiki/slices/` via `rglob("*.py")`), and `services/` enforce zero `data -> domain/services/wiki`, zero `domain -> services/wiki/D2Repository/locale`, `WIKI_EXCEL_TABLE_ALLOWLIST == frozenset()`, and forbid active `generator.py`, `history.py`, and `slices/*.py` modules from importing legacy `wiki.comparison` or `wiki.item_helpers`.
+- **1-Pass Call-Counter & I18n Gates (`tests/test_multilocale_wiki_build.py`, `tests/test_wiki_ui_i18n.py`):** Guarantee single-pass analyzer execution and full 13-locale UI/domain pack coverage.
+- **D2MOO & Retail Parity Suites (`tests/test_retail_item_parity.py`, `tests/test_retail_domain_audit.py`):** Lock rolled armor/weapon/requirement/block math, elemental/all-stats folding, dynamic CTC & charged-skill ranges, runeword rune totals, drop-weight filtering, 47/47 raw table coverage, and multi-locale skill tab cleanup.
+- **Frontend JS Suite (`node --test tests/test_*.cjs`):** Executes all 64 Node VM renderer, filter, i18n, and `WikiCommon` tests in CI.
 
 ---
 
@@ -95,8 +116,9 @@ Legacy code in `scripts/d2lib/services/` and `WikiContentBuilder` is being repla
 | **Monsters** | Migrated | `d2lib/data/monsters.py` | `d2lib/domain/monsters.py` | `bestiary.js`, `bestiary_index.html` |
 | **Areas** | Migrated | `d2lib/data/areas.py` | `d2lib/domain/areas.py` | `areas.js`, `areas_index.html` |
 | **Drops** | Migrated | `d2lib/data/drops.py` | `d2lib/domain/drops.py` | `drops.js`, `drops_index.html`, `drop_sources.html` |
-| **Bases & Misc** | Legacy (`services/items.py`, `services/misc.py`) | Planned | Planned | `bases_index.html`, `misc_index.html`, `gems_runes_index.html` |
-| **Items** (Uniques/Sets/Runewords) | Legacy (`services/items.py`, `wiki/comparison.py`) | Planned | Planned | `items_index.html`, `sets_index.html`, `runewords_index.html`, detail pages |
-| **Skills** | Legacy (`services/skills.py`, `skill_comparison.py`) | Planned | Planned | `skills.js`, `class.html`, `class_compact.html` |
-| **Recipes & References** | Legacy (`services/recipes.py`, `references.py`) | Planned | Planned | `recipes_*.html`, `reference_table.html`, `affix_functions.html` |
-| **History & Catalog** | Legacy (`wiki/history*.py`) | Planned | Planned | `history.js` |
+| **Misc & Gems/Runes** | Migrated | `d2lib/data/misc.py` | `d2lib/domain/misc.py` | `misc.js`, `misc_index.html`, `gems_runes_index.html` |
+| **Bases** | Migrated | `d2lib/data/bases.py` | `d2lib/domain/bases.py` | `bases.js`, `bases_index.html` |
+| **Items** (Uniques/Sets/Runewords) | Migrated | `d2lib/data/items.py` | `d2lib/domain/items.py` | `items.js`, `items_index.html`, `sets_index.html`, `runewords_index.html` |
+| **Skills** | Migrated | `d2lib/data/skills.py` | `d2lib/domain/skills.py` | `skills.js`, `classes_index.html`, `class.html`, `class_compact.html` |
+| **Recipes & References** | Migrated | `d2lib/data/recipes.py`, `d2lib/data/references.py` | `d2lib/domain/recipes.py`, `d2lib/domain/references.py` | `recipes.js`, `references.js`, `recipes_*.html`, `references_index.html`, `reference_table.html`, `affix_functions.html` |
+| **History & Catalog** | Migrated | `d2lib/data/history.py`, `d2lib/data/catalog.py` | `d2lib/domain/history.py`, `d2lib/domain/catalog.py` | `history.js`, `home.html`, `patch_notes.html`, `reports_index.html` |

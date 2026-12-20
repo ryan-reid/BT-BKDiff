@@ -2,6 +2,20 @@
    consumes locale-neutral data/drop-weights.json and data/drop-sources.json +
    per-locale string maps + WikiI18n. */
 (() => {
+  const {
+    escapeHtml,
+    normalizeText,
+    readInlineJson,
+    tUi,
+    activeLocaleCode,
+    defaultLocaleCode,
+    resolveString,
+    createStringsLoader: createCommonStringsLoader,
+  } = globalThis.WikiCommon;
+
+  const readInlineStrings = () => readInlineJson("#drops-strings");
+  const createStringsLoader = (stringsRoot) => createCommonStringsLoader(stringsRoot, "#drops-strings");
+
   const SOURCE_KIND_LABELS = {
     weapon: "Weapon",
     armor: "Armor",
@@ -11,113 +25,6 @@
     treasure_class: "Treasure Class",
     token: "Drop Token",
   };
-
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
-  }
-
-  function normalizeText(value) {
-    return String(value ?? "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function tUi(key, fallback, vars) {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.tUi === "function") {
-      return window.WikiI18n.tUi(key, fallback, vars);
-    }
-    let text = String(fallback ?? key);
-    if (vars) {
-      Object.keys(vars).forEach((name) => {
-        text = text.replaceAll(`{${name}}`, String(vars[name] ?? ""));
-      });
-    }
-    return text;
-  }
-
-  function activeLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getLocale === "function") {
-      return window.WikiI18n.getLocale() || "enUS";
-    }
-    const loc = typeof document !== "undefined" && document.body && document.body.dataset && document.body.dataset.locale;
-    return String(loc || "enUS").trim() || "enUS";
-  }
-
-  function defaultLocaleCode() {
-    if (typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.getDefaultLocale === "function") {
-      return window.WikiI18n.getDefaultLocale() || "enUS";
-    }
-    return activeLocaleCode();
-  }
-
-  function resolveString(stringsMap, key, fallback = "") {
-    const clean = String(key ?? "").trim();
-    if (!clean) return String(fallback ?? "");
-    if (stringsMap && Object.prototype.hasOwnProperty.call(stringsMap, clean) && stringsMap[clean]) {
-      return String(stringsMap[clean]);
-    }
-    return String(fallback || clean);
-  }
-
-  function readInlineStrings() {
-    try {
-      const el = typeof document !== "undefined" ? document.querySelector("#drops-strings") : null;
-      if (el && el.textContent) {
-        const parsed = JSON.parse(el.textContent);
-        if (parsed && typeof parsed === "object") return parsed;
-      }
-    } catch {
-      // Ignore invalid inline JSON.
-    }
-    return {};
-  }
-
-  function createStringsLoader(stringsRoot) {
-    const defaultLocale = defaultLocaleCode();
-    const cache = new Map();
-    cache.set(defaultLocale, readInlineStrings());
-    const inFlight = new Map();
-
-    return async function loadLocaleStrings(locale) {
-      const clean = String(locale || defaultLocale).trim() || defaultLocale;
-      if (cache.has(clean)) {
-        return cache.get(clean);
-      }
-      if (!stringsRoot || typeof fetch !== "function") {
-        return cache.get(defaultLocale) || {};
-      }
-      if (inFlight.has(clean)) {
-        return inFlight.get(clean);
-      }
-      const url = `${stringsRoot}${encodeURIComponent(clean)}.json`;
-      const pending = (async () => {
-        try {
-          const resp = await fetch(url);
-          if (!resp || !resp.ok) {
-            return cache.get(defaultLocale) || {};
-          }
-          const json = await resp.json();
-          const map = json && typeof json === "object" ? json : {};
-          cache.set(clean, map);
-          return map;
-        } catch {
-          return cache.get(defaultLocale) || {};
-        } finally {
-          inFlight.delete(clean);
-        }
-      })();
-      inFlight.set(clean, pending);
-      return pending;
-    };
-  }
 
   function renderWeights(rootEl, payload, stringsMap, query, qualityFilter) {
     const groups = Array.isArray(payload && payload.groups) ? payload.groups : [];
