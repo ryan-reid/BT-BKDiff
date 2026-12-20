@@ -33,6 +33,7 @@ from d2lib.game_math import (
     FRAMES_PER_SECOND,
     POISON_BITRATE_DIVISOR,
     apply_hitshift,
+    calculate_dynamic_charged_skill_range,
     calculate_dynamic_ctc_skill_level_range,
     calculate_poison_damage_total,
     format_poison_duration_seconds,
@@ -597,6 +598,16 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             charges = min_val or "0"
             level = max_val or min_val or "1"
+            try:
+                raw_chg = int((min_val or "0").strip() or "0")
+                raw_lvl = int((max_val or min_val or "1").strip() or "1")
+            except ValueError:
+                raw_chg = 0
+                raw_lvl = 1
+            if raw_chg < 0 or raw_lvl < 0:
+                (lvl_lo, lvl_hi), (chg_lo, chg_hi) = calculate_dynamic_charged_skill_range(raw_chg, raw_lvl)
+                level = str(lvl_lo) if lvl_lo == lvl_hi else f"{lvl_lo}-{lvl_hi}"
+                charges = str(chg_lo) if chg_lo == chg_hi else f"{chg_lo}-{chg_hi}"
             pos_text = self._substitute_positional(fmt_string, (level, skill_name, charges, charges))
             if pos_text is not None:
                 text = pos_text

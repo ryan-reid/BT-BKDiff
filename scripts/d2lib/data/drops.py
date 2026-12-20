@@ -74,6 +74,7 @@ class DropQualityItemRecord:
     level_req: str
     disabled: bool
     spawnable: bool
+    has_props: bool = True
 
 
 @dataclass(frozen=True)
@@ -163,6 +164,16 @@ def load_drops_tables(repo: Optional[D2RepositoryProtocol]) -> DropsTablesRecord
             index_name = str(row.get("index", "") or "").strip()
             base_code = str(row.get(base_col, "") or "").strip()
             fallback_name = index_name or str(row.get("*ItemName", "") or base_code).strip()
+            spawnable = (
+                str(row.get("spawnable", "") or "").strip() == "1"
+                if "spawnable" in row
+                else True
+            )
+            has_prop_cols = any(f"prop{i}" in row for i in range(1, 13))
+            has_props = (not has_prop_cols) or any(
+                str(row.get(f"prop{i}", "") or "").strip() not in ("", "xxx", "0")
+                for i in range(1, 13)
+            )
             quality_items.append(
                 DropQualityItemRecord(
                     quality=quality,
@@ -173,7 +184,8 @@ def load_drops_tables(repo: Optional[D2RepositoryProtocol]) -> DropsTablesRecord
                     level=str(row.get("lvl", "") or "").strip(),
                     level_req=str(row.get("lvl req", "") or "").strip(),
                     disabled=str(row.get("disabled", "") or "").strip() in {"1", "true", "TRUE"},
-                    spawnable=str(row.get("spawnable", "1") or "1").strip() != "0",
+                    spawnable=spawnable,
+                    has_props=has_props,
                 )
             )
 
