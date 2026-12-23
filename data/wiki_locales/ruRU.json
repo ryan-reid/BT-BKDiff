@@ -901,5 +901,6 @@
   "nav.bestiary": "Бестиарий",
   "home.portal.bestiary_desc": "Характеристики монстров по сложностям, здоровье в аду и иммунитеты.",
   "home.portal.bestiary_count": "{count} монстров",
-  "drop_sources.item_group_label": "{type} (уровень предмета {min}-{max})"
+  "drop_sources.item_group_label": "{type} (уровень предмета {min}-{max})",
+  "common.show_more": "Показать ещё (осталось {count})"
 }

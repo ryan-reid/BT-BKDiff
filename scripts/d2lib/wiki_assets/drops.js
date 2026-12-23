@@ -15,6 +15,8 @@
     createStringsLoader: createCommonStringsLoader,
     columnLabels,
     labelledCell,
+    renderInPages,
+    canRenderInPages,
   } = globalThis.WikiCommon;
 
   const readInlineStrings = () => readInlineJson("#drops-strings");
@@ -146,7 +148,7 @@
     });
   }
 
-  function renderSources(tbodyEl, payload, stringsMap, query) {
+  function renderSources(tbodyEl, payload, stringsMap, query, renderOpts = {}) {
     const rows = Array.isArray(payload && payload.rows) ? payload.rows : [];
     const normQuery = normalizeText(query);
 
@@ -197,7 +199,7 @@
 
     const labels = columnLabels(tbodyEl);
     const td = (i) => labelledCell(labels, i);
-    tbodyEl.innerHTML = prepared.map(({ row, entries, sources }) => {
+    const rowHtml = ({ row, entries, sources }) => {
       const metaParts = [];
       if (row.group) metaParts.push(escapeHtml(tUi("drop_sources.group_prefix", "Group {group}", { group: row.group })));
       if (row.level) metaParts.push(escapeHtml(tUi("drop_sources.level_prefix", "Level {level}", { level: row.level })));
@@ -256,7 +258,17 @@
           + `${td(3)}${sourcesHtml}</td>`
           + `</tr>`
       );
-    }).join("");
+    };
+    // 1,600+ treasure classes: build and insert rows a page at a time on the real page.
+    if (renderOpts.pageSize && canRenderInPages(tbodyEl)) {
+      renderInPages(tbodyEl, "", prepared.map((item) => ({ render: () => rowHtml(item) })), {
+        pageSize: renderOpts.pageSize,
+        moreLabel: renderOpts.moreLabel,
+        rowColspan: 4,
+      });
+    } else {
+      tbodyEl.innerHTML = prepared.map(rowHtml).join("");
+    }
   }
 
   async function initWeights() {
@@ -391,7 +403,10 @@
 
     function paint() {
       if (!cachedData) return;
-      renderSources(tbody, cachedData, activeStrings, searchInput ? searchInput.value : "");
+      renderSources(tbody, cachedData, activeStrings, searchInput ? searchInput.value : "", {
+        pageSize: 60,
+        moreLabel: (left) => tUi("common.show_more", "Show more ({count} left)", { count: left }),
+      });
     }
 
     async function refreshForLocale(locale) {

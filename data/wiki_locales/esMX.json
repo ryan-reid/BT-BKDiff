@@ -901,5 +901,6 @@
   "nav.bestiary": "Bestiario",
   "home.portal.bestiary_desc": "Estadísticas de monstruos por dificultad, vida en Infierno e inmunidades.",
   "home.portal.bestiary_count": "{count} monstruos",
-  "drop_sources.item_group_label": "{type} (nivel de objeto {min}-{max})"
+  "drop_sources.item_group_label": "{type} (nivel de objeto {min}-{max})",
+  "common.show_more": "Mostrar más (quedan {count})"
 }

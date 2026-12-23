@@ -901,5 +901,6 @@
   "nav.bestiary": "Bestiarium",
   "home.portal.bestiary_desc": "Monsterwerte über alle Schwierigkeitsgrade, Hölle-TP und Immunitäten.",
   "home.portal.bestiary_count": "{count} Monster",
-  "drop_sources.item_group_label": "{type} (Gegenstandsstufe {min}-{max})"
+  "drop_sources.item_group_label": "{type} (Gegenstandsstufe {min}-{max})",
+  "common.show_more": "Mehr anzeigen ({count} übrig)"
 }

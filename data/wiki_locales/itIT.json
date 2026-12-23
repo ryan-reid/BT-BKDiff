@@ -901,5 +901,6 @@
   "nav.bestiary": "Bestiario",
   "home.portal.bestiary_desc": "Statistiche dei mostri per difficoltà, vita in Inferno e immunità.",
   "home.portal.bestiary_count": "{count} mostri",
-  "drop_sources.item_group_label": "{type} (livello oggetto {min}-{max})"
+  "drop_sources.item_group_label": "{type} (livello oggetto {min}-{max})",
+  "common.show_more": "Mostra altri ({count} rimanenti)"
 }

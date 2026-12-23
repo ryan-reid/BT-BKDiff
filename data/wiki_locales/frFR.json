@@ -901,5 +901,6 @@
   "nav.bestiary": "Bestiaire",
   "home.portal.bestiary_desc": "Statistiques des monstres par difficulté, PV en Enfer et immunités.",
   "home.portal.bestiary_count": "{count} monstres",
-  "drop_sources.item_group_label": "{type} (niveau d'objet {min}-{max})"
+  "drop_sources.item_group_label": "{type} (niveau d'objet {min}-{max})",
+  "common.show_more": "Afficher plus ({count} restants)"
 }

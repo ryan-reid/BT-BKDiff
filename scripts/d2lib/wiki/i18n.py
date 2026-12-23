@@ -116,6 +116,7 @@ JS_UI_KEYS: Tuple[str, ...] = (
     "common.entries_word",
     "common.entries_count",
     "common.items_count",
+    "common.show_more",
     "stat.base_level",
     "stat.level_req",
     "stat.required_level",

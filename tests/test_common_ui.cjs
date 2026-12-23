@@ -146,3 +146,45 @@ test("WikiCommon columnLabels/labelledCell copy header text onto cells for phone
   assert.equal(common.labelledCell(labels, 5), "<td>", "no label past the header");
   assert.deepEqual(Array.from(common.columnLabels({})), [], "detached elements give no labels");
 });
+
+test("WikiCommon renderInPages builds blocks a page at a time and reveals linked blocks", () => {
+  const common = loadCommon();
+  const inserted = [];
+  const section = { hidden: true };
+  const button = { textContent: "", handlers: [], addEventListener(_, fn) { this.handlers.push(fn); } };
+  const more = {
+    hidden: false,
+    querySelector: () => button,
+    insertAdjacentHTML: (pos, html) => inserted.push(["root", html]),
+  };
+  const slot = {
+    insertAdjacentHTML: (pos, html) => inserted.push(["slot", html]),
+    closest: (sel) => (sel === "[hidden]" && section.hidden ? section : null),
+  };
+  const root = {
+    innerHTML: "",
+    querySelector: (sel) => (sel === "[data-wiki-more]" ? more : sel === '[data-slot="a"]' ? slot : null),
+  };
+  let built = 0;
+  const block = (name, slotName) => ({ slot: slotName, render: () => { built += 1; return `<${name}>`; } });
+  const blocks = [block("1", "a"), block("2", "a"), block("3"), block("4"), block("5")];
+
+  common.renderInPages(root, "<shell>", blocks, { pageSize: 2, moreLabel: (left) => `more:${left}` });
+  assert.match(root.innerHTML, /^<shell><div class="wiki-more"/);
+  assert.equal(built, 2, "only the first page is built");
+  assert.deepEqual(inserted, [["slot", "<1><2>"]], "consecutive blocks for one slot go in one insert");
+  assert.equal(section.hidden, false, "a slot's hidden section is revealed when it gets blocks");
+  assert.equal(button.textContent, "more:3");
+
+  button.handlers[0]();
+  assert.equal(built, 4);
+  assert.deepEqual(inserted[1], ["root", "<3><4>"], "unslotted blocks go before the sentinel");
+
+  button.handlers[0]();
+  assert.equal(built, 5);
+  assert.equal(more.hidden, true, "sentinel hides when everything is shown");
+
+  built = 0;
+  common.renderInPages(root, "", blocks, { pageSize: 2, revealIndex: 4 });
+  assert.equal(built, 5, "revealIndex renders through the linked block");
+});
