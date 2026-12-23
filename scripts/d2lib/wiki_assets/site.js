@@ -678,6 +678,7 @@ function createSiteSearch(input, hasPageSearch) {
   const assetRoot = body.dataset.assetRoot || siteRoot;
   const normalize = common.normalizeText || normalizeText;
   const loadNames = common.createStringsLoader(`${assetRoot}assets/locales/search/`);
+  const defaultLocale = (common.defaultLocaleCode && common.defaultLocaleCode()) || "enUS";
   const box = input.closest(".mast-search") || input.parentElement;
   const list = document.createElement("div");
   list.id = "mast-search-results";
@@ -696,14 +697,21 @@ function createSiteSearch(input, hasPageSearch) {
   let entries = [];
   let entriesLocale = "";
   let shown = [];
+  let shownQuery = "";
   let active = -1;
 
   function loadRows() {
     if (!rowsPromise) {
       rowsPromise = fetch(`${siteRoot}data/search-index.json`, { cache: "no-cache" })
-        .then((resp) => (resp && resp.ok ? resp.json() : []))
-        .catch(() => [])
-        .then((data) => { rows = Array.isArray(data) ? data : []; return rows; });
+        .then((resp) => {
+          if (!resp || !resp.ok) throw new Error("search index unavailable");
+          return resp.json();
+        })
+        .then((data) => { rows = Array.isArray(data) ? data : []; return rows; })
+        .catch(() => {
+          rowsPromise = null;  // retry on the next keystroke
+          return [];
+        });
     }
     return rowsPromise;
   }
@@ -711,7 +719,9 @@ function createSiteSearch(input, hasPageSearch) {
   async function ensureEntries() {
     const locale = (common.activeLocaleCode && common.activeLocaleCode()) || body.dataset.locale || "enUS";
     if (entries.length && entriesLocale === locale) return entries;
-    const [indexRows, names] = await Promise.all([loadRows(), loadNames(locale)]);
+    const [indexRows, localeNames] = await Promise.all([loadRows(), loadNames(locale)]);
+    // A locale without a search pack (e.g. ?lang= for a locale this build lacks) uses the default's names.
+    const names = Object.keys(localeNames || {}).length ? localeNames : await loadNames(defaultLocale);
     entries = [];
     const seen = new Set();
     for (const [id, kind, url] of indexRows) {
@@ -768,10 +778,13 @@ function createSiteSearch(input, hasPageSearch) {
   }
 
   let pending = 0;
+  // One CJK character is already a meaningful name ("검", "剣"); Latin needs two.
+  const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
   async function update() {
     const query = normalize(input.value);
-    if (query.length < 2) {
+    if (query.length < 2 && !(query && CJK.test(query))) {
       shown = [];
+      shownQuery = "";
       close();
       return;
     }
@@ -779,6 +792,7 @@ function createSiteSearch(input, hasPageSearch) {
     const all = await ensureEntries();
     if (ticket !== pending) return;
     shown = rankSearchEntries(all, query, SEARCH_RESULT_LIMIT);
+    shownQuery = query;
     render(query);
   }
 
@@ -816,7 +830,8 @@ function createSiteSearch(input, hasPageSearch) {
           return true;
         }
       }
-      if (event.key === "Enter" && shown.length && !hasPageSearch()) {
+      // Results can lag the debounced input: only open the best match if it is for this query.
+      if (event.key === "Enter" && shown.length && shownQuery === normalize(input.value) && !hasPageSearch()) {
         // No page search to hand off to: open the best match.
         event.preventDefault();
         window.location.href = searchEntryHref(shown[0], siteRoot);

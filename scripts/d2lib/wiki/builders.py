@@ -287,7 +287,8 @@ class ItemIconExporter:
             png_bytes = self._icon_png_bytes(item_code, icon_key, quality_family, quality_key, output_key=output_key)
             if not png_bytes:
                 return ""
-            png_bytes = self._fit_icon_png(png_bytes)
+            if self.emit_assets:
+                png_bytes = self._fit_icon_png(png_bytes)
             if self.emit_assets:
                 self.writer.write_bytes(relative_path, png_bytes)
             self._written.add(relative_path)

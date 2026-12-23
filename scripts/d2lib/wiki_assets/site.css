@@ -120,7 +120,7 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 .mast-nav a:hover,
 .nav-menu > summary:hover { color: var(--text); background: var(--surface-2); }
 .mast-nav a.is-active,
-.nav-menu:has(a.is-active) > summary { color: var(--gold-bright); background: rgba(227, 179, 65, 0.09); }
+.nav-menu:not(.locale-menu):has(a.is-active) > summary { color: var(--gold-bright); background: rgba(227, 179, 65, 0.09); }
 
 /* Grouped nav menus (and the language menu): <details> dropdowns, usable without JS. */
 .nav-menu { position: relative; }

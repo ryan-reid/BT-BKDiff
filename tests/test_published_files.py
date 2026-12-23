@@ -4,6 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from d2lib.wiki.published_files import AUDIT_ONLY_DATA_FILES, prune_audit_files
 
 WIKI_DIR = Path(__file__).resolve().parents[1] / "scripts" / "d2lib"
