@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "N20 +10 suaves (Máx. sin.)",
   "skills.table.cap": "Tope",
   "skills.table.formula": "Fórmula",
-  "skills.section.mechanics": "Mecánicas y notas"
+  "skills.section.mechanics": "Mecánicas y notas",
+  "recipes.tab.gifts": "Regalos festivos",
+  "recipes.th_rune": "Runa",
+  "recipes.th_made_from": "Se obtiene de",
+  "recipes.th_breaks_into": "Se descompone en",
+  "recipes.th_gift": "Regalo",
+  "recipes.th_contents": "Contenido",
+  "recipes.search_other_tabs": "No hay resultados en esta pestaña. Resultados en otras pestañas:"
 }

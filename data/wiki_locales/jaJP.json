@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "Lv20 +10 装備スキル (シナジー最大)",
   "skills.table.cap": "上限",
   "skills.table.formula": "計算式",
-  "skills.section.mechanics": "仕様・メモ"
+  "skills.section.mechanics": "仕様・メモ",
+  "recipes.tab.gifts": "ホリデーギフト",
+  "recipes.th_rune": "ルーン",
+  "recipes.th_made_from": "作成元",
+  "recipes.th_breaks_into": "分解先",
+  "recipes.th_gift": "ギフト",
+  "recipes.th_contents": "中身",
+  "recipes.search_other_tabs": "このタブに一致する項目はありません。他のタブの一致:"
 }

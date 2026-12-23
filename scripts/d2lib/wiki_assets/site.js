@@ -573,7 +573,7 @@ function wireMastSearch() {
   }
 
   function pageSearchInput() {
-    return document.querySelector("#page-search, #area-search, #merc-search, #bestiary-search, #bases-search, #items-search, #sets-search, #runewords-search, #misc-search, #drops-search, #classes-search") || document.querySelector("#skill-search");
+    return document.querySelector("#page-search, #area-search, #merc-search, #bestiary-search, #bases-search, #items-search, #sets-search, #runewords-search, #misc-search, #drops-search, #classes-search, #recipes-search") || document.querySelector("#skill-search");
   }
 
   const initialTarget = pageSearchInput();

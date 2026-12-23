@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "20級 +10 技能加成（滿協同）",
   "skills.table.cap": "上限",
   "skills.table.formula": "公式",
-  "skills.section.mechanics": "機制與說明"
+  "skills.section.mechanics": "機制與說明",
+  "recipes.tab.gifts": "節日禮物",
+  "recipes.th_rune": "符文",
+  "recipes.th_made_from": "合成來源",
+  "recipes.th_breaks_into": "分解為",
+  "recipes.th_gift": "禮物",
+  "recipes.th_contents": "內容",
+  "recipes.search_other_tabs": "此分頁中沒有符合項目。其他分頁中的符合項目："
 }

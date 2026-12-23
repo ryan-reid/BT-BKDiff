@@ -908,7 +908,8 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
     font-size: 0.66rem; font-weight: 700; letter-spacing: 0.1em;
     text-transform: uppercase; color: var(--faint);
   }
-  .recipe-table td > * { min-width: 0; }
+  /* Every child goes in the value column so multi-line cells stay beside their label. */
+  .recipe-table td > * { min-width: 0; grid-column: 2; }
   .recipe-variant { padding: 4px 0; }
   .runeword-before-after { grid-template-columns: 1fr; }
   .runeword-table-head:nth-child(2n), .runeword-table-cell:nth-child(2n) { border-right: 0; }
@@ -1175,4 +1176,40 @@ summary.skill-head:hover { background: var(--surface-2); }
   .scale-table thead th { padding: 7px 8px; }
   .scale-table tbody td { padding: 7px 8px; font-size: 0.8rem; }
   .scale-table tbody td:first-child { font-size: 0.82rem; }
+}
+
+/* ── Recipes: tabbed hub ──────────────────────────────────────────────── */
+
+.recipes-search { margin-bottom: 14px; }
+.recipe-tabs {
+  position: sticky; top: 72px; z-index: 20;
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 10px 0; margin-bottom: 18px;
+  background: rgba(12, 10, 7, 0.92); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.recipe-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  background: var(--surface); border: 1px solid var(--line); color: var(--muted);
+  border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 0.86rem; cursor: pointer;
+  white-space: nowrap; text-decoration: none;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.recipe-tab:hover:not(.is-active) { color: var(--text); border-color: var(--line-strong); }
+.recipe-tab.is-active { background: var(--gold-deep); color: #1a1305; border-color: var(--gold-deep); font-weight: 600; }
+.recipe-tab.is-active .filter-count { color: rgba(26,19,5,0.68); }
+.recipe-tab-raw { margin-left: auto; border-style: dashed; }
+.recipe-tab.is-empty:not(.is-active) { opacity: 0.5; }
+.recipe-search-elsewhere { padding: 18px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.recipe-search-elsewhere p { margin: 0 0 14px; color: var(--muted); }
+.recipe-search-elsewhere .recipe-filter-bar { margin: 0; }
+.recipe-result-line { margin-top: 4px; color: var(--q-unique); font-size: 0.88rem; }
+.recipe-step + .recipe-step { margin-top: 4px; }
+.recipe-list-table td:first-child { width: 34%; }
+.recipe-rune-table td:first-child, .recipe-gift-table td:first-child { width: 18%; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  /* The masthead wraps on small screens, so the tab bar scrolls with the page. */
+  .recipe-tabs { position: static; }
+  .recipe-tab-raw { margin-left: 0; }
 }

@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "L20 +10 Soft (Max Syn)",
   "skills.table.cap": "Limit",
   "skills.table.formula": "Formel",
-  "skills.section.mechanics": "Mechaniken & Hinweise"
+  "skills.section.mechanics": "Mechaniken & Hinweise",
+  "recipes.tab.gifts": "Feiertagsgeschenke",
+  "recipes.th_rune": "Rune",
+  "recipes.th_made_from": "Hergestellt aus",
+  "recipes.th_breaks_into": "Zerlegt in",
+  "recipes.th_gift": "Geschenk",
+  "recipes.th_contents": "Inhalt",
+  "recipes.search_other_tabs": "Keine Treffer in diesem Reiter. Treffer in anderen Reitern:"
 }
