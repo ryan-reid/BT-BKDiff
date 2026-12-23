@@ -13,6 +13,7 @@
   <noscript><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=optional" rel="stylesheet"></noscript>
   <script>(function(){try{var d='{{ locale|default("enUS") }}';var q=new URLSearchParams(location.search).get('lang');var s=!q&&typeof localStorage!=='undefined'?localStorage.getItem('wiki.locale'):'';var l=(q||s||'').trim();if(l&&l.toLowerCase()!==d.toLowerCase()){document.documentElement.classList.add('i18n-pending');setTimeout(function(){document.documentElement.classList.remove('i18n-pending');},350);}}catch(e){}})();</script>
   <link rel="stylesheet" href="{{ asset_root|default(site_root) }}assets/site.css?v=20261223-perf1" />
+{% block head_extra %}{% endblock %}
 </head>
 <body data-site-root="{{ site_root }}" data-asset-root="{{ asset_root|default(site_root) }}" data-new-label="{{ new_label }}" data-old-label="{{ old_label }}" data-locale="{{ locale|default('enUS') }}">
 
@@ -64,7 +65,7 @@
       <details class="nav-menu">
         <summary>{{ locale_slot(t("nav.group.character"), "site-shell.nav.group.character") }}</summary>
         <div class="nav-menu-panel">
-          <a href="{{ site_root }}classes/"{% block nav_classes %}{% endblock %}>{{ locale_slot(t("nav.skills"), "site-shell.nav.skills") }}</a>
+          <a href="{{ site_root }}{{ skills_href }}"{% block nav_classes %}{% endblock %}>{{ locale_slot(t("nav.skills"), "site-shell.nav.skills") }}</a>
           <a href="{{ site_root }}mercenaries/"{% block nav_mercenaries %}{% endblock %}>{{ locale_slot(t("nav.mercenaries"), "site-shell.nav.mercenaries") }}</a>
           <a href="{{ site_root }}mechanics/"{% block nav_mechanics %}{% endblock %}>{{ locale_slot(t("nav.mechanics"), "site-shell.nav.mechanics") }}</a>
         </div>
@@ -108,7 +109,7 @@
       <a href="{{ site_root }}references/automagic/"{{ self.nav_automagic() }}>{{ locale_slot(t("nav.automagic"), "site-shell.tabs.automagic") }}</a>
     </nav>
     <nav class="section-tabs" aria-label="{{ locale_slot(t('nav.group.character'), "site-shell.tabs.group.character") }}">
-      <a href="{{ site_root }}classes/"{{ self.nav_classes() }}>{{ locale_slot(t("nav.skills"), "site-shell.tabs.skills") }}</a>
+      <a href="{{ site_root }}{{ skills_href }}"{{ self.nav_classes() }}>{{ locale_slot(t("nav.skills"), "site-shell.tabs.skills") }}</a>
       <a href="{{ site_root }}mercenaries/"{{ self.nav_mercenaries() }}>{{ locale_slot(t("nav.mercenaries"), "site-shell.tabs.mercenaries") }}</a>
       <a href="{{ site_root }}mechanics/"{{ self.nav_mechanics() }}>{{ locale_slot(t("nav.mechanics"), "site-shell.tabs.mechanics") }}</a>
     </nav>

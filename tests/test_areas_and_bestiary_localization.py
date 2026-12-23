@@ -452,11 +452,17 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
 
             # Big strings packs load once from assets/locales/<section>/ instead of being
             # repeated in every page of the section.
+            # No class landing page: Skills goes to the first class; classes/ forwards there.
+            first_class = sorted(p.parent.name for p in out_dir.glob("classes/*/index.html"))[0]
+            classes_index = (out_dir / "classes" / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'content="0; url=../classes/{first_class}/"', classes_index)
+            self.assertIn(f'href="classes/{first_class}/"', home_html)
+
             for section, page, script_id in (
                 ("recipes", "recipes/index.html", "recipes-strings"),
                 ("references", "references/index.html", "references-strings"),
                 ("items", "items/index.html", "items-strings"),
-                ("skills", "classes/index.html", "skills-strings"),
+                ("skills", f"classes/{first_class}/index.html", "skills-strings"),
             ):
                 html = (out_dir / page).read_text(encoding="utf-8")
                 self.assertIn(f'<script id="{script_id}" type="application/json">{{}}</script>', html, page)

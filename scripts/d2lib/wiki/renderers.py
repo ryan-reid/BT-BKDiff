@@ -181,6 +181,7 @@ class HtmlWikiRenderer:
             t_stat=translator.stat_label,
             locale_slot=locale_slot,
             wiki_i18n_json=catalog,
+            skills_href=site.get("skills_href") or "classes/",
             **page["payload"],
         )
 

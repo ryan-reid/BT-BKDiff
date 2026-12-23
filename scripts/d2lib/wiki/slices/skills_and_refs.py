@@ -592,6 +592,8 @@ class _SkillsAndRefsSlicesMixin:
             }
             for cls in report.classes
         ]
+        if class_nav:
+            self.site["skills_href"] = class_nav[0]["compact_href"]
 
         entries: List[Dict[str, str]] = []
         translator = getattr(self, "_translator", None)

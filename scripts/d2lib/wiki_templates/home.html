@@ -59,7 +59,7 @@
     <p>{{ locale_slot(t("home.portal.bestiary_desc"), "home.portal.bestiary_desc") }}</p>
     <span class="portal-count">{{ locale_slot(t("home.portal.bestiary_count", count=monster_count), "home.portal.bestiary_count") }}</span>
   </a>
-  <a class="portal" href="{{ site_root }}classes/">
+  <a class="portal" href="{{ site_root }}{{ skills_href }}">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-class"/></svg></span>
     <h3>{{ locale_slot(t("nav.skills"), "home.portal.skills_title") }}</h3>
     <p>{{ locale_slot(t("home.portal.skills_desc"), "home.portal.skills_desc") }}</p>
