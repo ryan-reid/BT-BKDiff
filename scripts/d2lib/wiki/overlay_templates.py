@@ -246,7 +246,6 @@ class _TracingCubeAnalyzerService(CubeAnalyzerService):
     def __init__(
         self,
         base_repo: Any,
-        base_retail_repo: Any,
         base_resolver: Any,
         recorder: _TemplateRecorder,
         base_taxonomy: Any,
@@ -254,9 +253,8 @@ class _TracingCubeAnalyzerService(CubeAnalyzerService):
         self._recorder = recorder
         self._base_repo = base_repo
         tracing_repo = _TracingRepo(base_repo, recorder, "bk")
-        tracing_retail = _TracingRepo(base_retail_repo, recorder, "rt") if base_retail_repo is not None else None
         tracing_resolver = _TracingResolver(base_resolver, tracing_repo, recorder, "bk")
-        super().__init__(tracing_repo, tracing_retail, resolver=tracing_resolver)
+        super().__init__(tracing_repo, resolver=tracing_resolver)
         self.taxonomy = _TracingTaxonomy(base_taxonomy, recorder, "bk")
 
     def state_label(self, code: str, value: str = "") -> str:
@@ -305,10 +303,9 @@ class _TracingCubeAnalyzerService(CubeAnalyzerService):
         fb = "Named Uniques" if (not unique_lbl or unique_lbl.lower() == "unique") else unique_lbl
         return self._recorder.record(("named_uniques_label", "bk", fb))
 
-    def _recipe_sort_key(self, recipe: Dict[str, Any]) -> Tuple[int, str, str]:
-        status_rank, desc_lower, recipe_id = super()._recipe_sort_key(recipe)
+    def _recipe_sort_key(self, recipe: Dict[str, Any]) -> Tuple[str, str]:
+        desc_lower, recipe_id = super()._recipe_sort_key(recipe)
         return (
-            status_rank,
             self._recorder.expand_fallbacks(desc_lower).lower(),
             self._recorder.expand_fallbacks(recipe_id),
         )
@@ -392,7 +389,6 @@ def _extract_catalog(
 
 def record_recipes_templates(
     canon_repo: Any,
-    canon_retail: Any,
     bk_resolver: Any,
     bk_taxonomy: Any,
     canon_pages: Mapping[str, Any],
@@ -402,9 +398,9 @@ def record_recipes_templates(
     from d2lib.domain.recipes import align_recipe_strings
 
     recorder = _TemplateRecorder()
-    svc = _TracingCubeAnalyzerService(canon_repo, canon_retail, bk_resolver, recorder, bk_taxonomy)
+    svc = _TracingCubeAnalyzerService(canon_repo, bk_resolver, recorder, bk_taxonomy)
     traced_groups = svc.analyze_all_recipes()
-    traced_raw = svc.analyze_raw_recipes(include_removed=False)
+    traced_raw = svc.analyze_raw_recipes()
     traced_pages = RecipePresentationBuilder(svc, traced_raw, traced_groups).build()
     aligned = align_recipe_strings(canon_pages, traced_pages, canon_groups, traced_groups)
     return _extract_catalog(aligned, recorder)

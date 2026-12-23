@@ -243,7 +243,6 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
 
         recipes_templates = record_recipes_templates(
             self._repo,
-            self._retail_repo,
             self._item_data.resolver,
             self._taxonomy,
             canon_recipe_pages,

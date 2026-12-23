@@ -48,9 +48,9 @@ class _SkillsAndRefsSlicesMixin:
 
         recipes_tables = load_recipes_tables(self._repo)
         canon_repo, canon_retail, canon_item_data, _ = self._canonical_repo_pair()
-        canon_service = CubeAnalyzerService(canon_repo, canon_retail, resolver=canon_item_data.resolver)
+        canon_service = CubeAnalyzerService(canon_repo, resolver=canon_item_data.resolver)
         canon_groups = canon_service.analyze_all_recipes()
-        canon_raw = canon_service.analyze_raw_recipes(include_removed=False)
+        canon_raw = canon_service.analyze_raw_recipes()
         canon_pages = RecipePresentationBuilder(canon_service, canon_raw, canon_groups).build()
         report = normalize_recipes_report(canon_pages, canon_groups, tables=recipes_tables)
         return report, canon_groups, canon_pages
@@ -83,12 +83,12 @@ class _SkillsAndRefsSlicesMixin:
                     canon_groups,
                     canon_pages,
                 )
-            loc_service = CubeAnalyzerService(self._repo, self._retail_repo, resolver=self._item_data.resolver)
+            loc_service = CubeAnalyzerService(self._repo, resolver=self._item_data.resolver)
             loc_groups = loc_service.analyze_all_recipes()
             if shared_bk_overlay is not None and "recipes_bk_raw" in shared_bk_overlay:
                 loc_raw = shared_bk_overlay["recipes_bk_raw"]
             else:
-                loc_raw = loc_service.analyze_raw_recipes(include_removed=False)
+                loc_raw = loc_service.analyze_raw_recipes()
                 if shared_bk_overlay is not None:
                     shared_bk_overlay["recipes_bk_raw"] = loc_raw
             loc_pages = RecipePresentationBuilder(loc_service, loc_raw, loc_groups).build()

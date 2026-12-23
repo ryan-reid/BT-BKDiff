@@ -547,28 +547,29 @@ class TestRecipesServiceMultiLocale(unittest.TestCase):
     def _build_bundle(self, locale: str):
         repo = FrozenRecipeRepo(_frozen_tables(), _locale_strings(locale), locale=locale)
         analyzer = CubeAnalyzerService(repo)
-        raw = analyzer.analyze_raw_recipes(include_removed=False)
+        raw = analyzer.analyze_raw_recipes()
         groups = analyzer.analyze_all_recipes()
         pages = RecipePresentationBuilder(analyzer, raw, groups).build()
         return analyzer, raw, groups, pages
 
-    def test_duplicate_descriptions_match_baseline_by_content_and_get_unique_ids(self):
-        def row(desc, inp, out):
-            return {"description": desc, "enabled": "1", "version": "100", "numinputs": "1", "input 1": inp, "output": out}
+    def test_recipe_ids_are_cubemain_row_indexes(self):
+        def row(desc, inp, out, enabled="1"):
+            return {"description": desc, "enabled": enabled, "version": "100", "numinputs": "1", "input 1": inp, "output": out}
 
         tables = _frozen_tables()
-        retail_tables = _frozen_tables()
-        # Three rows share one description; Retail has two of them, in a different order.
-        tables["cubemain"] = [row("Socket Item", "amu", "useitem"), row("Socket Item", "rin", "useitem"), row("Socket Item", "cm1", "useitem")]
-        retail_tables["cubemain"] = [row("Socket Item", "rin", "useitem"), row("Socket Item", "amu", "useitem"), row("Old Recipe", "amu", "rin")]
-        strings = _locale_strings("enUS")
-        analyzer = CubeAnalyzerService(FrozenRecipeRepo(tables, strings), FrozenRecipeRepo(retail_tables, strings))
+        # Descriptions repeat in cubemain; the game identifies a recipe by its row.
+        tables["cubemain"] = [
+            row("Socket Item", "amu", "useitem"),
+            row("Disabled", "amu", "rin", enabled="0"),
+            row("Socket Item", "rin", "useitem"),
+        ]
+        analyzer = CubeAnalyzerService(FrozenRecipeRepo(tables, _locale_strings("enUS")))
+        recipes = analyzer.analyze_raw_recipes()
+        self.assertEqual([("0", 0), ("2", 2)], [(r["id"], r["row_index"]) for r in recipes])
+        self.assertTrue(all("status" not in r for r in recipes))
 
-        recipes = analyzer.analyze_raw_recipes(include_removed=True)
-        self.assertEqual(
-            [("Socket Item", "unchanged"), ("Socket Item #2", "unchanged"), ("Socket Item #3", "added"), ("Old Recipe", "removed")],
-            [(r["id"], r["status"]) for r in recipes],
-        )
+        pages = RecipePresentationBuilder(analyzer, recipes, analyzer.analyze_all_recipes()).build()
+        self.assertEqual([0, 2], [r["row"] for r in pages["raw"]["rows"]])
 
     def test_cube_op_conditions_follow_d2moo_semantics(self):
         tables = _frozen_tables()
@@ -768,7 +769,7 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
         })
         repo = FrozenRecipeRepo(tables, strings, locale="enUS")
         analyzer = CubeAnalyzerService(repo)
-        raw = analyzer.analyze_raw_recipes(include_removed=False)
+        raw = analyzer.analyze_raw_recipes()
         groups = analyzer.analyze_all_recipes()
         pages = RecipePresentationBuilder(analyzer, raw, groups).build()
 
@@ -862,15 +863,9 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
             # Dye apply & Remove Black
             {"description": "Black", "enabled": "1", "op": "16", "param": "373", "value": "0", "input 1": "tors", "input 2": "db1", "output": "useitem", "mod 1": "state", "mod 1 param": "234", "mod 1 min": "1", "mod 1 max": "1", "mod 2": "dyeblack1", "mod 2 min": "1", "mod 2 max": "1", "mod 3": "dyed1", "mod 3 min": "1", "mod 3 max": "1"},
             {"description": "Remove Black", "enabled": "1", "op": "18", "param": "372", "value": "1", "input 1": "tors", "input 2": "1dr", "output": "useitem", "mod 1": "state", "mod 1 param": "234", "mod 1 min": "-1", "mod 1 max": "-1", "mod 2": "dyeblack1", "mod 2 min": "-1", "mod 2 max": "-1", "mod 3": "dyed1", "mod 3 min": "-1", "mod 3 max": "-1"},
-            # Tempered weapon matching retail blank-enabled row (should be 'added', not 'modified')
+            # Tempered weapon with several output mods
             {"description": "Tempered Weapon", "enabled": "1", "input 1": "weap,tmp", "input 2": "r01", "input 3": "gcv", "output": "useitem", "mod 1": "levelreq", "mod 1 min": "2", "mod 1 max": "2", "mod 2": "att", "mod 2 min": "30", "mod 2 max": "50"},
         ]
-        retail_tables = {
-            "cubemain": [
-                {"description": "Tempered Weapon", "enabled": "", "input 1": "weap,tmp", "output": "useitem"},
-                {"description": "Removed Retail", "enabled": "1", "input 1": "amu", "output": "rin"},
-            ]
-        }
         strings = dict(_locale_strings("enUS"))
         strings.update({
             "LootFilterTemperedRarity": "Tempered",
@@ -888,14 +883,13 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
             "ModState": "Grants State:",
         })
         repo = FrozenRecipeRepo(tables, strings, locale="enUS")
-        retail_repo = FrozenRecipeRepo(retail_tables, strings, locale="enUS")
-        analyzer = CubeAnalyzerService(repo, retail_repo)
-        raw_inc_removed = analyzer.analyze_raw_recipes(include_removed=True)
+        analyzer = CubeAnalyzerService(repo)
+        raw = analyzer.analyze_raw_recipes()
         groups = analyzer.analyze_all_recipes()
-        pages = RecipePresentationBuilder(analyzer, raw_inc_removed, groups).build()
+        pages = RecipePresentationBuilder(analyzer, raw, groups).build()
 
         # No [Extra: anywhere in raw outputs or pierce results
-        for r in raw_inc_removed:
+        for r in raw:
             self.assertFalse(any("[Extra:" in out for out in r["outputs"]), r)
 
         # Larzuk split into 3 distinct tiers (6, 1-2, 1)
@@ -915,7 +909,7 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
         self.assertNotIn("[Extra:", pierce_rows[0]["result"])
 
         # Arrows op=3 Level requirement, Remove Black vs Black, Tempered Weapon multi-mod
-        raw_by_desc = {r["description"]: r for r in raw_inc_removed}
+        raw_by_desc = {r["description"]: r for r in raw}
         self.assertIn("Requires: Character Level 40+", raw_by_desc["Arrows 40"]["inputs"])
         self.assertIn("Socketed (3)", raw_by_desc["Arrows 40"]["outputs"][0])
         self.assertEqual(["Armor (Not Dyed)", "Dyed: Black"], raw_by_desc["Black"]["inputs"])
@@ -925,11 +919,9 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
         self.assertIn("Required Level: 2", raw_by_desc["Tempered Weapon"]["outputs"][0])
         self.assertIn("+30-50 to Attack Rating", raw_by_desc["Tempered Weapon"]["outputs"][0])
 
-        # Retail blank enabled='' is excluded so BK Tempered Weapon is 'added', and raw_page excludes 'Removed Retail'
-        self.assertEqual("added", raw_by_desc["Tempered Weapon"]["status"])
+        # A blank enabled cell is disabled; the raw page lists every enabled row.
         self.assertFalse(CubeAnalyzerService._is_enabled_recipe_row({"description": "x", "enabled": "", "input 1": "amu", "output": "rin"}))
         raw_descs = [r["description"] for r in pages["raw"]["rows"]]
-        self.assertNotIn("Removed Retail", raw_descs)
         self.assertEqual(15, len(raw_descs))
 
     def test_holiday_gift_recipes_group_label_and_sort_numerically(self):
@@ -950,7 +942,7 @@ class TestRecipesBugFixesBatch3(unittest.TestCase):
         repo = FrozenRecipeRepo(tables, strings, locale="enUS")
         analyzer = CubeAnalyzerService(repo)
         groups = analyzer.analyze_all_recipes()
-        raw = analyzer.analyze_raw_recipes(include_removed=False)
+        raw = analyzer.analyze_raw_recipes()
         pages = RecipePresentationBuilder(analyzer, raw, groups).build()
 
         gift_group = next(g for g in groups if g["id"] == "holiday-gifts")
