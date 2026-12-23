@@ -2,6 +2,8 @@
    locale-neutral data/items.json, data/sets.json, and data/runewords.json +
    assets/locales/items/{locale}.json + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -664,7 +666,7 @@
         if (resultCount) resultCount.textContent = String(visible);
       };
 
-      if (searchInput) searchInput.addEventListener("input", applyRender);
+      onSearchInput(searchInput, applyRender);
       familyCheckboxes.forEach((cb) => cb.addEventListener("change", applyRender));
       if (groupSelect) {
         groupSelect.addEventListener("change", () => {
@@ -693,7 +695,7 @@
       applyRender = () => {
         renderSetsIndex(setsRoot, payload, currentStrings, searchInput ? searchInput.value : "", oldLabel, newLabel);
       };
-      if (searchInput) searchInput.addEventListener("input", applyRender);
+      onSearchInput(searchInput, applyRender);
     } else if (rwRoot) {
       const searchInput = document.querySelector("#runewords-search");
       const prefixInput = document.querySelector("#runeword-prefix-filter");
@@ -759,7 +761,7 @@
       };
 
       [searchInput, prefixInput, baseSelect].filter(Boolean).forEach((ctrl) => {
-        ctrl.addEventListener("input", applyRender);
+        onSearchInput(ctrl, applyRender);
         ctrl.addEventListener("change", applyRender);
       });
       runeButtons.forEach((button) => {

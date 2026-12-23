@@ -206,7 +206,28 @@
     return highlighted;
   }
 
+  // Text and search fields re-render once typing pauses instead of on every key;
+  // selects, checkboxes and sliders stay immediate.
+  function debounce(fn, wait = 150) {
+    let timer = null;
+    return function debounced(...args) {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn.apply(this, args);
+      }, wait);
+    };
+  }
+
+  function onSearchInput(el, handler, wait = 150) {
+    if (!el || typeof el.addEventListener !== "function") return;
+    const type = String(el.type || "").toLowerCase();
+    el.addEventListener("input", type === "search" || type === "text" ? debounce(handler, wait) : handler);
+  }
+
   const api = {
+    debounce,
+    onSearchInput,
     escapeHtml,
     normalizeText,
     readInlineJson,

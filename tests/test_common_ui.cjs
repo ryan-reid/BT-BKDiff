@@ -102,3 +102,34 @@ test("WikiCommon createStringsLoader caches inline bootstrap and fetched locale 
   assert.deepEqual(JSON.parse(JSON.stringify(a)), { key1: "Un" });
   assert.deepEqual(JSON.parse(JSON.stringify(b)), { key1: "Un" });
 });
+
+test("WikiCommon onSearchInput debounces text/search fields but not selects", () => {
+  const timers = [];
+  const common = loadCommon({
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length - 1; },
+    clearTimeout: (id) => { if (timers[id]) timers[id].live = false; },
+  });
+  const field = (type) => {
+    const el = { type, listeners: [], addEventListener(name, fn) { this.listeners.push([name, fn]); } };
+    el.fire = () => el.listeners.forEach(([, fn]) => fn({ type: "input" }));
+    return el;
+  };
+  const runDue = () => timers.filter((t) => t.live).forEach((t) => { t.live = false; t.fn(); });
+
+  let searches = 0;
+  const search = field("search");
+  common.onSearchInput(search, () => { searches += 1; });
+  search.fire(); search.fire(); search.fire();
+  assert.equal(searches, 0, "nothing runs while typing");
+  runDue();
+  assert.equal(searches, 1, "one render after typing pauses");
+  assert.equal(timers[0].ms, 150);
+
+  let selects = 0;
+  const select = field("select-one");
+  common.onSearchInput(select, () => { selects += 1; });
+  select.fire();
+  assert.equal(selects, 1, "selects stay immediate");
+
+  common.onSearchInput(null, () => {});  // missing elements are ignored
+});

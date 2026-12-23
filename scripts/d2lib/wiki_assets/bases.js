@@ -1,6 +1,8 @@
 /* Client-side Presentation renderer for Base Items: consumes locale-neutral
    data/bases.json + per-locale string maps + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const STAT_LABELS = {
     defense: ["stat.defense", "Def"],
     one_hand_damage: ["stat.one_hand_damage", "One-Hand Damage"],
@@ -474,7 +476,7 @@
     [searchInput, groupSelect, categorySelect, lootSelect, classSelect, tierSelect, speedSelect, minSocketsSelect, rollInput, twoHandedCheckbox]
       .filter(Boolean)
       .forEach((control) => {
-        control.addEventListener("input", applyRender);
+        onSearchInput(control, applyRender);
         control.addEventListener("change", applyRender);
       });
 

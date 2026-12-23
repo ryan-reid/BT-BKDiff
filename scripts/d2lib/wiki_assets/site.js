@@ -1,3 +1,13 @@
+// Debounced for text/search fields via WikiCommon when it's loaded; plain listener otherwise.
+function siteSearchInput(el, handler) {
+  const common = globalThis.WikiCommon;
+  if (common && typeof common.onSearchInput === "function") {
+    common.onSearchInput(el, handler);
+  } else if (el) {
+    el.addEventListener("input", handler);
+  }
+}
+
 const _WIKI_I18N = (() => {
   try {
     const el = typeof document !== "undefined" && typeof document.querySelector === "function"
@@ -401,7 +411,7 @@ function wireStaticSearch() {
   }
 
   filterControls.forEach((control) => control.addEventListener("change", updateSearch));
-  searchInput.addEventListener("input", updateSearch);
+  siteSearchInput(searchInput, updateSearch);
   if (typeof document.addEventListener === "function") {
     document.addEventListener("wiki:localechange", () => {
       if (emptyMessage) {
@@ -539,7 +549,7 @@ function wireRunewordFilters() {
   [searchInput, prefixInput, baseSelect]
     .filter(Boolean)
     .forEach((control) => {
-      control.addEventListener("input", applyFilters);
+      siteSearchInput(control, applyFilters);
       control.addEventListener("change", applyFilters);
     });
   runeButtons.forEach((button) => {
@@ -758,7 +768,7 @@ function wireBaseFilters() {
   [searchInput, groupSelect, categorySelect, lootSelect, classSelect, tierSelect, speedSelect, minSocketsSelect, rollInput, twoHandedCheckbox]
     .filter(Boolean)
     .forEach((control) => {
-      control.addEventListener("input", applyFilters);
+      siteSearchInput(control, applyFilters);
       control.addEventListener("change", applyFilters);
     });
   if (typeof document.addEventListener === "function") {
@@ -888,7 +898,7 @@ async function wireAreaIndex() {
 
   [searchInput, actSelect, minLevelSelect, sortSelect, ...avoidCheckboxes]
     .filter(Boolean)
-    .forEach((control) => control.addEventListener("input", applyFilters));
+    .forEach((control) => siteSearchInput(control, applyFilters));
   [actSelect, minLevelSelect, sortSelect, ...avoidCheckboxes]
     .filter(Boolean)
     .forEach((control) => control.addEventListener("change", applyFilters));
@@ -1018,7 +1028,7 @@ async function wireItemIndex() {
         mastSearch.value = initialQuery;
       }
     }
-    searchInput.addEventListener("input", updateFilters);
+    siteSearchInput(searchInput, updateFilters);
   }
   familyCheckboxes.forEach((cb) => cb.addEventListener("change", updateFilters));
   changesOnly?.addEventListener("change", updateFilters);

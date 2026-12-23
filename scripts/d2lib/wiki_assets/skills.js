@@ -2,6 +2,8 @@
    Supports both the 3-layer client-side JSON + locale pack architecture (#classes-root /
    #skills-root[data-skills-url]) and legacy SSR progressive enhancement. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -520,7 +522,7 @@
       if (emptyEl) emptyEl.hidden = visible !== 0;
     }
 
-    search?.addEventListener("input", apply);
+    onSearchInput(search, apply);
     status?.addEventListener("change", apply);
     procSplash?.addEventListener("change", apply);
     procStriking?.addEventListener("change", apply);
@@ -592,7 +594,7 @@
       applyRender = () => {
         renderClassesIndex(classesRoot, payload, currentStrings, searchInput ? searchInput.value : "");
       };
-      if (searchInput) searchInput.addEventListener("input", applyRender);
+      onSearchInput(searchInput, applyRender);
     } else if (skillsRoot) {
       const explorer = document.querySelector("[data-skill-explorer]") || document;
       wireHeaderOffset(explorer);
@@ -669,13 +671,13 @@
         syncToggleLabel();
       };
 
-      search?.addEventListener("input", applyRender);
+      onSearchInput(search, applyRender);
       status?.addEventListener("change", applyRender);
       procSplash?.addEventListener("change", applyRender);
       procStriking?.addEventListener("change", applyRender);
       procAttack?.addEventListener("change", applyRender);
       procKill?.addEventListener("change", applyRender);
-      damageControls?.addEventListener("input", applyRender);
+      onSearchInput(damageControls, applyRender);
       damageControls?.addEventListener("change", applyRender);
 
       toggleAllBtn?.addEventListener("click", () => {

@@ -2,6 +2,8 @@
    locale-neutral data/misc.json and data/gems-runes.json + per-locale string
    maps + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -407,7 +409,7 @@
     }
 
     if (searchInput && typeof searchInput.addEventListener === "function") {
-      searchInput.addEventListener("input", paint);
+      onSearchInput(searchInput, paint);
       searchInput.addEventListener("search", paint);
     }
 

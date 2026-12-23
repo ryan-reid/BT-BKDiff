@@ -4,6 +4,8 @@
    Supports live filtering and in-place wiki:localechange swaps without re-fetching
    data/references.json. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -496,7 +498,7 @@
     }
 
     if (searchInput) {
-      searchInput.addEventListener("input", () => {
+      onSearchInput(searchInput, () => {
         state.query = searchInput.value;
         renderNow(activeLocaleCode());
       });
