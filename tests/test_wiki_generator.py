@@ -1398,7 +1398,7 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertEqual(1, len(items_data["families"]["runeword"]))
         self.assertIn(".item-drop-level", site_css)
         self.assertIn(".inline-stat-link", site_css)
-        self.assertIn("scroll-margin-top: 118px", site_css)
+        self.assertIn("scroll-margin-top: calc(var(--mast-h, 72px) + 46px)", site_css)
         self.assertNotIn("is-focused-piece", site_css)
         self.assertNotIn("is-focused-set", site_css)
         self.assertNotIn("scrollSetPieceHashIntoView", site_js)

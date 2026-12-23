@@ -905,7 +905,6 @@
   "common.show_more": "さらに表示（残り {count} 件）",
   "nav.group.character": "キャラクター",
   "nav.group.world": "ワールド",
-  "nav.group.reference": "リファレンス",
   "search.recipes_for": "レシピで「{query}」を検索",
   "search.results_label": "検索結果"
 }

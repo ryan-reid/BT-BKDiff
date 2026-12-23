@@ -905,7 +905,6 @@
   "common.show_more": "Pokaż więcej (pozostało {count})",
   "nav.group.character": "Postać",
   "nav.group.world": "Świat",
-  "nav.group.reference": "Informacje",
   "search.recipes_for": "Szukaj „{query}” w recepturach",
   "search.results_label": "Wyniki wyszukiwania"
 }

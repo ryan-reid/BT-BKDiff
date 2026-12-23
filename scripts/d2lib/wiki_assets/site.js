@@ -1427,3 +1427,30 @@ function wireNavMenus() {
   });
 }
 wireNavMenus();
+
+// Sticky offsets (filters, tooltips, recipe tabs, anchor scrolling) follow the
+// masthead's real height, which grows when the section tabs show.
+function trackMastheadHeight() {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+  const header = document.querySelector(".masthead");
+  const root = document.documentElement;
+  if (!header || !root || !root.style || typeof getComputedStyle !== "function") return;
+  const update = () => {
+    const sticky = ["sticky", "fixed"].includes(getComputedStyle(header).position);
+    root.style.setProperty("--mast-h", `${sticky ? Math.round(header.getBoundingClientRect().height) : 0}px`);
+  };
+  update();
+  if (typeof ResizeObserver === "function") new ResizeObserver(update).observe(header);
+  else if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("resize", update);
+}
+trackMastheadHeight();
+
+// On narrow screens the section tabs scroll sideways: start with the current page's tab in view.
+function centerActiveSectionTab() {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
+  const tab = document.querySelector(".section-tabs a.is-active");
+  const row = tab && tab.parentElement;
+  if (!row || row.scrollWidth <= row.clientWidth) return;
+  row.scrollLeft = Math.max(0, tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2);
+}
+centerActiveSectionTab();

@@ -905,7 +905,6 @@
   "common.show_more": "顯示更多（剩餘 {count} 項）",
   "nav.group.character": "角色",
   "nav.group.world": "世界",
-  "nav.group.reference": "參考",
   "search.recipes_for": "在配方中搜尋「{query}」",
   "search.results_label": "搜尋結果"
 }

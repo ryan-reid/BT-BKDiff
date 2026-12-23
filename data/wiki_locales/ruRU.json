@@ -905,7 +905,6 @@
   "common.show_more": "Показать ещё (осталось {count})",
   "nav.group.character": "Персонаж",
   "nav.group.world": "Мир",
-  "nav.group.reference": "Справочник",
   "search.recipes_for": "Искать «{query}» в рецептах",
   "search.results_label": "Результаты поиска"
 }

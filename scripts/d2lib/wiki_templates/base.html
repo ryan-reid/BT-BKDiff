@@ -52,11 +52,13 @@
         <summary>{{ locale_slot(t("nav.items"), "site-shell.nav.group.items") }}</summary>
         <div class="nav-menu-panel">
           <a href="{{ site_root }}items/"{% block nav_items %}{% endblock %}>{{ locale_slot(t("items.page_title"), "site-shell.nav.items") }}</a>
-          <a href="{{ site_root }}runewords/"{% block nav_runewords %}{% endblock %}>{{ locale_slot(t("nav.runewords"), "site-shell.nav.runewords") }}</a>
           <a href="{{ site_root }}sets/"{% block nav_sets %}{% endblock %}>{{ locale_slot(t("nav.sets"), "site-shell.nav.sets") }}</a>
+          <a href="{{ site_root }}runewords/"{% block nav_runewords %}{% endblock %}>{{ locale_slot(t("nav.runewords"), "site-shell.nav.runewords") }}</a>
           <a href="{{ site_root }}bases/"{% block nav_bases %}{% endblock %}>{{ locale_slot(t("nav.bases"), "site-shell.nav.bases") }}</a>
           <a href="{{ site_root }}gems-runes/"{% block nav_gems %}{% endblock %}>{{ locale_slot(t("nav.gems_runes"), "site-shell.nav.gems_runes") }}</a>
           <a href="{{ site_root }}misc/"{% block nav_misc %}{% endblock %}>{{ locale_slot(t("nav.misc"), "site-shell.nav.misc") }}</a>
+          <a href="{{ site_root }}references/affixes/"{% block nav_affixes %}{% endblock %}>{{ locale_slot(t("nav.affixes"), "site-shell.nav.affixes") }}</a>
+          <a href="{{ site_root }}references/automagic/"{% block nav_automagic %}{% endblock %}>{{ locale_slot(t("nav.automagic"), "site-shell.nav.automagic") }}</a>
         </div>
       </details>
       <details class="nav-menu">
@@ -76,14 +78,6 @@
         </div>
       </details>
       <a class="nav-top" href="{{ site_root }}recipes/"{% block nav_recipes %}{% endblock %}>{{ locale_slot(t("nav.recipes"), "site-shell.nav.recipes") }}</a>
-      <details class="nav-menu">
-        <summary>{{ locale_slot(t("nav.group.reference"), "site-shell.nav.group.reference") }}</summary>
-        <div class="nav-menu-panel">
-          <a href="{{ site_root }}references/affixes/"{% block nav_affixes %}{% endblock %}>{{ locale_slot(t("nav.affixes"), "site-shell.nav.affixes") }}</a>
-          <a href="{{ site_root }}references/automagic/"{% block nav_automagic %}{% endblock %}>{{ locale_slot(t("nav.automagic"), "site-shell.nav.automagic") }}</a>
-          <a href="{{ site_root }}reports/"{% block nav_reports %}{% endblock %}>{{ locale_slot(t("nav.reports"), "site-shell.nav.reports") }}</a>
-        </div>
-      </details>
     </nav>
     <label class="mast-search">
       <svg aria-hidden="true"><use href="#i-search"/></svg>
@@ -99,6 +93,30 @@
       </nav>
     </details>
     {% endif %}
+  </div>
+  {# Sibling pages of the current section, one click apart. All groups render on every page so
+     each page has the same locale slots; site.css shows only the group with the active link. #}
+  <div class="section-tabs-bar">
+    <nav class="section-tabs" aria-label="{{ locale_slot(t('nav.items'), "site-shell.tabs.group.items") }}">
+      <a href="{{ site_root }}items/"{{ self.nav_items() }}>{{ locale_slot(t("items.page_title"), "site-shell.tabs.items") }}</a>
+      <a href="{{ site_root }}sets/"{{ self.nav_sets() }}>{{ locale_slot(t("nav.sets"), "site-shell.tabs.sets") }}</a>
+      <a href="{{ site_root }}runewords/"{{ self.nav_runewords() }}>{{ locale_slot(t("nav.runewords"), "site-shell.tabs.runewords") }}</a>
+      <a href="{{ site_root }}bases/"{{ self.nav_bases() }}>{{ locale_slot(t("nav.bases"), "site-shell.tabs.bases") }}</a>
+      <a href="{{ site_root }}gems-runes/"{{ self.nav_gems() }}>{{ locale_slot(t("nav.gems_runes"), "site-shell.tabs.gems_runes") }}</a>
+      <a href="{{ site_root }}misc/"{{ self.nav_misc() }}>{{ locale_slot(t("nav.misc"), "site-shell.tabs.misc") }}</a>
+      <a href="{{ site_root }}references/affixes/"{{ self.nav_affixes() }}>{{ locale_slot(t("nav.affixes"), "site-shell.tabs.affixes") }}</a>
+      <a href="{{ site_root }}references/automagic/"{{ self.nav_automagic() }}>{{ locale_slot(t("nav.automagic"), "site-shell.tabs.automagic") }}</a>
+    </nav>
+    <nav class="section-tabs" aria-label="{{ locale_slot(t('nav.group.character'), "site-shell.tabs.group.character") }}">
+      <a href="{{ site_root }}classes/"{{ self.nav_classes() }}>{{ locale_slot(t("nav.skills"), "site-shell.tabs.skills") }}</a>
+      <a href="{{ site_root }}mercenaries/"{{ self.nav_mercenaries() }}>{{ locale_slot(t("nav.mercenaries"), "site-shell.tabs.mercenaries") }}</a>
+      <a href="{{ site_root }}mechanics/"{{ self.nav_mechanics() }}>{{ locale_slot(t("nav.mechanics"), "site-shell.tabs.mechanics") }}</a>
+    </nav>
+    <nav class="section-tabs" aria-label="{{ locale_slot(t('nav.group.world'), "site-shell.tabs.group.world") }}">
+      <a href="{{ site_root }}areas/"{{ self.nav_areas() }}>{{ locale_slot(t("nav.areas"), "site-shell.tabs.areas") }}</a>
+      <a href="{{ site_root }}bestiary/"{{ self.nav_bestiary() }}>{{ locale_slot(t("nav.bestiary"), "site-shell.tabs.bestiary") }}</a>
+      <a href="{{ site_root }}drops/"{{ self.nav_drops() }}>{{ locale_slot(t("nav.drops"), "site-shell.tabs.drops") }}</a>
+    </nav>
   </div>
 </header>
 

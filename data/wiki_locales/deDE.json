@@ -905,7 +905,6 @@
   "common.show_more": "Mehr anzeigen ({count} übrig)",
   "nav.group.character": "Charakter",
   "nav.group.world": "Welt",
-  "nav.group.reference": "Referenz",
   "search.recipes_for": "Rezepte nach „{query}“ durchsuchen",
   "search.results_label": "Suchergebnisse"
 }

@@ -170,6 +170,21 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 .mast-result-recipes { color: var(--muted) !important; border-top: 1px solid var(--line); margin-top: 4px; border-radius: 0 0 6px 6px; }
 @media (min-width: 641px) { .mast-results { left: auto; width: max(100%, 340px); } }
 
+/* Section tabs: the current page's sibling pages (Items / Sets / Runewords ...), under the header. */
+.section-tabs-bar { border-top: 1px solid var(--line); }
+.section-tabs-bar:not(:has(a.is-active)),
+.section-tabs:not(:has(a.is-active)) { display: none; }
+.section-tabs {
+  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin;
+  width: min(var(--shell), calc(100% - 32px)); margin: 0 auto; padding: 6px 0;
+}
+.section-tabs a {
+  flex: none; padding: 7px 12px; border-radius: 7px; white-space: nowrap;
+  font-size: 0.84rem; color: var(--muted); transition: color 0.16s, background 0.16s;
+}
+.section-tabs a:hover { color: var(--text); background: var(--surface-2); }
+.section-tabs a.is-active { color: var(--gold-bright); background: rgba(227, 179, 65, 0.09); box-shadow: inset 0 -2px 0 var(--gold); }
+
 /* legacy header elements — hidden, replaced by masthead */
 .site-header, .brand-bar, .brand-copy, .site-nav { display: none; }
 
@@ -302,7 +317,7 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 /* ── Filter sidebar layout ─────────────────────────────────────────────── */
 
 .index-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 26px; align-items: start; padding-bottom: 48px; }
-.filters { position: sticky; top: 88px; display: grid; gap: 16px; }
+.filters { position: sticky; top: calc(var(--mast-h, 72px) + 16px); display: grid; gap: 16px; }
 .item-index-toolbar { display: grid; gap: 12px; }
 .item-index-toolbar .results-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .item-filter-controls { display: grid; gap: 16px; }
@@ -429,7 +444,7 @@ code { font-family: var(--font-mono); font-size: 0.88em; background: var(--surfa
 /* ── D2 Tooltip ─────────────────────────────────────────────────────────── */
 
 .tooltip {
-  position: sticky; top: 80px;
+  position: sticky; top: calc(var(--mast-h, 72px) + 8px);
   background: rgba(6, 5, 3, 0.88); border: 1px solid var(--line-strong);
   border-radius: var(--radius); box-shadow: var(--shadow), inset 0 0 40px rgba(0,0,0,0.5);
   padding: 20px 18px; text-align: center;
@@ -537,7 +552,7 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 
 .recipe-layout { display: grid; grid-template-columns: 218px minmax(0, 1fr); gap: 26px; align-items: start; padding-bottom: 56px; }
 .recipe-filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: -8px 0 20px; }
-.recipe-nav { position: sticky; top: 88px; display: grid; gap: 3px; }
+.recipe-nav { position: sticky; top: calc(var(--mast-h, 72px) + 16px); display: grid; gap: 3px; }
 .recipe-nav a {
   display: flex; align-items: center; justify-content: space-between;
   padding: 9px 13px; border-radius: 8px; font-size: 0.88rem; color: var(--muted);
@@ -732,7 +747,7 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 .set-block {
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); overflow: hidden;
-  scroll-margin-top: 118px;
+  scroll-margin-top: calc(var(--mast-h, 72px) + 46px);
 }
 .set-header {
   padding: 16px 20px 14px; border-bottom: 1px solid var(--line);
@@ -1252,7 +1267,7 @@ summary.skill-head:hover { background: var(--surface-2); }
 
 .recipes-search { margin-bottom: 14px; }
 .recipe-tabs {
-  position: sticky; top: 72px; z-index: 20;
+  position: sticky; top: var(--mast-h, 72px); z-index: 20;
   display: flex; flex-wrap: wrap; gap: 6px;
   padding: 10px 0; margin-bottom: 18px;
   background: rgba(12, 10, 7, 0.92); backdrop-filter: blur(10px);
