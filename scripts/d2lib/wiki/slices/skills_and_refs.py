@@ -575,6 +575,7 @@ class _SkillsAndRefsSlicesMixin:
 
         if emit_data_files:
             self.writer.write_text("data/skills.json", json.dumps(payload, indent=2))
+            self._search_payloads["skills"] = payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/skills/{self.locale}.json",

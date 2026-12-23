@@ -144,6 +144,7 @@ class _WorldSlicesMixin:
 
         if emit_data_files:
             self.writer.write_text("data/bestiary.json", json.dumps(payload, indent=2))
+            self._search_payloads["bestiary"] = payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/bestiary/{self.locale}.json",
@@ -212,6 +213,7 @@ class _WorldSlicesMixin:
 
         if emit_data_files:
             self.writer.write_text("data/areas.json", json.dumps(payload, indent=2))
+            self._search_payloads["areas"] = payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/areas/{self.locale}.json",

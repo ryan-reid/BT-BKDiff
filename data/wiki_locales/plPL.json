@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "Statystyki potworów na każdym poziomie trudności, życie w Piekle i odporności.",
   "home.portal.bestiary_count": "{count} potworów",
   "drop_sources.item_group_label": "{type} (poziom przedmiotu {min}-{max})",
-  "common.show_more": "Pokaż więcej (pozostało {count})"
+  "common.show_more": "Pokaż więcej (pozostało {count})",
+  "nav.group.character": "Postać",
+  "nav.group.world": "Świat",
+  "nav.group.reference": "Informacje",
+  "search.recipes_for": "Szukaj „{query}” w recepturach",
+  "search.results_label": "Wyniki wyszukiwania"
 }

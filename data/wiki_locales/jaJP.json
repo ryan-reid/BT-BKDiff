@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "難易度ごとのモンスター能力値、ヘルのHP、耐性。",
   "home.portal.bestiary_count": "{count} 体のモンスター",
   "drop_sources.item_group_label": "{type}（アイテムレベル {min}-{max}）",
-  "common.show_more": "さらに表示（残り {count} 件）"
+  "common.show_more": "さらに表示（残り {count} 件）",
+  "nav.group.character": "キャラクター",
+  "nav.group.world": "ワールド",
+  "nav.group.reference": "リファレンス",
+  "search.recipes_for": "レシピで「{query}」を検索",
+  "search.results_label": "検索結果"
 }

@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "各難度怪物屬性、地獄生命值與免疫。",
   "home.portal.bestiary_count": "{count} 種怪物",
   "drop_sources.item_group_label": "{type}（物品等級 {min}-{max}）",
-  "common.show_more": "顯示更多（剩餘 {count} 項）"
+  "common.show_more": "顯示更多（剩餘 {count} 項）",
+  "nav.group.character": "角色",
+  "nav.group.world": "世界",
+  "nav.group.reference": "參考",
+  "search.recipes_for": "在配方中搜尋「{query}」",
+  "search.results_label": "搜尋結果"
 }

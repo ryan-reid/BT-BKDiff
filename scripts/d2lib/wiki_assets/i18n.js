@@ -223,6 +223,10 @@
       } else {
         node.removeAttribute?.("aria-current");
       }
+      if (isActive && typeof document !== "undefined" && typeof document.querySelector === "function") {
+        const current = document.querySelector("[data-locale-current]");
+        if (current) current.textContent = node.textContent;
+      }
     }
   }
 

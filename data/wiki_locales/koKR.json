@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "난이도별 몬스터 능력치, 지옥 생명력, 면역.",
   "home.portal.bestiary_count": "몬스터 {count}종",
   "drop_sources.item_group_label": "{type} (아이템 레벨 {min}-{max})",
-  "common.show_more": "더 보기 ({count}개 남음)"
+  "common.show_more": "더 보기 ({count}개 남음)",
+  "nav.group.character": "캐릭터",
+  "nav.group.world": "월드",
+  "nav.group.reference": "참고 자료",
+  "search.recipes_for": "레시피에서 “{query}” 검색",
+  "search.results_label": "검색 결과"
 }

@@ -583,8 +583,10 @@ function wireMastSearch() {
   }
 
   function pageSearchInput() {
-    return document.querySelector("#page-search, #area-search, #merc-search, #bestiary-search, #bases-search, #items-search, #sets-search, #runewords-search, #misc-search, #drops-search, #classes-search, #recipes-search") || document.querySelector("#skill-search");
+    return document.querySelector("#page-search, #area-search, #merc-search, #bestiary-search, #bases-search, #items-search, #sets-search, #runewords-search, #misc-search, #gems-runes-search, #drops-search, #drop-sources-search, #classes-search, #recipes-search, #references-search") || document.querySelector("#skill-search");
   }
+
+  const siteResults = createSiteSearch(mastSearch, () => Boolean(pageSearchInput()));
 
   const initialTarget = pageSearchInput();
   if (initialTarget && initialTarget.value) {
@@ -602,6 +604,9 @@ function wireMastSearch() {
   });
 
   mastSearch.addEventListener("keydown", (event) => {
+    if (siteResults && siteResults.handleKey(event)) {
+      return;
+    }
     if (event.key !== "Enter") {
       return;
     }
@@ -625,6 +630,201 @@ function wireMastSearch() {
       window.location.href = targetUrl.href;
     }
   });
+}
+
+// Site-wide results under the header search: names of items, sets, runewords, bases,
+// gems, skills, monsters and areas (data/search-index.json + a per-locale names pack).
+const SEARCH_KIND_LABELS = {
+  unique: ["quality.unique", "Unique"],
+  set: ["nav.sets", "Sets"],
+  set_item: ["quality.set", "Set"],
+  runeword: ["quality.runeword", "Runeword"],
+  base: ["nav.bases", "Bases"],
+  gem: ["nav.gems_runes", "Gems & Runes"],
+  misc: ["nav.misc", "Materials"],
+  class: ["nav.skills", "Skills"],
+  skill: ["nav.skills", "Skills"],
+  monster: ["nav.bestiary", "Bestiary"],
+  area: ["nav.areas", "Areas"],
+};
+const SEARCH_RESULT_LIMIT = 10;
+
+function rankSearchEntries(entries, query, limit) {
+  const scored = [];
+  for (const entry of entries) {
+    const at = entry.norm.indexOf(query);
+    if (at < 0) continue;
+    // Whole name, then prefix, then word start, then anywhere; shorter names first.
+    let score = at === 0 ? (entry.norm.length === query.length ? 0 : 1) : (/[\s'(-]/.test(entry.norm[at - 1]) ? 2 : 3);
+    scored.push([score, entry.norm.length, entry]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2].norm.localeCompare(b[2].norm));
+  return scored.slice(0, limit).map((row) => row[2]);
+}
+
+function searchEntryHref(entry, siteRoot) {
+  const raw = entry.url.endsWith("?q=") ? entry.url + encodeURIComponent(entry.name) : entry.url;
+  const url = new URL(siteRoot + raw, window.location.href);
+  const lang = new URLSearchParams(window.location.search).get("lang");
+  if (lang) url.searchParams.set("lang", lang);
+  return url.href;
+}
+
+function createSiteSearch(input, hasPageSearch) {
+  const common = globalThis.WikiCommon;
+  const body = document.body;
+  if (!common || typeof common.createStringsLoader !== "function" || typeof fetch !== "function" || !body) return null;
+  const siteRoot = body.dataset.siteRoot || "";
+  const assetRoot = body.dataset.assetRoot || siteRoot;
+  const normalize = common.normalizeText || normalizeText;
+  const loadNames = common.createStringsLoader(`${assetRoot}assets/locales/search/`);
+  const box = input.closest(".mast-search") || input.parentElement;
+  const list = document.createElement("div");
+  list.id = "mast-search-results";
+  list.className = "mast-results";
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", tUi("search.results_label", "Search results"));
+  list.hidden = true;
+  box.appendChild(list);
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-expanded", "false");
+
+  let rows = null;
+  let rowsPromise = null;
+  let entries = [];
+  let entriesLocale = "";
+  let shown = [];
+  let active = -1;
+
+  function loadRows() {
+    if (!rowsPromise) {
+      rowsPromise = fetch(`${siteRoot}data/search-index.json`, { cache: "no-cache" })
+        .then((resp) => (resp && resp.ok ? resp.json() : []))
+        .catch(() => [])
+        .then((data) => { rows = Array.isArray(data) ? data : []; return rows; });
+    }
+    return rowsPromise;
+  }
+
+  async function ensureEntries() {
+    const locale = (common.activeLocaleCode && common.activeLocaleCode()) || body.dataset.locale || "enUS";
+    if (entries.length && entriesLocale === locale) return entries;
+    const [indexRows, names] = await Promise.all([loadRows(), loadNames(locale)]);
+    entries = [];
+    const seen = new Set();
+    for (const [id, kind, url] of indexRows) {
+      const name = names[id];
+      if (!name) continue;
+      const norm = normalize(name);
+      // Variant rows (e.g. a boss per difficulty) share a name and a target page.
+      const dedupeKey = `${kind}|${url}|${norm}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      entries.push({ id, kind, url, name, norm });
+    }
+    entriesLocale = locale;
+    return entries;
+  }
+
+  function close() {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  }
+
+  function setActive(index) {
+    const options = Array.from(list.querySelectorAll("[role=option]"));
+    if (!options.length) return;
+    active = (index + options.length) % options.length;
+    options.forEach((option, i) => option.classList.toggle("is-active", i === active));
+    input.setAttribute("aria-activedescendant", options[active].id);
+    if (typeof options[active].scrollIntoView === "function") options[active].scrollIntoView({ block: "nearest" });
+  }
+
+  function render(query) {
+    const raw = input.value.trim();
+    const recipesUrl = new URL(`${siteRoot}recipes/`, window.location.href);
+    recipesUrl.searchParams.set("q", raw);
+    const lang = new URLSearchParams(window.location.search).get("lang");
+    if (lang) recipesUrl.searchParams.set("lang", lang);
+    const options = shown.map((entry, i) => {
+      const [key, fallback] = SEARCH_KIND_LABELS[entry.kind] || ["", entry.kind];
+      return `<a id="mast-result-${i}" role="option" href="${escapeHtml(searchEntryHref(entry, siteRoot))}">`
+        + `<span class="mast-result-name">${escapeHtml(entry.name)}</span>`
+        + `<span class="mast-result-kind">${escapeHtml(key ? tUi(key, fallback) : fallback)}</span></a>`;
+    });
+    options.push(
+      `<a id="mast-result-${shown.length}" role="option" class="mast-result-recipes" href="${escapeHtml(recipesUrl.href)}">`
+      + `${escapeHtml(tUi("search.recipes_for", "Search recipes for “{query}”", { query: raw }))}</a>`
+    );
+    list.innerHTML = options.join("");
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    active = -1;
+    input.removeAttribute("aria-activedescendant");
+  }
+
+  let pending = 0;
+  async function update() {
+    const query = normalize(input.value);
+    if (query.length < 2) {
+      shown = [];
+      close();
+      return;
+    }
+    const ticket = ++pending;
+    const all = await ensureEntries();
+    if (ticket !== pending) return;
+    shown = rankSearchEntries(all, query, SEARCH_RESULT_LIMIT);
+    render(query);
+  }
+
+  siteSearchInput(input, () => { update(); });
+  input.addEventListener("focus", () => {
+    loadRows();
+    if (input.value.trim().length >= 2) update();
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target || typeof event.target.closest !== "function" || !event.target.closest(".mast-search")) close();
+  });
+  document.addEventListener("wiki:localechange", () => {
+    entries = [];
+    if (!list.hidden) update();
+  });
+
+  return {
+    // Arrow keys move through the results, Enter opens the highlighted one, Escape closes.
+    handleKey(event) {
+      if (list.hidden) return false;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setActive(active + (event.key === "ArrowDown" ? 1 : -1));
+        return true;
+      }
+      if (event.key === "Escape") {
+        close();
+        return true;
+      }
+      if (event.key === "Enter" && active >= 0) {
+        const option = list.querySelectorAll("[role=option]")[active];
+        if (option) {
+          event.preventDefault();
+          window.location.href = option.href;
+          return true;
+        }
+      }
+      if (event.key === "Enter" && shown.length && !hasPageSearch()) {
+        // No page search to hand off to: open the best match.
+        event.preventDefault();
+        window.location.href = searchEntryHref(shown[0], siteRoot);
+        return true;
+      }
+      return false;
+    },
+  };
 }
 
 function wireBaseFilters() {
@@ -1187,3 +1387,28 @@ document.querySelectorAll("[data-comparison-link], [data-locale-link]").forEach(
   }
   updateComparisonTarget();
 });
+
+// Header menus are <details> dropdowns: keep one open at a time and close them
+// on an outside click or Escape.
+function wireNavMenus() {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+  const menus = Array.from(document.querySelectorAll(".masthead details.nav-menu"));
+  if (!menus.length) return;
+  const closeAll = (except) => menus.forEach((menu) => { if (menu !== except) menu.open = false; });
+  menus.forEach((menu) => {
+    menu.addEventListener("toggle", () => { if (menu.open) closeAll(menu); });
+  });
+  document.addEventListener("click", (event) => {
+    const inside = event.target && typeof event.target.closest === "function" && event.target.closest("details.nav-menu");
+    if (!inside) closeAll(null);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const open = menus.find((menu) => menu.open);
+    if (!open) return;
+    open.open = false;
+    const summary = open.querySelector("summary");
+    if (summary && typeof summary.focus === "function") summary.focus();
+  });
+}
+wireNavMenus();

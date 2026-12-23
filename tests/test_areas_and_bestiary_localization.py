@@ -461,6 +461,12 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                 self.assertIn(f'<script id="{script_id}" type="application/json">{{}}</script>', html, page)
                 self.assertTrue((out_dir / "assets" / "locales" / section / "koKR.json").is_file(), section)
 
+            # Header search: one entry list, names per locale.
+            search_rows = json.loads((out_dir / "data" / "search-index.json").read_text(encoding="utf-8"))
+            ko_names = json.loads((out_dir / "assets" / "locales" / "search" / "koKR.json").read_text(encoding="utf-8"))
+            self.assertTrue(search_rows)
+            self.assertEqual({row[0] for row in search_rows}, set(ko_names))
+
             items_html = (out_dir / "items" / "index.html").read_text(encoding="utf-8")
             self.assertIn('<option value="52">52+</option>', items_html)
             self.assertNotIn('<option value="60">60+</option>', items_html)

@@ -31,6 +31,7 @@ from d2lib.wiki.overlay_templates import (
 from d2lib.wiki.publication import WikiSiteDTO, WikiSiteRecordingWriter, empty_wiki_site
 from d2lib.wiki.renderers import HtmlWikiRenderer, WikiPublisher
 from d2lib.wiki.routes import REPORT_SOURCES, WikiRoutes
+from d2lib.wiki.search_index import SearchEntry, build_search_entries, index_rows, localized_names
 from d2lib.wiki.slices import (
     _CatalogSlicesMixin,
     _SkillsAndRefsSlicesMixin,
@@ -96,6 +97,7 @@ class _CanonicalWikiAnalysis:
     references_templates: OverlayTemplateCatalog
     report_entries: List[Dict[str, str]]
     rune_icons: Dict[str, str]
+    search_entries: List[SearchEntry]
 
 
 class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsSlicesMixin):
@@ -154,6 +156,8 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         bk_prop_groups: Any = None,
         retail_prop_groups: Any = None,
     ) -> None:
+        # Page payloads the canonical build writes, kept for the site-wide search index.
+        self._search_payloads: Dict[str, Any] = {}
         self.site = empty_wiki_site(
             self.old_label,
             self.new_label,
@@ -354,6 +358,9 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             skills_strings_json=skills_strings_json,
         )
         self._write_patch_notes_draft(family_counts, class_entries)
+        search_entries = build_search_entries(self._search_payloads)
+        self._search_payloads = {}
+        self._write_search_index(search_entries)
         self._write_manifest()
 
         canonical = _CanonicalWikiAnalysis(
@@ -392,6 +399,7 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             references_templates=references_templates,
             report_entries=report_entries,
             rune_icons=rune_icons,
+            search_entries=search_entries,
         )
         return self.site, canonical
 
@@ -562,6 +570,7 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             emit_data_files=False,
         )
         self._write_patch_notes_draft(family_counts, class_entries)
+        self._write_search_index(canonical.search_entries, emit_data_files=False)
         return self.site
 
     # ── Data loaders ────────────────────────────────────────────────────────
@@ -762,6 +771,17 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
 
     def _write_manifest(self) -> None:
         self.writer.write_text("manifest.json", json.dumps(self.manifest, indent=2))
+
+    def _write_search_index(self, entries: List[SearchEntry], *, emit_data_files: bool = True) -> None:
+        """Header search: locale-neutral entry list plus this locale's display names."""
+        names = localized_names(entries, self.site.get("domain_strings") or {})
+        self.site.setdefault("domain_strings", {})["search"] = names
+        if emit_data_files:
+            self.writer.write_text("data/search-index.json", json.dumps(index_rows(entries), ensure_ascii=False))
+            if self.emit_shared_assets:
+                self.writer.write_text(
+                    f"assets/locales/search/{self.locale}.json", json.dumps(names, ensure_ascii=False),
+                )
 
     def _inline_strings_json(self, strings: Dict[str, str], emit_data_files: bool) -> str:
         """Strings pack to embed in a page, or ``"{}"`` when the browser should fetch it.

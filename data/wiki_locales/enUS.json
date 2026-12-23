@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "Monster stats across difficulties, Hell HP, and immunities.",
   "home.portal.bestiary_count": "{count} monsters",
   "drop_sources.item_group_label": "{type} (item level {min}-{max})",
-  "common.show_more": "Show more ({count} left)"
+  "common.show_more": "Show more ({count} left)",
+  "nav.group.character": "Character",
+  "nav.group.world": "World",
+  "nav.group.reference": "Reference",
+  "search.recipes_for": "Search recipes for “{query}”",
+  "search.results_label": "Search results"
 }

@@ -708,6 +708,21 @@
 
     applyRender();
 
+    // Skill cards render after the browser's own #anchor scroll: redo it (header search links here).
+    if (skillsRoot && typeof location !== "undefined" && String(location.hash || "").length > 1) {
+      let anchor = location.hash.slice(1);
+      try {
+        anchor = decodeURIComponent(anchor);
+      } catch {
+        // keep the raw hash
+      }
+      const target = typeof document.getElementById === "function" ? document.getElementById(anchor) : null;
+      if (target) {
+        if ("open" in target) target.open = true;
+        if (typeof target.scrollIntoView === "function") target.scrollIntoView();
+      }
+    }
+
     if (typeof document.addEventListener === "function") {
       document.addEventListener("wiki:localechange", async (event) => {
         const nextLocale = (event && event.detail && event.detail.locale) || activeLocaleCode();

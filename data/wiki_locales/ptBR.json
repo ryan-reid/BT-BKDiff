@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "Atributos de monstros por dificuldade, vida no Inferno e imunidades.",
   "home.portal.bestiary_count": "{count} monstros",
   "drop_sources.item_group_label": "{type} (nível do item {min}-{max})",
-  "common.show_more": "Mostrar mais (restam {count})"
+  "common.show_more": "Mostrar mais (restam {count})",
+  "nav.group.character": "Personagem",
+  "nav.group.world": "Mundo",
+  "nav.group.reference": "Referência",
+  "search.recipes_for": "Buscar “{query}” nas receitas",
+  "search.results_label": "Resultados da busca"
 }

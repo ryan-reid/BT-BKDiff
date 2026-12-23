@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "Характеристики монстров по сложностям, здоровье в аду и иммунитеты.",
   "home.portal.bestiary_count": "{count} монстров",
   "drop_sources.item_group_label": "{type} (уровень предмета {min}-{max})",
-  "common.show_more": "Показать ещё (осталось {count})"
+  "common.show_more": "Показать ещё (осталось {count})",
+  "nav.group.character": "Персонаж",
+  "nav.group.world": "Мир",
+  "nav.group.reference": "Справочник",
+  "search.recipes_for": "Искать «{query}» в рецептах",
+  "search.results_label": "Результаты поиска"
 }

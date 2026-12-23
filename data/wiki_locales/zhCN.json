@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "各难度怪物属性、地狱生命值与免疫。",
   "home.portal.bestiary_count": "{count} 种怪物",
   "drop_sources.item_group_label": "{type}（物品等级 {min}-{max}）",
-  "common.show_more": "显示更多（剩余 {count} 项）"
+  "common.show_more": "显示更多（剩余 {count} 项）",
+  "nav.group.character": "角色",
+  "nav.group.world": "世界",
+  "nav.group.reference": "参考",
+  "search.recipes_for": "在配方中搜索“{query}”",
+  "search.results_label": "搜索结果"
 }

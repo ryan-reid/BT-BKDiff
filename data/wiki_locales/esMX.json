@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "Estadísticas de monstruos por dificultad, vida en Infierno e inmunidades.",
   "home.portal.bestiary_count": "{count} monstruos",
   "drop_sources.item_group_label": "{type} (nivel de objeto {min}-{max})",
-  "common.show_more": "Mostrar más (quedan {count})"
+  "common.show_more": "Mostrar más (quedan {count})",
+  "nav.group.character": "Personaje",
+  "nav.group.world": "Mundo",
+  "nav.group.reference": "Referencia",
+  "search.recipes_for": "Buscar recetas con “{query}”",
+  "search.results_label": "Resultados de búsqueda"
 }

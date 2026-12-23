@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set show_quality_legend = true %}
 
 {% block title %}{{ locale_slot(t("sets.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
 {% block nav_sets %} class="is-active"{% endblock %}

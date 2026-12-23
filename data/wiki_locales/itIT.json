@@ -902,5 +902,10 @@
   "home.portal.bestiary_desc": "Statistiche dei mostri per difficoltà, vita in Inferno e immunità.",
   "home.portal.bestiary_count": "{count} mostri",
   "drop_sources.item_group_label": "{type} (livello oggetto {min}-{max})",
-  "common.show_more": "Mostra altri ({count} rimanenti)"
+  "common.show_more": "Mostra altri ({count} rimanenti)",
+  "nav.group.character": "Personaggio",
+  "nav.group.world": "Mondo",
+  "nav.group.reference": "Riferimenti",
+  "search.recipes_for": "Cerca “{query}” nelle ricette",
+  "search.results_label": "Risultati della ricerca"
 }
