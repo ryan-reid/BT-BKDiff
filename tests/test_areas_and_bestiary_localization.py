@@ -449,6 +449,18 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
             home_html = (out_dir / "index.html").read_text(encoding="utf-8")
             self.assertIn('class="portal" href="bestiary/"', home_html)
 
+            # Big strings packs load once from assets/locales/<section>/ instead of being
+            # repeated in every page of the section.
+            for section, page, script_id in (
+                ("recipes", "recipes/index.html", "recipes-strings"),
+                ("references", "references/index.html", "references-strings"),
+                ("items", "items/index.html", "items-strings"),
+                ("skills", "classes/index.html", "skills-strings"),
+            ):
+                html = (out_dir / page).read_text(encoding="utf-8")
+                self.assertIn(f'<script id="{script_id}" type="application/json">{{}}</script>', html, page)
+                self.assertTrue((out_dir / "assets" / "locales" / section / "koKR.json").is_file(), section)
+
             items_html = (out_dir / "items" / "index.html").read_text(encoding="utf-8")
             self.assertIn('<option value="52">52+</option>', items_html)
             self.assertNotIn('<option value="60">60+</option>', items_html)

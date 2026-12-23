@@ -760,6 +760,8 @@
     state.query = normalizeText(state.rawQuery);
     if (searchInput && state.rawQuery) searchInput.value = state.rawQuery;
 
+    // Start the strings pack download alongside the data (the loader dedupes the request).
+    loadStrings(activeLocaleCode());
     const resp = await fetch(dataUrl);
     if (!resp || !resp.ok) return;
     const data = await resp.json();

@@ -567,6 +567,8 @@
     if (!dataUrl || typeof fetch !== "function") return;
 
     const loadLocaleStrings = createStringsLoader(stringsRoot);
+    // Start the strings pack download alongside the data (the loader dedupes the request).
+    loadLocaleStrings(activeLocaleCode());
     let payload = null;
     try {
       const resp = await fetch(dataUrl);

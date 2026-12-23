@@ -95,7 +95,10 @@
     const defaultLocale = defaultLocaleCode();
     const cache = {};
     if (inlineSelector) {
-      cache[defaultLocale] = readInlineJson(inlineSelector);
+      // Pages that load their pack from assets/locales/... embed "{}"; only a real
+      // inline pack counts, otherwise the default locale is fetched like any other.
+      const inline = readInlineJson(inlineSelector);
+      if (inline && Object.keys(inline).length) cache[defaultLocale] = inline;
     }
     const inFlight = new Map();
 

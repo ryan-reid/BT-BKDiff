@@ -433,6 +433,8 @@
     if (changesCheck) changesCheck.checked = state.changes;
     if (disabledCheck) disabledCheck.checked = state.disabled;
 
+    // Start the strings pack download alongside the data (the loader dedupes the request).
+    loadStrings(activeLocaleCode());
     const resp = await fetch(dataUrl);
     if (!resp || !resp.ok) return;
     const data = await resp.json();

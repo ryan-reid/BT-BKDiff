@@ -548,11 +548,7 @@ class _CatalogSlicesMixin:
             self._taxonomy = ItemTypeTaxonomy(self._repo)
 
         self.site.setdefault("domain_strings", {})["items"] = items_strings
-        items_strings_json = (
-            json.dumps(items_strings, ensure_ascii=False).replace("</", "<\\/")
-            if emit_data_files
-            else "{}"
-        )
+        items_strings_json = self._inline_strings_json(items_strings, emit_data_files)
 
         if emit_data_files:
             icon_exporter = self._get_icon_exporter()

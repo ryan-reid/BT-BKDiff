@@ -352,7 +352,7 @@ class _SkillsAndRefsSlicesMixin:
             self.writer.write_text("data/recipes-all.json", json.dumps(recipe_pages["all"], indent=2))
             self.writer.write_text("data/recipes-raw.json", json.dumps(recipe_pages["raw"], indent=2))
 
-        recipes_strings_json = json.dumps(recipes_strings, ensure_ascii=False) if emit_data_files else "{}"
+        recipes_strings_json = self._inline_strings_json(recipes_strings, emit_data_files)
         common_ctx = {
             "recipes_data_url": "data/recipes.json",
             "recipes_strings_json": recipes_strings_json,
@@ -388,7 +388,7 @@ class _SkillsAndRefsSlicesMixin:
                 )
             self.writer.write_text("data/references-raw-coverage.json", json.dumps(coverage, indent=2))
 
-        references_strings_json = json.dumps(references_strings, ensure_ascii=False) if emit_data_files else "{}"
+        references_strings_json = self._inline_strings_json(references_strings, emit_data_files)
         common_ctx = {
             "references_data_url": "data/references.json",
             "references_strings_json": references_strings_json,
@@ -570,11 +570,7 @@ class _SkillsAndRefsSlicesMixin:
             report, skills_strings = self._build_skills_slice()
 
         self.site.setdefault("domain_strings", {})["skills"] = skills_strings
-        skills_strings_json = (
-            json.dumps(skills_strings, ensure_ascii=False).replace("</", "<\\/")
-            if emit_data_files
-            else "{}"
-        )
+        skills_strings_json = self._inline_strings_json(skills_strings, emit_data_files)
         payload = report.to_dict() if emit_data_files else {}
 
         if emit_data_files:

@@ -763,6 +763,18 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
     def _write_manifest(self) -> None:
         self.writer.write_text("manifest.json", json.dumps(self.manifest, indent=2))
 
+    def _inline_strings_json(self, strings: Dict[str, str], emit_data_files: bool) -> str:
+        """Strings pack to embed in a page, or ``"{}"`` when the browser should fetch it.
+
+        A build that writes ``assets/locales/<section>/<locale>.json`` lets pages load that
+        file (cached once for every page in the section) instead of repeating the pack in
+        each page's HTML. Builds that share another site's assets (emit_shared_assets off)
+        still embed their own pack.
+        """
+        if not emit_data_files or self.emit_shared_assets:
+            return "{}"
+        return json.dumps(strings, ensure_ascii=False).replace("</", "<\\/")
+
     def _write_page(self, title: str, output_path: str, template_name: str, category: str, source_files: List[str], **context: Any) -> None:
         normalized = output_path.replace("\\", "/")
         normalized_sources = _normalize_source_files(source_files)

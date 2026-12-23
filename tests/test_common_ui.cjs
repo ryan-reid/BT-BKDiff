@@ -188,3 +188,24 @@ test("WikiCommon renderInPages builds blocks a page at a time and reveals linked
   common.renderInPages(root, "", blocks, { pageSize: 2, revealIndex: 4 });
   assert.equal(built, 5, "revealIndex renders through the linked block");
 });
+
+test("WikiCommon createStringsLoader fetches the default locale when the page embeds an empty pack", async () => {
+  const urls = [];
+  const common = loadCommon({
+    document: {
+      body: { dataset: { locale: "enUS" } },
+      querySelector(sel) {
+        return sel === "#references-strings" ? { textContent: "{}" } : null;
+      },
+    },
+    fetch: async (url) => {
+      urls.push(url);
+      return { ok: true, json: async () => ({ "ref:1": "Act 5" }) };
+    },
+  });
+  const loader = common.createStringsLoader("assets/locales/references/", "#references-strings");
+  const [a, b] = await Promise.all([loader("enUS"), loader("enUS")]);
+  assert.deepEqual(urls, ["assets/locales/references/enUS.json"], "one request, shared by concurrent callers");
+  assert.equal(a["ref:1"], "Act 5");
+  assert.equal(b, a);
+});
