@@ -217,6 +217,12 @@ class AreaFarmingDataBuilder:
 
 
 class ItemIconExporter:
+    # Largest box an item icon is drawn in (site.css: .misc-item-icon / .base-item-icon,
+    # 38x50; card, set and rune icons are smaller). Icons are stored at up to
+    # ICON_DENSITY x that box; HD sprites (up to ~175x350) are box-downscaled to fit.
+    ICON_DISPLAY_BOX = (38, 50)
+    ICON_DENSITY = 2
+
     def __init__(
         self,
         writer: Any, # WikiOutputWriter
@@ -281,6 +287,7 @@ class ItemIconExporter:
             png_bytes = self._icon_png_bytes(item_code, icon_key, quality_family, quality_key, output_key=output_key)
             if not png_bytes:
                 return ""
+            png_bytes = self._fit_icon_png(png_bytes)
             if self.emit_assets:
                 self.writer.write_bytes(relative_path, png_bytes)
             self._written.add(relative_path)
@@ -772,6 +779,83 @@ class ItemIconExporter:
             trimmed[dest_start : dest_start + (trimmed_width * 4)] = rgba[src_start:src_end]
 
         return trimmed_width, trimmed_height, bytes(trimmed)
+
+    @classmethod
+    def _fit_icon_png(cls, png_bytes: bytes) -> bytes:
+        """Downscale an icon by the largest whole factor that keeps ICON_DENSITY x its display size.
+
+        Only PNGs in the exporter's own format (8-bit RGBA, unfiltered rows) are decoded;
+        anything else is returned unchanged.
+        """
+        decoded = cls._decode_rgba_png(png_bytes)
+        if decoded is None:
+            return png_bytes
+        width, height, rgba = decoded
+        box_w, box_h = (side * cls.ICON_DENSITY for side in cls.ICON_DISPLAY_BOX)
+        factor = int(max(width / box_w, height / box_h))
+        if factor < 2:
+            return png_bytes
+        return cls._png_rgba(*cls._box_downscale_rgba(width, height, rgba, factor))
+
+    @staticmethod
+    def _decode_rgba_png(png_bytes: bytes) -> Optional[Tuple[int, int, bytes]]:
+        if png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        pos, width, height, idat = 8, 0, 0, []
+        try:
+            while pos + 8 <= len(png_bytes):
+                length = struct.unpack(">I", png_bytes[pos : pos + 4])[0]
+                kind = png_bytes[pos + 4 : pos + 8]
+                payload = png_bytes[pos + 8 : pos + 8 + length]
+                pos += 12 + length
+                if kind == b"IHDR":
+                    width, height, depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", payload)
+                    if (depth, color_type, interlace) != (8, 6, 0):
+                        return None
+                elif kind == b"IDAT":
+                    idat.append(payload)
+            raw = zlib.decompress(b"".join(idat))
+        except (struct.error, zlib.error):
+            return None
+        stride = width * 4
+        if not width or not height or len(raw) != height * (stride + 1):
+            return None
+        rows = []
+        for row in range(height):
+            start = row * (stride + 1)
+            if raw[start] != 0:
+                return None
+            rows.append(raw[start + 1 : start + 1 + stride])
+        return width, height, b"".join(rows)
+
+    @staticmethod
+    def _box_downscale_rgba(width: int, height: int, rgba: bytes, factor: int) -> Tuple[int, int, bytes]:
+        """Average factor x factor blocks; colour is alpha-weighted so edges don't darken."""
+        out_w, out_h = width // factor, height // factor
+        out = bytearray(out_w * out_h * 4)
+        stride = width * 4
+        cells = factor * factor
+        for oy in range(out_h):
+            rows = [rgba[(oy * factor + dy) * stride : (oy * factor + dy + 1) * stride] for dy in range(factor)]
+            for ox in range(out_w):
+                red = green = blue = alpha = 0
+                x0 = ox * factor * 4
+                for row in rows:
+                    for i in range(x0, x0 + factor * 4, 4):
+                        a = row[i + 3]
+                        if a:
+                            alpha += a
+                            red += row[i] * a
+                            green += row[i + 1] * a
+                            blue += row[i + 2] * a
+                if alpha:
+                    o = (oy * out_w + ox) * 4
+                    half = alpha // 2
+                    out[o] = (red + half) // alpha
+                    out[o + 1] = (green + half) // alpha
+                    out[o + 2] = (blue + half) // alpha
+                    out[o + 3] = (alpha + cells // 2) // cells
+        return out_w, out_h, bytes(out)
 
     @staticmethod
     def _png_rgba(width: int, height: int, rgba: bytes) -> bytes:
