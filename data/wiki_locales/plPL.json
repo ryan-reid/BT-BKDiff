@@ -900,5 +900,6 @@
   "recipes.search_other_tabs": "Brak wyników w tej zakładce. Wyniki w innych zakładkach:",
   "nav.bestiary": "Bestiariusz",
   "home.portal.bestiary_desc": "Statystyki potworów na każdym poziomie trudności, życie w Piekle i odporności.",
-  "home.portal.bestiary_count": "{count} potworów"
+  "home.portal.bestiary_count": "{count} potworów",
+  "drop_sources.item_group_label": "{type} (poziom przedmiotu {min}-{max})"
 }

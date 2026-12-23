@@ -900,5 +900,6 @@
   "recipes.search_other_tabs": "이 탭에 일치하는 항목이 없습니다. 다른 탭의 일치 항목:",
   "nav.bestiary": "몬스터 도감",
   "home.portal.bestiary_desc": "난이도별 몬스터 능력치, 지옥 생명력, 면역.",
-  "home.portal.bestiary_count": "몬스터 {count}종"
+  "home.portal.bestiary_count": "몬스터 {count}종",
+  "drop_sources.item_group_label": "{type} (아이템 레벨 {min}-{max})"
 }

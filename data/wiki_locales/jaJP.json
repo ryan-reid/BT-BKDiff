@@ -900,5 +900,6 @@
   "recipes.search_other_tabs": "このタブに一致する項目はありません。他のタブの一致:",
   "nav.bestiary": "モンスター図鑑",
   "home.portal.bestiary_desc": "難易度ごとのモンスター能力値、ヘルのHP、耐性。",
-  "home.portal.bestiary_count": "{count} 体のモンスター"
+  "home.portal.bestiary_count": "{count} 体のモンスター",
+  "drop_sources.item_group_label": "{type}（アイテムレベル {min}-{max}）"
 }

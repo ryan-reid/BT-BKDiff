@@ -900,5 +900,6 @@
   "recipes.search_other_tabs": "В этой вкладке ничего не найдено. Найдено в других вкладках:",
   "nav.bestiary": "Бестиарий",
   "home.portal.bestiary_desc": "Характеристики монстров по сложностям, здоровье в аду и иммунитеты.",
-  "home.portal.bestiary_count": "{count} монстров"
+  "home.portal.bestiary_count": "{count} монстров",
+  "drop_sources.item_group_label": "{type} (уровень предмета {min}-{max})"
 }

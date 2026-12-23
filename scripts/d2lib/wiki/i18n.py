@@ -274,6 +274,7 @@ JS_UI_KEYS: Tuple[str, ...] = (
     "drop_sources.picks_prefix",
     "drop_sources.nodrop_prefix",
     "drop_sources.weight_inline",
+    "drop_sources.item_group_label",
     "drop_sources.count_inline",
     "drop_sources.more_entries",
     "drop_sources.no_entries",

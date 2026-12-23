@@ -900,5 +900,6 @@
   "recipes.search_other_tabs": "No matches in this tab. Matches in other tabs:",
   "nav.bestiary": "Bestiary",
   "home.portal.bestiary_desc": "Monster stats across difficulties, Hell HP, and immunities.",
-  "home.portal.bestiary_count": "{count} monsters"
+  "home.portal.bestiary_count": "{count} monsters",
+  "drop_sources.item_group_label": "{type} (item level {min}-{max})"
 }

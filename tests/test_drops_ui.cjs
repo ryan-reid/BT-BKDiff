@@ -54,6 +54,7 @@ function loadDropsHarness({ mode, domainPayload }) {
     "Dim Circlet": "Dim Circlet",
     "Diablo": "Diablo",
     "The Countess": "The Countess",
+    "itype.bow": "Bow",
   };
   const koStrings = {
     "base.7gm": "천둥 망치",
@@ -319,4 +320,25 @@ test("drops.js renders drop sources with guaranteed counts, overflow summaries, 
   h.searchEl.dispatchEvent({ type: "input" });
   assert.match(tbody.innerHTML, /Countess/);
   assert.doesNotMatch(tbody.innerHTML, /해골 분쇄기/);
+});
+
+test("drops.js names item-group tokens (bow45 -> Bow (item level 43-45)) and keeps the code as secondary text", async () => {
+  const payload = {
+    schema_version: 1,
+    summary: {},
+    rows: [{
+      name: "Act 1 (H) Bow A", group: "3", level: "66", picks: "1", guaranteed_picks: false, no_drop: "", quality_weights: [],
+      entries: [
+        { slot: 1, code: "bow45", kind: "token", label_key: "bow45", prob: "1", modifiers: "", source_kind: "token", token_type: "bow", token_level: 45 },
+        { slot: 2, code: "zzz9", kind: "token", label_key: "zzz9", prob: "1", modifiers: "", source_kind: "token", token_type: "zzz", token_level: 9 },
+      ],
+      sources: [],
+    }],
+  };
+  const h = loadDropsHarness({ mode: "sources", domainPayload: payload });
+  await new Promise((r) => setTimeout(r, 15));
+  const html = h.selectors["#drop-sources-tbody"].innerHTML;
+  assert.match(html, /<strong>Bow \(item level 43-45\)<\/strong> <small>bow45, weight 1<\/small>/);
+  // Unknown item type: falls back to the raw code.
+  assert.match(html, /<strong>zzz9<\/strong>/);
 });
