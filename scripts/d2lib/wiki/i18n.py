@@ -560,6 +560,31 @@ JS_UI_KEYS: Tuple[str, ...] = (
     "history.reason.misc_unsurfaced",
     "history.reason.reconstruct_failed",
     "history.reason.not_analyzed",
+    # Looked up from JS (recipe tabs, table headers, aria labels); without these they
+    # showed English in every locale. TestJsUiKeysRegistered keeps this list complete.
+    "affixes.affix_type",
+    "recipes.all_filters_aria",
+    "recipes.all_heading",
+    "recipes.corruptions_filters_aria",
+    "recipes.corruptions_heading",
+    "recipes.crafting_filters_aria",
+    "recipes.crafting_heading",
+    "recipes.heading",
+    "recipes.pierce_filters_aria",
+    "recipes.pierce_heading",
+    "recipes.raw_heading",
+    "recipes.reforge_filters_aria",
+    "recipes.reforge_heading",
+    "recipes.search_other_tabs",
+    "recipes.tab.gifts",
+    "recipes.th_breaks_into",
+    "recipes.th_contents",
+    "recipes.th_gift",
+    "recipes.th_made_from",
+    "recipes.th_rune",
+    "references.metric_mapped",
+    "references.metric_pages",
+    "references.metric_total",
 )
 
 
