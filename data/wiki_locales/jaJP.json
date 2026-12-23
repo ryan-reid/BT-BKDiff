@@ -897,5 +897,8 @@
   "recipes.th_breaks_into": "分解先",
   "recipes.th_gift": "ギフト",
   "recipes.th_contents": "中身",
-  "recipes.search_other_tabs": "このタブに一致する項目はありません。他のタブの一致:"
+  "recipes.search_other_tabs": "このタブに一致する項目はありません。他のタブの一致:",
+  "nav.bestiary": "モンスター図鑑",
+  "home.portal.bestiary_desc": "難易度ごとのモンスター能力値、ヘルのHP、耐性。",
+  "home.portal.bestiary_count": "{count} 体のモンスター"
 }

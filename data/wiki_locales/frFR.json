@@ -897,5 +897,8 @@
   "recipes.th_breaks_into": "Se décompose en",
   "recipes.th_gift": "Cadeau",
   "recipes.th_contents": "Contenu",
-  "recipes.search_other_tabs": "Aucun résultat dans cet onglet. Résultats dans les autres onglets :"
+  "recipes.search_other_tabs": "Aucun résultat dans cet onglet. Résultats dans les autres onglets :",
+  "nav.bestiary": "Bestiaire",
+  "home.portal.bestiary_desc": "Statistiques des monstres par difficulté, PV en Enfer et immunités.",
+  "home.portal.bestiary_count": "{count} monstres"
 }

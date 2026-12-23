@@ -444,6 +444,10 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
             self.assertIn("냉기 면역", bestiary_html)
             self.assertIn("물리 면역", bestiary_html)
             self.assertIn("얼음 동굴", bestiary_html)
+            # Reachable from the nav (marked active here) and from a home card.
+            self.assertIn('href="../bestiary/" class="is-active">몬스터 도감</a>', bestiary_html)
+            home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+            self.assertIn('class="portal" href="bestiary/"', home_html)
 
             items_html = (out_dir / "items" / "index.html").read_text(encoding="utf-8")
             self.assertIn('<option value="52">52+</option>', items_html)

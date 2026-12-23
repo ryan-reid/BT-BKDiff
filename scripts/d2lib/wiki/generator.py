@@ -342,7 +342,8 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             report_entries,
             area_count,
             base_family_count,
-            recipe_groups,
+            # Same number the Recipes page's "All" tab shows.
+            len(recipe_pages_data["all"].get("rows", ())),
             monster_count,
             misc_count,
             gem_rune_count,
@@ -548,7 +549,8 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
             canonical.report_entries,
             area_count,
             base_family_count,
-            recipe_groups,
+            # Same number the Recipes page's "All" tab shows.
+            len(recipe_pages_data["all"].get("rows", ())),
             monster_count,
             misc_count,
             gem_rune_count,
@@ -618,7 +620,7 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         report_entries: List[Dict[str, str]],
         area_count: int,
         base_family_count: int,
-        recipe_groups: List[CubeRecipeGroupDTO],
+        recipe_count: int,
         monster_count: int,
         misc_count: int,
         gem_rune_count: int,
@@ -632,7 +634,6 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
     ) -> None:
         from d2lib.domain.catalog import build_catalog_report
 
-        recipe_count = sum(len(g["recipes"]) for g in recipe_groups)
         reference_count = sum(page["slug"] != AFFIX_FUNCTIONS_SLUG for page in reference_pages) + 1
         total_items = sum(family_counts.values())
         if emit_data_files:

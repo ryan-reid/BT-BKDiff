@@ -897,5 +897,8 @@
   "recipes.th_breaks_into": "Rozkłada się na",
   "recipes.th_gift": "Prezent",
   "recipes.th_contents": "Zawartość",
-  "recipes.search_other_tabs": "Brak wyników w tej zakładce. Wyniki w innych zakładkach:"
+  "recipes.search_other_tabs": "Brak wyników w tej zakładce. Wyniki w innych zakładkach:",
+  "nav.bestiary": "Bestiariusz",
+  "home.portal.bestiary_desc": "Statystyki potworów na każdym poziomie trudności, życie w Piekle i odporności.",
+  "home.portal.bestiary_count": "{count} potworów"
 }

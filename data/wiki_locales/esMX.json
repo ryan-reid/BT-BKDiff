@@ -897,5 +897,8 @@
   "recipes.th_breaks_into": "Se descompone en",
   "recipes.th_gift": "Regalo",
   "recipes.th_contents": "Contenido",
-  "recipes.search_other_tabs": "No hay resultados en esta pestaña. Resultados en otras pestañas:"
+  "recipes.search_other_tabs": "No hay resultados en esta pestaña. Resultados en otras pestañas:",
+  "nav.bestiary": "Bestiario",
+  "home.portal.bestiary_desc": "Estadísticas de monstruos por dificultad, vida en Infierno e inmunidades.",
+  "home.portal.bestiary_count": "{count} monstruos"
 }

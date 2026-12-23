@@ -897,5 +897,8 @@
   "recipes.th_breaks_into": "Zerlegt in",
   "recipes.th_gift": "Geschenk",
   "recipes.th_contents": "Inhalt",
-  "recipes.search_other_tabs": "Keine Treffer in diesem Reiter. Treffer in anderen Reitern:"
+  "recipes.search_other_tabs": "Keine Treffer in diesem Reiter. Treffer in anderen Reitern:",
+  "nav.bestiary": "Bestiarium",
+  "home.portal.bestiary_desc": "Monsterwerte über alle Schwierigkeitsgrade, Hölle-TP und Immunitäten.",
+  "home.portal.bestiary_count": "{count} Monster"
 }
