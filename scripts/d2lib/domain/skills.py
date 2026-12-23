@@ -10,16 +10,15 @@ zero pre-baked ``search_text``, and zero HTML/UI strings.
 
 from __future__ import annotations
 
-import ast
 from collections import deque
 from dataclasses import dataclass
 from hashlib import sha1
 import json
-import operator
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from d2lib.data.skills import SKILL_TABLE_KEYS, SkillClassRecord, SkillsTablesRecord
+from d2lib.calc_eval import try_eval_d2_calc
 from d2lib.game_math import parse_param_pair
 from d2lib.domain.skill_damage import ELEMENTS as DAMAGE_ELEMENTS, skill_damage_preview
 from d2lib.domain.skill_mechanics import extract_skill_mechanics
@@ -45,16 +44,6 @@ _BASE_FACT_SPECS: Tuple[Tuple[str, str], ...] = (
     ("EType", "etype"),
 )
 
-_SAFE_BINOPS = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-}
-_SAFE_UNARYOPS = {
-    ast.UAdd: operator.pos,
-    ast.USub: operator.neg,
-}
 
 _FORMULA_LABEL_DEFAULTS: Dict[str, str] = {
     "EDmgSymPerCalc": "Elemental damage formula",
@@ -197,30 +186,8 @@ def _extract_param_numbers(expr: str) -> List[str]:
 
 
 def _safe_eval_arith(expr: str) -> Optional[float]:
-    try:
-        node = ast.parse(expr.strip(), mode="eval")
-    except (SyntaxError, RecursionError):
-        return None
-
-    def _eval(n: ast.AST) -> float:
-        if isinstance(n, ast.Expression):
-            return _eval(n.body)
-        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
-            return float(n.value)
-        if isinstance(n, ast.BinOp) and type(n.op) in _SAFE_BINOPS:
-            left = _eval(n.left)
-            right = _eval(n.right)
-            if isinstance(n.op, ast.Div) and abs(right) < 1e-12:
-                raise ZeroDivisionError
-            return float(_SAFE_BINOPS[type(n.op)](left, right))
-        if isinstance(n, ast.UnaryOp) and type(n.op) in _SAFE_UNARYOPS:
-            return float(_SAFE_UNARYOPS[type(n.op)](_eval(n.operand)))
-        raise ValueError("Unsupported AST node")
-
-    try:
-        return _eval(node)
-    except (ValueError, ZeroDivisionError, RecursionError):
-        return None
+    # Same integer-truncating semantics as the game and SkillAnalyzerService.
+    return try_eval_d2_calc(expr)
 
 
 def _eval_synergy_calc(

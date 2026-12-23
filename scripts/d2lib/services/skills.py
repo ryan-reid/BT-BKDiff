@@ -1,7 +1,6 @@
 from __future__ import annotations
-import ast
 import re
-from typing import List, Dict, Optional, Any, Tuple, Union
+from typing import List, Dict, Optional, Any, Tuple
 from d2lib.repository import (
     D2Repository,
     D2RepositoryProtocol,
@@ -12,89 +11,13 @@ from d2lib.repository import (
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
 from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, diminishing_return, parse_param_pair
+from d2lib.calc_eval import eval_d2_calc as _eval_d2_calc_expr
 from d2lib.skill_engine import LEVEL_BRACKETS
 from d2lib.utils import slugify, strip_markdown
 
 _MANA_SYMBOLS = frozenset({"usmc", "mps", "manc", "manv"})
 
 
-def _eval_d2_calc_expr(expr: str) -> Union[int, float]:
-    """Safely evaluate a D2 calc expression with integer truncation toward zero."""
-    node = ast.parse(expr.strip(), mode="eval")
-
-    def _ev(n: ast.AST) -> Union[int, float, bool]:
-        if isinstance(n, ast.Expression):
-            return _ev(n.body)
-        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
-            return n.value
-        if isinstance(n, ast.UnaryOp):
-            val = _ev(n.operand)
-            if isinstance(val, bool):
-                raise ValueError("Boolean operand unsupported")
-            if isinstance(n.op, ast.UAdd):
-                return +val
-            if isinstance(n.op, ast.USub):
-                return -val
-            raise ValueError(f"Unsupported unary op: {type(n.op).__name__}")
-        if isinstance(n, ast.BinOp):
-            left = _ev(n.left)
-            right = _ev(n.right)
-            if isinstance(left, bool) or isinstance(right, bool):
-                raise ValueError("Boolean operand unsupported")
-            if isinstance(n.op, ast.Add):
-                return left + right
-            if isinstance(n.op, ast.Sub):
-                return left - right
-            if isinstance(n.op, ast.Mult):
-                return left * right
-            if isinstance(n.op, ast.Div):
-                if right == 0:
-                    raise ZeroDivisionError
-                if isinstance(left, int) and isinstance(right, int):
-                    return int(left / right)
-                return left / right
-            raise ValueError(f"Unsupported binary op: {type(n.op).__name__}")
-        if isinstance(n, ast.IfExp):
-            return _ev(n.body) if _ev(n.test) else _ev(n.orelse)
-        if isinstance(n, ast.Compare):
-            left = _ev(n.left)
-            for op, comparator in zip(n.ops, n.comparators):
-                right = _ev(comparator)
-                if isinstance(op, ast.Lt):
-                    ok = left < right
-                elif isinstance(op, ast.LtE):
-                    ok = left <= right
-                elif isinstance(op, ast.Gt):
-                    ok = left > right
-                elif isinstance(op, ast.GtE):
-                    ok = left >= right
-                elif isinstance(op, ast.Eq):
-                    ok = left == right
-                elif isinstance(op, ast.NotEq):
-                    ok = left != right
-                else:
-                    raise ValueError(f"Unsupported comparator: {type(op).__name__}")
-                if not ok:
-                    return False
-                left = right
-            return True
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
-            args = [_ev(a) for a in n.args]
-            if n.func.id == "min":
-                return min(*args) if len(args) > 1 else min(args[0])
-            if n.func.id == "max":
-                return max(*args) if len(args) > 1 else max(args[0])
-            if n.func.id == "float" and len(args) == 1:
-                return float(args[0])
-            if n.func.id == "int" and len(args) == 1:
-                return int(args[0])
-            raise ValueError(f"Unsupported call: {n.func.id}")
-        raise ValueError(f"Unsupported AST node: {type(n).__name__}")
-
-    result = _ev(node)
-    if isinstance(result, bool):
-        return int(result)
-    return result
 _DURATION_DESCLINES = frozenset({"12", "31"})
 _RANGE_DESCLINES = frozenset({"34", "41", "75"})
 _PER_SECOND_DAMAGE_KEYS = frozenset({

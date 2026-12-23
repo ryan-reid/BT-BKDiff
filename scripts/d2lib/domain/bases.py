@@ -505,10 +505,16 @@ def analyze_base_item(
     )
     t1 = item_type.threshold_1 if item_type is not None else 25
     t2 = item_type.threshold_2 if item_type is not None else 40
+    # D2MOO ITEMS_GetMaxSockets: the item type's MaxSocketsN caps sockets even
+    # when it is 0 (that type cannot be socketed in that ilvl range). Only an
+    # unknown item type leaves the base's own GemSockets uncapped.
+    def _cap(type_cap: int) -> int:
+        return min(base_sockets, max(0, type_cap)) if item_type is not None else base_sockets
+
     max_sockets_by_ilvl = {
-        f"1-{t1}": min(base_sockets, type_sockets[0]) if type_sockets[0] > 0 else base_sockets,
-        f"{t1 + 1}-{t2}": min(base_sockets, type_sockets[1]) if type_sockets[1] > 0 else base_sockets,
-        f"{t2 + 1}+": min(base_sockets, type_sockets[2]) if type_sockets[2] > 0 else base_sockets,
+        f"1-{t1}": _cap(type_sockets[0]),
+        f"{t1 + 1}-{t2}": _cap(type_sockets[1]),
+        f"{t2 + 1}+": _cap(type_sockets[2]),
     }
     sockets = max(max_sockets_by_ilvl.values())
 

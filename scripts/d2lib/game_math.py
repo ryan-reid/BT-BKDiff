@@ -57,6 +57,12 @@ def parse_param_pair(digits: str) -> Tuple[int, int]:
     return (0, 0)
 
 
+def _c_div(numerator: int, denominator: int) -> int:
+    """Integer division truncating toward zero, as in C."""
+    q = abs(numerator) // abs(denominator)
+    return q if (numerator >= 0) == (denominator > 0) else -q
+
+
 def diminishing_return(level: int, start: int, cap: int) -> int:
     """D2 diminishing-returns formula (D2Common_11033), capped at ``cap``.
 
@@ -66,8 +72,10 @@ def diminishing_return(level: int, start: int, cap: int) -> int:
     """
     start = int(start)
     cap = int(cap)
-    inner = (110 * int(level)) // (int(level) + 6)
-    value = start + ((cap - start) * inner) // 100
+    inner = _c_div(110 * int(level), int(level) + 6)
+    value = start + _c_div((cap - start) * inner, 100)
+    # The game clamps only from above (D2Common_11033), so a decreasing curve
+    # (cap < start) evaluates to ``cap``, exactly as in game.
     return value if value <= cap else cap
 
 
@@ -157,12 +165,6 @@ def calculate_rolled_weapon_damage(
         (min_lo, min_hi) if min_lo <= min_hi else (min_hi, min_lo),
         (max_lo, max_hi) if max_lo <= max_hi else (max_hi, max_lo),
     )
-
-
-def _c_div(numerator: int, denominator: int) -> int:
-    """Integer division truncating toward zero, as in C."""
-    q = abs(numerator) // abs(denominator)
-    return q if (numerator >= 0) == (denominator > 0) else -q
 
 
 def calculate_rolled_requirement(

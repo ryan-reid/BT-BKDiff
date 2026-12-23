@@ -653,52 +653,54 @@ class CubeAnalyzerService:
         stat_row = self._itemstatcost_by_id.get(param)
         stat_name = (stat_row or {}).get("Stat", "").strip()
 
-        op_symbols = {
-            "3": ">=",
-            "4": "<=",
-            "5": "!=",
-            "6": "=",
-            "7": ">",
-            "8": "<",
-            "15": ">=",
-            "16": "<=",
-            "17": "!=",
-            "18": "=",
-            "19": ">",
-            "20": "<",
-        }
-        if op in {"3", "4", "5", "6", "7", "8"}:
+        try:
+            op_num = int(op)
+        except ValueError:
+            return "", ""
+        if not 3 <= op_num <= 26:
+            # 1/2 are calendar gates, 27 excludes one item index, 28 is the quest
+            # difficulty check; none of them read like a stat requirement.
+            return "", ""
+
+        # D2MOO PlrTrade.cpp: ops 3-14 test the player and 15-26 the input item.
+        # Each block of four is >=, <=, !=, == against the stat's current value,
+        # then its base value, then its bonus value. The compared value is
+        # ``value >> ValShift`` of the stat.
+        scope = "player" if op_num <= 14 else "item"
+        offset = (op_num - 3) % 12
+        symbol = (">=", "<=", "!=", "=")[offset % 4]
+        qualifier = ("", " (base)", " (bonus)")[offset // 4]
+        try:
+            val_shift = int((stat_row or {}).get("ValShift", "") or 0)
+            value = str(int(value) >> val_shift) if val_shift > 0 else value
+        except ValueError:
+            pass
+
+        if scope == "player":
             if param == "12" or stat_name == "level":
                 # itemstatcost "level" (id 12) has no descstrpos, so these player-level
                 # conditions have no localized source string and fall back to English.
-                level_formats = {
-                    "3": f"Character Level {value}+",
-                    "4": f"Character Level <= {value}",
-                    "5": f"Character Level != {value}",
-                    "6": f"Character Level {value}",
-                    "7": f"Character Level > {value}",
-                    "8": f"Character Level < {value}",
-                }
-                return "player", level_formats[op]
+                if symbol == ">=":
+                    return "player", f"Character Level {value}+"
+                if symbol == "=":
+                    return "player", f"Character Level {value}"
+                return "player", f"Character Level {symbol} {value}"
             pos_key = (stat_row or {}).get("descstrpos", "").strip()
             stat_label = (resolve_localized_string(self.repo, pos_key) if pos_key else "") or stat_name or param
-            return "player", f"{stat_label} {op_symbols[op]} {value}".strip()
+            return "player", f"{stat_label}{qualifier} {symbol} {value}".strip()
 
-        if op in {"15", "16", "17", "18", "19", "20"}:
-            if stat_name == "corruptordesc" or param == "369":
-                return "", ""
-            if stat_name == "dyed" and op == "16" and value == "0":
-                return "item", "Not Dyed"
-            if stat_row and op == "18" and value == "1":
-                pos_key = stat_row.get("descstrpos", "").strip()
-                lbl = resolve_localized_string(self.repo, pos_key) if pos_key else ""
-                if lbl:
-                    return "item", lbl
-            pos_key = (stat_row or {}).get("descstrpos", "").strip()
-            stat_label = (resolve_localized_string(self.repo, pos_key) if pos_key else "") or stat_name or param
-            return "item", f"{stat_label} {op_symbols[op]} {value}".strip()
-
-        return "", ""
+        if stat_name == "corruptordesc" or param == "369":
+            return "", ""
+        if stat_name == "dyed" and op_num == 16 and value == "0":
+            return "item", "Not Dyed"
+        if stat_row and op_num == 18 and value == "1":
+            pos_key = stat_row.get("descstrpos", "").strip()
+            lbl = resolve_localized_string(self.repo, pos_key) if pos_key else ""
+            if lbl:
+                return "item", lbl
+        pos_key = (stat_row or {}).get("descstrpos", "").strip()
+        stat_label = (resolve_localized_string(self.repo, pos_key) if pos_key else "") or stat_name or param
+        return "item", f"{stat_label}{qualifier} {symbol} {value}".strip()
 
     @staticmethod
     def _attach_input_condition(token_text: str, cond: str) -> str:

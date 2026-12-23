@@ -570,6 +570,31 @@ class TestRecipesServiceMultiLocale(unittest.TestCase):
             [(r["id"], r["status"]) for r in recipes],
         )
 
+    def test_cube_op_conditions_follow_d2moo_semantics(self):
+        tables = _frozen_tables()
+        tables["itemstatcost"] = tables["itemstatcost"] + [
+            {"*ID": "12", "Stat": "level"},
+            {"*ID": "7", "Stat": "maxhp", "ValShift": "8", "descstrpos": "hp_label"},
+            {"*ID": "0", "Stat": "strength", "descstrpos": "str_label"},
+        ]
+        strings = dict(_locale_strings("enUS"), hp_label="Life", str_label="Strength")
+        analyzer = CubeAnalyzerService(FrozenRecipeRepo(tables, strings))
+
+        def cond(op, param, value):
+            return analyzer._format_op_condition({"op": op, "param": param, "value": value})
+
+        self.assertEqual(("player", "Character Level 20+"), cond("3", "12", "20"))
+        self.assertEqual(("player", "Character Level 20+"), cond("7", "12", "20"))
+        self.assertEqual(("player", "Character Level <= 20"), cond("8", "12", "20"))
+        self.assertEqual(("player", "Strength (base) >= 50"), cond("7", "0", "50"))
+        self.assertEqual(("player", "Strength (bonus) = 5"), cond("14", "0", "5"))
+        # value is compared after >> ValShift (maxhp ValShift 8: 25600 -> 100).
+        self.assertEqual(("item", "Life >= 100"), cond("15", "7", "25600"))
+        self.assertEqual(("item", "Strength (base) <= 50"), cond("20", "0", "50"))
+        self.assertEqual(("item", "Strength (bonus) != 3"), cond("25", "0", "3"))
+        for op in ("1", "2", "27", "28", "29"):
+            self.assertEqual(("", ""), cond(op, "0", "1"))
+
     def test_unified_qualifier_hi_hiq_and_misc_item_type_names(self):
         for locale, sup_label, amul_label, ring_label in (
             ("enUS", "Superior", "Amulets", "Rings"),
