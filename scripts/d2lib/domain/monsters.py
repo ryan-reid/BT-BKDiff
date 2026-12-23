@@ -39,6 +39,25 @@ def scale_monster_hp(
     return {"min": lo, "max": hi}
 
 
+def spawn_levels_for_difficulty(rec: MonsterRecord, difficulty: int) -> List[int]:
+    """Monster levels ``rec`` can have in an expansion game at ``difficulty``.
+
+    D2MOO MONSTER_InitializeStatsAndSkills: in Nightmare and Hell a monster
+    without the ``boss`` or ``noRatio`` flag takes its area's level
+    (levels.txt ``MonLvlEx``) instead of monstats ``Level(N)``/``Level(H)``,
+    and that level picks the monlvl.txt HP multiplier. Regular monsters spawn
+    there from the area's ``nmon`` list. Bosses, noRatio monsters and those
+    with no ``nmon`` area keep their monstats level.
+    """
+    own = (rec.level_norm, rec.level_nm, rec.level_hell)[difficulty]
+    if difficulty == 0 or rec.is_boss or rec.no_ratio:
+        return [own]
+    area_levels = sorted(
+        {entry[difficulty] for entry in rec.nm_hell_spawn_levels if entry[difficulty] > 0}
+    )
+    return area_levels or [own]
+
+
 def _row_changed(cur_norm: Dict[str, str], old_norm: Dict[str, str]) -> bool:
     for col in set(cur_norm) | set(old_norm):
         if cur_norm.get(col, "") != old_norm.get(col, ""):
@@ -108,43 +127,30 @@ def compare_monsters(
         if not rec.spawn_area_keys and not rec.is_boss:
             continue
 
-        lvl_norm_row = (
-            monlvl_by_level.get(rec.level_norm) or monlvl_by_level.get(min(rec.level_norm, max_monlvl))
-            if monlvl_by_level and rec.level_norm > 0
-            else None
-        )
-        lvl_nm_row = (
-            monlvl_by_level.get(rec.level_nm) or monlvl_by_level.get(min(rec.level_nm, max_monlvl))
-            if monlvl_by_level and rec.level_nm > 0
-            else None
-        )
-        lvl_hell_row = (
-            monlvl_by_level.get(rec.level_hell) or monlvl_by_level.get(min(rec.level_hell, max_monlvl))
-            if monlvl_by_level and rec.level_hell > 0
-            else None
-        )
+        def _monlvl_row(level: int) -> Optional[MonsterLevelScalingRecord]:
+            if not monlvl_by_level or level <= 0:
+                return None
+            return monlvl_by_level.get(level) or monlvl_by_level.get(min(level, max_monlvl))
 
-        hp_norm = scale_monster_hp(
-            rec.min_hp_norm,
-            rec.max_hp_norm,
-            rec.level_norm,
-            rec.no_ratio,
-            lvl_norm_row.hp_norm_mult if lvl_norm_row is not None else None,
-        )
-        hp_nm = scale_monster_hp(
-            rec.min_hp_nm,
-            rec.max_hp_nm,
-            rec.level_nm,
-            rec.no_ratio,
-            lvl_nm_row.hp_nm_mult if lvl_nm_row is not None else None,
-        )
-        hp_hell = scale_monster_hp(
-            rec.min_hp_hell,
-            rec.max_hp_hell,
-            rec.level_hell,
-            rec.no_ratio,
-            lvl_hell_row.hp_hell_mult if lvl_hell_row is not None else None,
-        )
+        def _hp_at(level: int, lo: Optional[int], hi: Optional[int], difficulty: int) -> Optional[Dict[str, int]]:
+            row = _monlvl_row(level)
+            mult = None
+            if row is not None:
+                mult = (row.hp_norm_mult, row.hp_nm_mult, row.hp_hell_mult)[difficulty]
+            return scale_monster_hp(lo, hi, level, rec.no_ratio, mult)
+
+        def _hp_over(levels: List[int], lo: Optional[int], hi: Optional[int], difficulty: int) -> Optional[Dict[str, int]]:
+            ranges = [r for r in (_hp_at(lvl, lo, hi, difficulty) for lvl in levels) if r is not None]
+            if not ranges:
+                return None
+            return {"min": min(r["min"] for r in ranges), "max": max(r["max"] for r in ranges)}
+
+        nm_levels = spawn_levels_for_difficulty(rec, 1)
+        hell_levels = spawn_levels_for_difficulty(rec, 2)
+
+        hp_norm = _hp_at(rec.level_norm, rec.min_hp_norm, rec.max_hp_norm, 0)
+        hp_nm = _hp_over(nm_levels, rec.min_hp_nm, rec.max_hp_nm, 1)
+        hp_hell = _hp_over(hell_levels, rec.min_hp_hell, rec.max_hp_hell, 2)
 
         resists_hell = rec.resists_dict()
         immunities_hell = [code for code, val in rec.resists_hell if val >= 100]
@@ -185,8 +191,10 @@ def compare_monsters(
                 "name_key": rec.name_key,
                 "is_boss": rec.is_boss,
                 "level_norm": rec.level_norm,
-                "level_nm": rec.level_nm,
-                "level_hell": rec.level_hell,
+                "level_nm": min(nm_levels),
+                "level_nm_max": max(nm_levels),
+                "level_hell": min(hell_levels),
+                "level_hell_max": max(hell_levels),
                 "hp_norm": hp_norm,
                 "hp_nm": hp_nm,
                 "hp_hell": hp_hell,

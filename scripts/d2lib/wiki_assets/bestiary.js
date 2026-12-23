@@ -75,7 +75,11 @@
       const bossBadge = monster.is_boss
         ? ` <span class="badge badge-elite">${escapeHtml(bossLabel)}</span>`
         : "";
-      const levels = `${monster.level_norm ?? 0} / ${monster.level_nm ?? 0} / ${monster.level_hell ?? 0}`;
+      const levelSpan = (lo, hi) => {
+        const min = lo ?? 0;
+        return hi != null && hi !== min ? `${min}-${hi}` : `${min}`;
+      };
+      const levels = `${levelSpan(monster.level_norm)} / ${levelSpan(monster.level_nm, monster.level_nm_max)} / ${levelSpan(monster.level_hell, monster.level_hell_max)}`;
       const hpHell = formatHpRange(monster.hp_hell);
       const immunityHtml = immChips.length
         ? immChips.map(

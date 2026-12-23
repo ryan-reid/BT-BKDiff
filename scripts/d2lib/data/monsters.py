@@ -69,6 +69,9 @@ class MonsterRecord:
     spawn_area_keys: Tuple[str, ...]
     normalized_row: Tuple[Tuple[str, str], ...]
     tracked_values: Tuple[Tuple[str, str], ...]
+    # (area key, MonLvlEx(N), MonLvlEx(H)) for each area whose NM/Hell spawn
+    # list (``nmon1..25``) contains this monster.
+    nm_hell_spawn_levels: Tuple[Tuple[str, int, int], ...] = ()
 
     def resists_dict(self) -> Dict[str, int]:
         return dict(self.resists_hell)
@@ -130,10 +133,21 @@ def load_monsters_tables(repo: Optional[D2RepositoryProtocol]) -> MonstersTables
 
     spawn_areas_by_id: Dict[str, List[str]] = {}
     seen_areas_by_id: Dict[str, set[str]] = {}
+    nm_hell_levels_by_id: Dict[str, List[Tuple[str, int, int]]] = {}
     for l_row in safe_excel_table(repo, "levels"):
         level_key = str(l_row.get("LevelName", "")).strip()
         if not level_key:
             continue
+        nm_area_level = _to_int(l_row.get("MonLvlEx(N)"))
+        hell_area_level = _to_int(l_row.get("MonLvlEx(H)"))
+        nm_seen: set[str] = set()
+        for i in range(1, 26):
+            m_id = str(l_row.get(f"nmon{i}", "")).strip()
+            if m_id and m_id != "0" and m_id not in nm_seen:
+                nm_seen.add(m_id)
+                nm_hell_levels_by_id.setdefault(m_id, []).append(
+                    (level_key, nm_area_level, hell_area_level)
+                )
         for prefix in ("mon", "nmon", "umon"):
             for i in range(1, 26):
                 m_id = str(l_row.get(f"{prefix}{i}", "")).strip()
@@ -199,6 +213,7 @@ def load_monsters_tables(repo: Optional[D2RepositoryProtocol]) -> MonstersTables
                 spawn_area_keys=tuple(spawn_areas_by_id.get(m_id, ())),
                 normalized_row=normalized_row,
                 tracked_values=tracked_values,
+                nm_hell_spawn_levels=tuple(nm_hell_levels_by_id.get(m_id, ())),
             )
         )
 
