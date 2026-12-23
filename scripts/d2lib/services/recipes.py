@@ -16,6 +16,16 @@ _CORRUPTION_RARITY_LEGACY_RE = re.compile(
 _CORRUPTION_TARGET_LEGACY_RE = re.compile(r"^(?P<label>.+?) \((?P<rarities>[^)]+)\)$")
 
 
+def is_shorthand_item_name(name: str) -> bool:
+    """True for BK's loot-filter short names ("TP", "FULL", "35%", "A"): ASCII with no lowercase.
+
+    BK shortens these only in enUS; other locales keep the full name. Caseless scripts
+    (Korean, Chinese, Japanese) are never treated as short names.
+    """
+    text = str(name or "").replace("\u2022", "").strip()
+    return bool(text) and text.isascii() and not any(ch.islower() for ch in text)
+
+
 class CubeAnalyzerService:
     GROUP_META = {
         "Socketing & Sockets": {
@@ -400,6 +410,9 @@ class CubeAnalyzerService:
         if item:
             name_key = item.get("namestr", "").strip() or item.get("name", "").strip()
             resolved = lookup(self.repo, name_key)
+            if resolved and is_shorthand_item_name(resolved) and item.get("name", "").strip():
+                # Loot-filter short name (e.g. "TP"): use the item's full base name.
+                return item.get("name", "").strip()
             if resolved:
                 return resolved
             fallback_name = item.get("name", "").strip()
@@ -2738,7 +2751,39 @@ class RecipePresentationBuilder:
         return {
             "sections": sections,
             "filters": [{"value": section["id"], "label": section["title"], "count": len(section["rows"])} for section in sections],
+            "rune_table": self._rune_table(),
         }
+
+    def _rune_table(self) -> List[Dict[str, Any]]:
+        """One row per rune: every recipe that makes it, and the downgrades that break it down."""
+        by_rune: Dict[str, Dict[str, Any]] = {}
+
+        def entry(code: str) -> Dict[str, Any]:
+            if code not in by_rune:
+                by_rune[code] = {
+                    "code": code,
+                    "label": self.analyzer.get_item_name(code),
+                    "made_from": [],
+                    "breaks_into": [],
+                }
+            return by_rune[code]
+
+        for recipe in self.group_by_id.get("runes", {}).get("recipes", []):
+            raw = recipe.get("raw_row") or {}
+            inputs = [t for t in (raw.get(f"input {i}", "").strip() for i in range(1, 8)) if t and t != "0"]
+            if not inputs:
+                continue
+            in_code = self.analyzer.parse_token(inputs[0])[0].lower()
+            out_code = self.analyzer.parse_token(raw.get("output", ""))[0].lower()
+            in_m, out_m = _RUNE_CODE_RE.match(in_code), _RUNE_CODE_RE.match(out_code)
+            if not in_m or not out_m or in_code == out_code:
+                continue
+            step = {"ingredients": list(recipe.get("inputs", [])), "results": list(recipe.get("outputs", []))}
+            # Every rune-to-rune recipe makes its output; downgrades also break down their input.
+            entry(out_code)["made_from"].append(step)
+            if int(out_m.group(1)) < int(in_m.group(1)):
+                entry(in_code)["breaks_into"].append(dict(step))
+        return [by_rune[code] for code in sorted(by_rune)]
 
     def all_page(self, crafting, corruptions, pierce, reforge, materials) -> Dict[str, Any]:
         rows: List[Dict[str, Any]] = []
@@ -2859,8 +2904,18 @@ class RecipePresentationBuilder:
 
     def _display_recipe_row(self, recipe: CubeRecipeDTO) -> Dict[str, Any]:
         title = self.analyzer.display_title(recipe)
-        return {
+        raw = recipe.get("raw_row") or {}
+        gift_info = self.analyzer._holiday_gift_info(raw) if raw else None
+        row: Dict[str, Any] = {
             "description": title,
+            # True when the title is only "ingredients -> results", so the page
+            # can lead with the results instead of repeating them.
+            "generated_title": not recipe.get("condensed"),
+        }
+        if gift_info is not None:
+            row["variant"] = gift_info[1]
+        return {
+            **row,
             "ingredients": recipe.get("inputs", []),
             "results": recipe.get("outputs", []),
             "search_text": " ".join([title, " ".join(recipe.get("inputs", [])), " ".join(recipe.get("outputs", []))]),

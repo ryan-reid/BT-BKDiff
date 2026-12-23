@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "N20 +10 bonus (Syn. max)",
   "skills.table.cap": "Plafond",
   "skills.table.formula": "Formule",
-  "skills.section.mechanics": "Mécaniques et notes"
+  "skills.section.mechanics": "Mécaniques et notes",
+  "recipes.tab.gifts": "Cadeaux des fêtes",
+  "recipes.th_rune": "Rune",
+  "recipes.th_made_from": "Fabriquée à partir de",
+  "recipes.th_breaks_into": "Se décompose en",
+  "recipes.th_gift": "Cadeau",
+  "recipes.th_contents": "Contenu",
+  "recipes.search_other_tabs": "Aucun résultat dans cet onglet. Résultats dans les autres onglets :"
 }

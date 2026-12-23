@@ -336,6 +336,9 @@ class _SkillsAndRefsSlicesMixin:
         *,
         emit_data_files: bool = True,
     ) -> None:
+        from d2lib.domain.recipes import clean_recipe_strings
+
+        recipes_strings = clean_recipe_strings(recipes_strings)
         self.site.setdefault("domain_strings", {})["recipes"] = recipes_strings
         if emit_data_files:
             self.writer.write_text("data/recipes.json", json.dumps(report.to_dict(), ensure_ascii=True))

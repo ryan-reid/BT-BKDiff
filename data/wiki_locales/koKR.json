@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "20레벨 +10 추가 (시너지 최대)",
   "skills.table.cap": "상한",
   "skills.table.formula": "계산식",
-  "skills.section.mechanics": "메커니즘 및 참고"
+  "skills.section.mechanics": "메커니즘 및 참고",
+  "recipes.tab.gifts": "명절 선물",
+  "recipes.th_rune": "룬",
+  "recipes.th_made_from": "제작 재료",
+  "recipes.th_breaks_into": "분해 결과",
+  "recipes.th_gift": "선물",
+  "recipes.th_contents": "내용물",
+  "recipes.search_other_tabs": "이 탭에 일치하는 항목이 없습니다. 다른 탭의 일치 항목:"
 }

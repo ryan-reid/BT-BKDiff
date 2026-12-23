@@ -31,6 +31,13 @@
     return keys.map((k) => resolveString(stringsMap, k, "")).filter(Boolean);
   }
 
+  // ["Eld Rune", "Eld Rune", "Eld Rune"] -> ["3 × Eld Rune"], keeping first-seen order.
+  function collapseRepeats(items) {
+    const counts = new Map();
+    items.forEach((item) => counts.set(item, (counts.get(item) || 0) + 1));
+    return [...counts].map(([item, n]) => (n > 1 ? `${n} × ${item}` : item));
+  }
+
   function renderFilterBar(filters, activeFilter, labelResolver, ariaLabel) {
     if (!Array.isArray(filters) || !filters.length) return "";
     const buttons = [
@@ -43,42 +50,6 @@
       }),
     ];
     return `<div class="recipe-filter-bar" aria-label="${escapeHtml(ariaLabel)}">${buttons.join("")}</div>`;
-  }
-
-  function renderOverview(data, stringsMap) {
-    const overview = data.overview || {};
-    const counts = overview.counts || data.summary || {};
-    const total = Number(counts.raw_enabled_rows ?? counts.total_recipes ?? 0);
-    const craft = Number(counts.craft_rows ?? counts.craft_recipes ?? 0);
-    const corruptions = Number(counts.corruption_cards ?? 0);
-    const groups = Number(counts.display_groups ?? counts.group_count ?? 0);
-
-    const cardsHtml = (overview.cards || []).map((card) => {
-      const id = String(card.id || "");
-      const ck = `recipes.card.${id.replaceAll("-", "_")}`;
-      const action = tUi(`${ck}.action`, resolveString(stringsMap, card.action_key));
-      const title = tUi(`${ck}.title`, resolveString(stringsMap, card.title_key));
-      const summary = tUi(`${ck}.summary`, resolveString(stringsMap, card.summary_key));
-      const countText = tUi("common.entries_count", "{count} entries", { count: Number(card.count || 0) });
-      return `
-        <a class="guide-card" href="${escapeHtml(card.href || "#")}">
-          <span class="guide-card-kicker">${escapeHtml(action)}</span>
-          <h2>${escapeHtml(title)}</h2>
-          <p>${escapeHtml(summary)}</p>
-          <span class="guide-card-action">${escapeHtml(countText)}</span>
-        </a>
-      `;
-    }).join("");
-
-    return `
-      <div class="stat-grid">
-        <div class="stat-cell"><strong>${total}</strong><span>${escapeHtml(tUi("recipes.metric_total", "total recipes"))}</span></div>
-        <div class="stat-cell"><strong>${craft}</strong><span>${escapeHtml(tUi("recipes.metric_craft", "craft recipes"))}</span></div>
-        <div class="stat-cell"><strong>${corruptions}</strong><span>${escapeHtml(tUi("recipes.metric_corruption", "corruption cards"))}</span></div>
-        <div class="stat-cell"><strong>${groups}</strong><span>${escapeHtml(tUi("recipes.metric_groups", "recipe groups"))}</span></div>
-      </div>
-      <div class="guide-card-grid">${cardsHtml}</div>
-    `;
   }
 
   function matchesFilterAndQuery(filterTags, activeFilter, haystack, query) {
@@ -478,17 +449,285 @@
       : `<p class="search-empty">${escapeHtml(tUi("search.no_matching_entries", "No matching entries."))}</p>`;
   }
 
-  function renderRecipesView(pageKind, data, stringsMap, state = { filter: "all", query: "" }) {
-    if (pageKind === "overview") return renderOverview(data, stringsMap);
-    if (pageKind === "crafting") return renderCrafting(data, stringsMap, state);
-    if (pageKind === "corruptions") return renderCorruptions(data, stringsMap, state);
-    if (pageKind === "pierce") return renderPierce(data, stringsMap, state);
-    if (pageKind === "reforge_upgrade" || pageKind === "materials") {
-      return renderSectionedRecipes(data[pageKind] || {}, pageKind, stringsMap, state);
+  const EMPTY_HTML = () => `<p class="search-empty">${escapeHtml(tUi("search.no_matching_entries", "No matching entries."))}</p>`;
+
+  function materialsSection(data, sectionId) {
+    return ((data.materials || {}).sections || []).find((sec) => String(sec.id || "") === sectionId) || null;
+  }
+
+  function sectionTitle(stringsMap, sec, uiKey) {
+    return tUi(uiKey, resolveString(stringsMap, sec && sec.title_key, (sec && sec.id) || ""));
+  }
+
+  // One row of a section list: lead with what you get; generated titles only repeat
+  // "ingredients -> results", so they are dropped in favour of the results.
+  function renderRecipeListRows(sec, stringsMap, state, secTitle, showNotes) {
+    const thRecipe = tUi("recipes.th_recipe", "Recipe");
+    const thIng = tUi("recipes.th_ingredients", "Ingredients");
+    const thNotes = tUi("recipes.th_notes", "Notes");
+    const filterTag = sec.filter_tags || sec.id || "";
+    return (sec.rows || []).map((row) => {
+      const desc = resolveString(stringsMap, row.description_key || row.recipe_key);
+      const ingredients = resolveList(stringsMap, row.ingredients_keys);
+      const results = resolveList(stringsMap, row.results_keys);
+      const notes = resolveList(stringsMap, row.details_keys || row.notes_keys);
+      const hay = [secTitle, desc, ingredients.join(" "), results.join(" "), notes.join(" ")].join(" ");
+      if (!matchesFilterAndQuery(filterTag, state.filter, hay, state.query)) return "";
+      const generated = row.generated_title !== false && results.length > 0;
+      const headline = generated ? results.join(", ") : desc;
+      const subResults = generated ? "" : results.map((r) => `<div class="recipe-result-line">${escapeHtml(r)}</div>`).join("");
+      return `
+        <tr data-filter-tags="${escapeHtml(filterTag)}">
+          <td data-label="${escapeHtml(thRecipe)}"><strong>${escapeHtml(headline)}</strong>${subResults}</td>
+          <td data-label="${escapeHtml(thIng)}">${escapeHtml(ingredients.join(" + "))}</td>
+          ${showNotes ? `<td data-label="${escapeHtml(thNotes)}">${notes.map((n) => `<div>${escapeHtml(n)}</div>`).join("")}</td>` : ""}
+        </tr>
+      `;
+    }).filter(Boolean);
+  }
+
+  function renderRecipeListSection(sec, stringsMap, state, secTitle, secSummary) {
+    const showNotes = (sec.rows || []).some((row) => (row.details_keys || row.notes_keys || []).length);
+    const rowsHtml = renderRecipeListRows(sec, stringsMap, state, secTitle, showNotes);
+    if (!rowsHtml.length) return { html: "", count: 0 };
+    const thRecipe = tUi("recipes.th_recipe", "Recipe");
+    const thIng = tUi("recipes.th_ingredients", "Ingredients");
+    const thNotes = tUi("recipes.th_notes", "Notes");
+    const countText = tUi("common.entries_count", "{count} entries", { count: rowsHtml.length });
+    const html = `
+      <section id="${escapeHtml(String(sec.id || ""))}" class="recipe-group">
+        <div class="recipe-group-head">
+          <div>
+            <h2>${escapeHtml(secTitle)}</h2>
+            ${secSummary ? `<p class="recipe-group-desc">${escapeHtml(secSummary)}</p>` : ""}
+          </div>
+          <span class="recipe-group-count">${escapeHtml(countText)}</span>
+        </div>
+        <div class="table-wrap">
+          <table class="recipe-table recipe-list-table">
+            <thead><tr><th>${escapeHtml(thRecipe)}</th><th>${escapeHtml(thIng)}</th>${showNotes ? `<th>${escapeHtml(thNotes)}</th>` : ""}</tr></thead>
+            <tbody>${rowsHtml.join("")}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+    return { html, count: rowsHtml.length };
+  }
+
+  function renderUpgradesTab(data, stringsMap, state) {
+    const page = data.reforge_upgrade || {};
+    const filterHtml = renderFilterBar(
+      page.filters || [],
+      state.filter,
+      (f) => tUi(`recipes.reforge.section.${f.value}`, resolveString(stringsMap, f.label_key, f.value)),
+      tUi("recipes.reforge_filters_aria", "Reforge and upgrade filters")
+    );
+    let count = 0;
+    const parts = (page.sections || []).map((sec) => {
+      const secId = String(sec.id || "");
+      const title = sectionTitle(stringsMap, sec, `recipes.reforge.section.${secId}`);
+      const out = renderRecipeListSection(sec, stringsMap, state, title, resolveString(stringsMap, sec.summary_key));
+      count += out.count;
+      return out.html;
+    }).filter(Boolean);
+    return { html: `${filterHtml}<div class="recipe-groups">${parts.join("")}</div>${parts.length ? "" : EMPTY_HTML()}`, count };
+  }
+
+  function renderMaterialsSectionTab(sectionId, uiKey) {
+    return (data, stringsMap, state) => {
+      const sec = materialsSection(data, sectionId);
+      if (!sec) return { html: EMPTY_HTML(), count: 0 };
+      const title = sectionTitle(stringsMap, sec, uiKey);
+      const out = renderRecipeListSection(sec, stringsMap, { ...state, filter: "all" }, title, "");
+      return { html: out.count ? `<div class="recipe-groups">${out.html}</div>` : EMPTY_HTML(), count: out.count };
+    };
+  }
+
+  function renderGiftsTab(data, stringsMap, state) {
+    const sec = materialsSection(data, "holiday-gifts");
+    if (!sec) return { html: EMPTY_HTML(), count: 0 };
+    const thGift = tUi("recipes.th_gift", "Gift");
+    const thContents = tUi("recipes.th_contents", "Contents");
+    const rowsHtml = (sec.rows || []).map((row) => {
+      const gift = resolveString(stringsMap, row.variant_key) || resolveString(stringsMap, row.description_key);
+      const results = resolveList(stringsMap, row.results_keys);
+      const hay = [gift, results.join(" ")].join(" ");
+      if (state.query && !normalizeText(hay).includes(state.query)) return "";
+      return `
+        <tr>
+          <td data-label="${escapeHtml(thGift)}"><strong>${escapeHtml(gift)}</strong></td>
+          <td data-label="${escapeHtml(thContents)}">${escapeHtml(results.join(", "))}</td>
+        </tr>
+      `;
+    }).filter(Boolean);
+    if (!rowsHtml.length) return { html: EMPTY_HTML(), count: 0 };
+    const title = sectionTitle(stringsMap, sec, "recipes.tab.gifts");
+    const countText = tUi("common.entries_count", "{count} entries", { count: rowsHtml.length });
+    const html = `
+      <div class="recipe-groups">
+        <section id="holiday-gifts" class="recipe-group">
+          <div class="recipe-group-head"><div><h2>${escapeHtml(title)}</h2></div><span class="recipe-group-count">${escapeHtml(countText)}</span></div>
+          <div class="table-wrap">
+            <table class="recipe-table recipe-gift-table">
+              <thead><tr><th>${escapeHtml(thGift)}</th><th>${escapeHtml(thContents)}</th></tr></thead>
+              <tbody>${rowsHtml.join("")}</tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    `;
+    return { html, count: rowsHtml.length };
+  }
+
+  function renderRunesTab(data, stringsMap, state) {
+    const table = (data.materials || {}).rune_table || [];
+    const thRune = tUi("recipes.th_rune", "Rune");
+    const thMade = tUi("recipes.th_made_from", "Made from");
+    const thBreaks = tUi("recipes.th_breaks_into", "Breaks down into");
+    const stepText = (step, label, withResult) => {
+      // "(Qty: 1)" is the default and only adds noise here.
+      const ingredients = resolveList(stringsMap, step.ingredients_keys).map((t) => t.replace(/\s*\(Qty: 1\)/, "")).join(" + ");
+      const results = collapseRepeats(resolveList(stringsMap, step.results_keys)).join(", ");
+      return withResult || (results && results !== label) ? `${ingredients} → ${results}` : ingredients;
+    };
+    const rowsHtml = table.map((row) => {
+      const label = resolveString(stringsMap, row.label_key, row.code || "");
+      const made = (row.made_from || []).map((step) => stepText(step, label, false));
+      const breaks = (row.breaks_into || []).map((step) => stepText(step, label, true));
+      const hay = [label, row.code || "", made.join(" "), breaks.join(" ")].join(" ");
+      if (state.query && !normalizeText(hay).includes(state.query)) return "";
+      const list = (items) => items.length
+        ? items.map((t) => `<div class="recipe-step">${escapeHtml(t)}</div>`).join("")
+        : '<span class="text-muted">-</span>';
+      return `
+        <tr>
+          <td data-label="${escapeHtml(thRune)}"><strong>${escapeHtml(label)}</strong></td>
+          <td data-label="${escapeHtml(thMade)}">${list(made)}</td>
+          <td data-label="${escapeHtml(thBreaks)}">${list(breaks)}</td>
+        </tr>
+      `;
+    }).filter(Boolean);
+    if (!rowsHtml.length) {
+      // Fall back to the ladder rows when the data has no rune table.
+      if (!table.length) return renderMaterialsSectionTab("rune-ladders", "recipes.materials.section.rune_ladders")(data, stringsMap, state);
+      return { html: EMPTY_HTML(), count: 0 };
     }
-    if (pageKind === "all") return renderAllRecipes(data, stringsMap, state);
+    const title = tUi("recipes.materials.section.rune_ladders", "Rune Ladders");
+    const countText = tUi("common.entries_count", "{count} entries", { count: rowsHtml.length });
+    const html = `
+      <div class="recipe-groups">
+        <section id="rune-ladders" class="recipe-group">
+          <div class="recipe-group-head"><div><h2>${escapeHtml(title)}</h2></div><span class="recipe-group-count">${escapeHtml(countText)}</span></div>
+          <div class="table-wrap">
+            <table class="recipe-table recipe-rune-table">
+              <thead><tr><th>${escapeHtml(thRune)}</th><th>${escapeHtml(thMade)}</th><th>${escapeHtml(thBreaks)}</th></tr></thead>
+              <tbody>${rowsHtml.join("")}</tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    `;
+    return { html, count: rowsHtml.length };
+  }
+
+  // Wrap the existing page renderers (HTML only) with an entry count.
+  function counted(render, selector) {
+    return (data, stringsMap, state) => {
+      const html = render(data, stringsMap, state);
+      const count = (html.match(selector) || []).length;
+      return { html, count };
+    };
+  }
+
+  const ROW_RE = /<tr data-filter-tags=/g;
+  const CARD_RE = /<article class="corruption-summary-card"/g;
+
+  const TABS = [
+    { id: "crafting", label: ["recipes.crafting_heading", "Crafting"], render: counted(renderCrafting, ROW_RE) },
+    { id: "corruptions", label: ["recipes.corruptions_heading", "Corruptions"], render: counted(renderCorruptions, CARD_RE) },
+    { id: "pierce", label: ["recipes.pierce_heading", "Pierce Crafts"], render: counted(renderPierce, ROW_RE) },
+    { id: "upgrades", label: ["recipes.reforge_heading", "Reforge, Socket, and Upgrade"], render: renderUpgradesTab },
+    { id: "runes", label: ["recipes.materials.section.rune_ladders", "Rune Ladders"], render: renderRunesTab },
+    { id: "materials", label: ["recipes.materials.section.materials", "Materials and Conversions"], render: renderMaterialsSectionTab("materials", "recipes.materials.section.materials") },
+    { id: "gifts", label: ["recipes.tab.gifts", "Holiday Gifts"], render: renderGiftsTab },
+    { id: "quests", label: ["recipes.materials.section.quests", "Quest, Reward, and Utility"], render: renderMaterialsSectionTab("quests", "recipes.materials.section.quests") },
+    { id: "all", label: ["recipes.all_heading", "All Recipes"], render: counted(renderAllRecipes, ROW_RE) },
+  ];
+  const TAB_IDS = TABS.map((tab) => tab.id);
+  // Old per-page kinds (data-recipes-page) map onto tabs.
+  const LEGACY_TAB = { overview: "crafting", reforge_upgrade: "upgrades", materials: "runes" };
+
+  function tabFromKind(kind) {
+    const clean = String(kind || "").replace(/^#/, "");
+    if (TAB_IDS.includes(clean)) return clean;
+    return LEGACY_TAB[clean] || "crafting";
+  }
+
+  // Renders the tab bar plus the active tab. Every tab is rendered so the bar can
+  // show how many entries each one has for the current search.
+  function renderRecipesApp(data, stringsMap, state, options = {}) {
+    const results = {};
+    TABS.forEach((tab) => {
+      const tabState = { filter: (state.filters && state.filters[tab.id]) || "all", query: state.query || "" };
+      results[tab.id] = tab.render(data, stringsMap, tabState);
+    });
+    const hubHref = options.hubHref || "";
+    const asLinks = Boolean(options.linkTabs);
+    const tabsHtml = TABS.map((tab) => {
+      const isActive = !asLinks && tab.id === state.tab;
+      const label = tUi(...tab.label);
+      const count = `<span class="filter-count">${results[tab.id].count}</span>`;
+      if (asLinks) {
+        return `<a class="recipe-tab" href="${escapeHtml(`${hubHref}#${tab.id}`)}">${escapeHtml(label)} ${count}</a>`;
+      }
+      const empty = results[tab.id].count === 0 ? " is-empty" : "";
+      return `<button class="recipe-tab${isActive ? " is-active" : ""}${empty}" type="button" role="tab" aria-selected="${isActive}" data-recipe-tab="${tab.id}">${escapeHtml(label)} ${count}</button>`;
+    }).join("");
+    const rawLabel = tUi("recipes.raw_heading", "Raw Cube Rows");
+    const rawHtml = options.rawHref
+      ? `<a class="recipe-tab recipe-tab-raw${options.rawActive ? " is-active" : ""}" href="${escapeHtml(options.rawHref)}">${escapeHtml(rawLabel)}</a>`
+      : "";
+    const bar = `<nav class="recipe-tabs" role="tablist" aria-label="${escapeHtml(tUi("recipes.heading", "Cube Recipes"))}">${tabsHtml}${rawHtml}</nav>`;
+    if (asLinks) return bar;
+
+    const active = results[state.tab] || { html: "", count: 0 };
+    let notice = "";
+    if (state.query && active.count === 0) {
+      const elsewhere = TABS.filter((tab) => results[tab.id].count > 0);
+      if (elsewhere.length) {
+        const links = elsewhere.map((tab) => `<button class="filter-button" type="button" data-recipe-tab="${tab.id}">${escapeHtml(tUi(...tab.label))} <span class="filter-count">${results[tab.id].count}</span></button>`).join("");
+        notice = `<div class="recipe-search-elsewhere"><p>${escapeHtml(tUi("recipes.search_other_tabs", "No matches in this tab. Matches in other tabs:"))}</p><div class="recipe-filter-bar">${links}</div></div>`;
+      }
+    }
+    const body = notice || active.html;
+    return `${bar}<div class="recipe-tab-panel" role="tabpanel">${body}</div>`;
+  }
+
+  // Single-view renderer kept for the Raw page and direct callers.
+  function renderRecipesView(pageKind, data, stringsMap, state = { filter: "all", query: "" }) {
     if (pageKind === "raw") return renderRawRecipes(data, stringsMap, state);
-    return "";
+    const tab = TABS.find((t) => t.id === tabFromKind(pageKind));
+    return tab ? tab.render(data, stringsMap, state).html : "";
+  }
+
+  function readUrlState() {
+    if (typeof window === "undefined" || !window.location) return { query: "", hash: "" };
+    const params = new URLSearchParams(window.location.search || "");
+    return { query: params.get("q") || "", hash: String(window.location.hash || "").replace(/^#/, "") };
+  }
+
+  function writeUrlState(state, isRaw) {
+    if (typeof window === "undefined" || !window.history || typeof window.history.replaceState !== "function") return;
+    try {
+      const url = new URL(window.location.href);
+      if (state.rawQuery) url.searchParams.set("q", state.rawQuery);
+      else url.searchParams.delete("q");
+      url.searchParams.delete("filter");
+      if (!isRaw) url.hash = state.tab;
+      if (url.href !== window.location.href) window.history.replaceState(null, "", url.href);
+    } catch {
+      // Ignore URL errors (e.g. file:// previews).
+    }
   }
 
   async function initRecipes() {
@@ -497,17 +736,27 @@
     const dataUrl = root.dataset.recipesUrl;
     if (!dataUrl || typeof fetch !== "function") return;
     const pageKind = root.dataset.recipesPage || "overview";
+    const isRaw = pageKind === "raw";
+    const hubHref = root.dataset.recipesHub || "";
+    const rawHref = root.dataset.recipesRawHref || "";
     const stringsRoot = root.dataset.recipesStringsRoot || "";
     const loadStrings = createStringsLoader(stringsRoot);
     const searchInput = document.querySelector("#recipes-search");
-    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const tabsHost = document.querySelector("#recipes-tabs");
+    const urlState = readUrlState();
+    const legacyFilter = typeof window !== "undefined" && window.location
+      ? new URLSearchParams(window.location.search || "").get("filter")
+      : null;
     const state = {
-      filter: (params && params.get("filter")) || "all",
-      query: normalizeText((params && params.get("q")) || (searchInput ? searchInput.value : "")),
+      tab: tabFromKind(TAB_IDS.includes(urlState.hash) ? urlState.hash : pageKind),
+      filters: {},
+      rawQuery: urlState.query || (searchInput ? searchInput.value : "") || "",
+      query: "",
+      filter: "all",
     };
-    if (searchInput && params && params.get("q")) {
-      searchInput.value = params.get("q");
-    }
+    if (legacyFilter) state.filters[state.tab] = legacyFilter;
+    state.query = normalizeText(state.rawQuery);
+    if (searchInput && state.rawQuery) searchInput.value = state.rawQuery;
 
     const resp = await fetch(dataUrl);
     if (!resp || !resp.ok) return;
@@ -515,19 +764,49 @@
 
     async function renderNow(localeCode) {
       const stringsMap = await loadStrings(localeCode || activeLocaleCode());
-      root.innerHTML = renderRecipesView(pageKind, data, stringsMap, state);
-      root.querySelectorAll("[data-recipe-filter]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.filter = String(btn.dataset.recipeFilter || "all");
-          renderNow(activeLocaleCode());
-        });
-      });
+      if (isRaw) {
+        if (tabsHost) tabsHost.innerHTML = renderRecipesApp(data, stringsMap, state, { linkTabs: true, hubHref, rawHref: "./", rawActive: true });
+        root.innerHTML = renderRawRecipes(data, stringsMap, { filter: "all", query: state.query });
+        return;
+      }
+      root.innerHTML = renderRecipesApp(data, stringsMap, state, { hubHref, rawHref });
     }
 
+    function setTab(tabId) {
+      if (!TAB_IDS.includes(tabId)) return;
+      state.tab = tabId;
+      writeUrlState(state, isRaw);
+      renderNow(activeLocaleCode());
+    }
+
+    if (typeof root.addEventListener === "function") {
+      root.addEventListener("click", (event) => {
+        const target = event && event.target;
+        const el = target && typeof target.closest === "function" ? target.closest("[data-recipe-tab], [data-recipe-filter]") : null;
+        if (!el) return;
+        if (el.dataset.recipeTab) {
+          setTab(el.dataset.recipeTab);
+          return;
+        }
+        state.filters[state.tab] = String(el.dataset.recipeFilter || "all");
+        renderNow(activeLocaleCode());
+      });
+    }
     if (searchInput) {
       searchInput.addEventListener("input", () => {
-        state.query = normalizeText(searchInput.value);
+        state.rawQuery = searchInput.value || "";
+        state.query = normalizeText(state.rawQuery);
+        writeUrlState(state, isRaw);
         renderNow(activeLocaleCode());
+      });
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function" && !isRaw) {
+      window.addEventListener("hashchange", () => {
+        const next = readUrlState().hash;
+        if (TAB_IDS.includes(next) && next !== state.tab) {
+          state.tab = next;
+          renderNow(activeLocaleCode());
+        }
       });
     }
     if (typeof document.addEventListener === "function") {
@@ -542,6 +821,7 @@
   if (typeof window !== "undefined") {
     window.WikiRecipes = {
       renderRecipesView,
+      renderRecipesApp,
       initRecipes,
     };
   }

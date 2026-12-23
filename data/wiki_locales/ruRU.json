@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "Ур.20 +10 доп. (Макс. син.)",
   "skills.table.cap": "Предел",
   "skills.table.formula": "Формула",
-  "skills.section.mechanics": "Механика и заметки"
+  "skills.section.mechanics": "Механика и заметки",
+  "recipes.tab.gifts": "Праздничные подарки",
+  "recipes.th_rune": "Руна",
+  "recipes.th_made_from": "Создаётся из",
+  "recipes.th_breaks_into": "Разбирается на",
+  "recipes.th_gift": "Подарок",
+  "recipes.th_contents": "Содержимое",
+  "recipes.search_other_tabs": "В этой вкладке ничего не найдено. Найдено в других вкладках:"
 }

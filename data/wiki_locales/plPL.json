@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "Poz.20 +10 premii (Maks. syn.)",
   "skills.table.cap": "Limit",
   "skills.table.formula": "Wzór",
-  "skills.section.mechanics": "Mechanika i uwagi"
+  "skills.section.mechanics": "Mechanika i uwagi",
+  "recipes.tab.gifts": "Prezenty świąteczne",
+  "recipes.th_rune": "Runa",
+  "recipes.th_made_from": "Powstaje z",
+  "recipes.th_breaks_into": "Rozkłada się na",
+  "recipes.th_gift": "Prezent",
+  "recipes.th_contents": "Zawartość",
+  "recipes.search_other_tabs": "Brak wyników w tej zakładce. Wyniki w innych zakładkach:"
 }

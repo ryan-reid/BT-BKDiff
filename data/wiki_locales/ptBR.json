@@ -890,5 +890,12 @@
   "skills.table.l20_soft10": "Nv20 +10 bônus (Sin. máx.)",
   "skills.table.cap": "Limite",
   "skills.table.formula": "Fórmula",
-  "skills.section.mechanics": "Mecânicas e notas"
+  "skills.section.mechanics": "Mecânicas e notas",
+  "recipes.tab.gifts": "Presentes festivos",
+  "recipes.th_rune": "Runa",
+  "recipes.th_made_from": "Feita a partir de",
+  "recipes.th_breaks_into": "Decompõe-se em",
+  "recipes.th_gift": "Presente",
+  "recipes.th_contents": "Conteúdo",
+  "recipes.search_other_tabs": "Nenhum resultado nesta aba. Resultados em outras abas:"
 }

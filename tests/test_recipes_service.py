@@ -571,6 +571,49 @@ class TestRecipesServiceMultiLocale(unittest.TestCase):
         pages = RecipePresentationBuilder(analyzer, recipes, analyzer.analyze_all_recipes()).build()
         self.assertEqual([0, 2], [r["row"] for r in pages["raw"]["rows"]])
 
+    def test_rune_table_short_names_and_bullet_cleanup(self):
+        from d2lib.domain.recipes import clean_recipe_display_text
+        from d2lib.services.recipes import is_shorthand_item_name
+
+        def row(desc, inputs, out):
+            r = {"description": desc, "enabled": "1", "version": "100", "numinputs": str(len(inputs)), "output": out}
+            for i, tok in enumerate(inputs, start=1):
+                r[f"input {i}"] = tok
+            return r
+
+        tables = _frozen_tables()
+        tables["misc"] = tables["misc"] + [
+            {"name": "Scroll of Town Portal", "namestr": "tsc", "code": "tsc", "type": "scro", "level": "1", "levelreq": "0"},
+        ]
+        tables["cubemain"] = [
+            row("3 Eth -> Thul", ["r05,qty=3"], "r10"),
+            row("Thul + Ruby -> Eth", ["r10", "gpr"], "r05"),
+            row("Amn + Ruby -> Thul", ["r11", "gpr"], "r10"),
+        ]
+        strings = dict(_locale_strings("enUS"), tsc="TP", r10="\u2022\u2022\u2022Thul Rune (10)\u2022\u2022\u2022")
+        analyzer = CubeAnalyzerService(FrozenRecipeRepo(tables, strings))
+        raw = analyzer.analyze_raw_recipes()
+        pages = RecipePresentationBuilder(analyzer, raw, analyzer.analyze_all_recipes()).build()
+
+        table = {entry["code"]: entry for entry in pages["materials"]["rune_table"]}
+        self.assertEqual({"r05", "r10", "r11"}, set(table))
+        self.assertEqual(2, len(table["r10"]["made_from"]))    # 3 Eth -> Thul, Amn + Ruby -> Thul
+        self.assertEqual(1, len(table["r10"]["breaks_into"]))  # Thul + Ruby -> Eth
+        self.assertEqual(1, len(table["r05"]["made_from"]))    # Thul + Ruby -> Eth
+        self.assertEqual([], table["r05"]["breaks_into"])
+        self.assertEqual([], table["r11"]["made_from"])
+        self.assertEqual(1, len(table["r11"]["breaks_into"]))  # Amn + Ruby -> Thul
+
+        # BK's enUS loot-filter short name falls back to the item's full name.
+        self.assertEqual("Scroll of Town Portal", analyzer.get_item_name("tsc"))
+        for short in ("TP", "FULL", "35%", "A", "\u2022FULL\u2022"):
+            self.assertTrue(is_shorthand_item_name(short), short)
+        for full in ("Scroll of Town Portal", "\ub9c8\uc744 \ucc28\uc6d0\ubb38", "\u0420\u0443\u043d\u0430"):
+            self.assertFalse(is_shorthand_item_name(full), full)
+
+        self.assertEqual("Thul Rune (10)", clean_recipe_display_text(table["r10"]["label"]))
+        self.assertEqual("Zod Rune (33) + Perfect Ruby", clean_recipe_display_text("\u2022\u2022\u2022Zod Rune  (33)\u2022\u2022\u2022 + \u2022 Perfect Ruby"))
+
     def test_cube_op_conditions_follow_d2moo_semantics(self):
         tables = _frozen_tables()
         tables["itemstatcost"] = tables["itemstatcost"] + [
