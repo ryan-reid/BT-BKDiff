@@ -1922,6 +1922,9 @@ class TestWikiGenerator(unittest.TestCase):
 
     def test_stale_files_are_removed(self):
         os.makedirs(self.output, exist_ok=True)
+        # A previous build leaves the ownership marker behind.
+        with open(os.path.join(self.output, ".bt-bkdiff-output"), "w", encoding="utf-8") as f:
+            f.write("")
         stale_path = os.path.join(self.output, "stale.html")
         with open(stale_path, "w", encoding="utf-8") as f:
             f.write("stale")

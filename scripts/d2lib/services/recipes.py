@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from d2lib.models import CubeRecipeDTO, CubeRecipeGroupDTO
 from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_canonical_string, resolve_localized_string
-from d2lib.services.base import _status_for_row
+from d2lib.services.base import _row_changed
 from d2lib.services.item_types import ItemTypeTaxonomy
 from d2lib.services.resolver import PropertyResolverService
 from d2lib.utils import slugify
@@ -15,6 +15,21 @@ _CORRUPTION_RARITY_LEGACY_RE = re.compile(
     r"^(?P<label>.+?) \((?P<rarity>Crafted|Magic|Rare|Set|Unique)\)$"
 )
 _CORRUPTION_TARGET_LEGACY_RE = re.compile(r"^(?P<label>.+?) \((?P<rarities>[^)]+)\)$")
+
+
+def _recipe_desc_key(row: Dict[str, str]) -> str:
+    return str(row.get("description", "") or "").strip().lower()
+
+
+def _unique_recipe_ids(rows: List[Dict[str, str]]) -> List[str]:
+    """Recipe IDs from descriptions, with `` #2``, `` #3``... for repeats in file order."""
+    seen: Dict[str, int] = {}
+    ids: List[str] = []
+    for row in rows:
+        desc = str(row.get("description", "Unknown Recipe") or "Unknown Recipe").strip()
+        seen[desc] = seen.get(desc, 0) + 1
+        ids.append(desc if seen[desc] == 1 else f"{desc} #{seen[desc]}")
+    return ids
 
 
 class CubeAnalyzerService:
@@ -194,15 +209,15 @@ class CubeAnalyzerService:
 
         self._inferred_type_parents: Dict[str, List[str]] = self._infer_type2_parents()
 
-        self.retail_recipe_rows = (
-            {
-                row.get("description", "").strip().lower(): row
-                for row in retail_repo.get_excel_table("cubemain")
-                if row.get("description") and self._is_enabled_recipe_row(row)
-            }
-            if retail_repo
-            else {}
-        )
+        # Baseline rows grouped by description. Descriptions are not unique in
+        # cubemain (many socket/upgrade rows share one), so rows are matched
+        # within each group by content in _match_baseline_rows.
+        self.retail_recipe_rows: Dict[str, List[Dict[str, str]]] = {}
+        if retail_repo:
+            for row in retail_repo.get_excel_table("cubemain"):
+                key = _recipe_desc_key(row)
+                if key and self._is_enabled_recipe_row(row):
+                    self.retail_recipe_rows.setdefault(key, []).append(row)
 
         # Prefixes and Suffixes use row index as ID
         prefix_data = repo.get_excel_table("magicprefix")
@@ -230,7 +245,6 @@ class CubeAnalyzerService:
             if code.lower() == "gft" or row.get("namestr", "").strip().lower() == "gft"
         }
         self._crafting_catalyst_codes: Set[str] = self._discover_crafting_catalysts()
-        self._condensed_recipe_ids: Set[str] = set()
 
     def _is_holiday_gift_row(self, raw: Dict[str, str]) -> bool:
         if not raw or not self._holiday_gift_codes:
@@ -724,7 +738,12 @@ class CubeAnalyzerService:
             res += f" ({'; '.join(extra_mods)})"
         return res
 
-    def analyze_recipe(self, row: Dict[str, str], status: Optional[str] = None) -> CubeRecipeDTO:
+    def analyze_recipe(
+        self,
+        row: Dict[str, str],
+        status: Optional[str] = None,
+        recipe_id: Optional[str] = None,
+    ) -> CubeRecipeDTO:
         desc = row.get("description", "Unknown Recipe").strip()
         enabled = row.get("enabled", "1").strip() == "1"
         actual_inputs = []
@@ -750,9 +769,9 @@ class CubeAnalyzerService:
                 mods = self._resolve_row_output_modifiers(row, prefix=mod_prefix)
                 outputs.append(self.resolve_output(out, modifiers=mods))
         if status is None:
-            status = _status_for_row(desc.lower(), row, self.retail_recipe_rows) if self.retail_repo else "unchanged"
+            status = self._standalone_status(row) if self.retail_repo else "unchanged"
         return {
-            "id": desc,
+            "id": recipe_id or desc,
             "description": desc,
             "enabled": enabled,
             "status": status,
@@ -855,7 +874,6 @@ class CubeAnalyzerService:
 
         base_names = self._classic_craft_base_names(rows)
         display_description = f"{family} {base_names[0]} Craft" if len(base_names) == 1 else f"{family} Craft"
-        self._condensed_recipe_ids.add(display_description)
 
         return {
             "id": display_description,
@@ -865,6 +883,7 @@ class CubeAnalyzerService:
             "inputs": inputs,
             "outputs": outputs,
             "raw_row": raw,
+            "condensed": True,
         }
 
     def _craft_family_name(
@@ -998,7 +1017,6 @@ class CubeAnalyzerService:
 
         extra_inputs = [self.resolve_token(token) for token in self._classic_craft_extra_inputs(raw)]
         display_id = f"{from_tier} -> {to_tier} {quality_label} ({base_label})".strip()
-        self._condensed_recipe_ids.add(display_id)
 
         return {
             "id": display_id,
@@ -1008,6 +1026,7 @@ class CubeAnalyzerService:
             "inputs": [subject] + extra_inputs,
             "outputs": [f"{to_tier} ({self.get_item_name('useitem')})"],
             "raw_row": raw,
+            "condensed": True,
         }
 
     def _condense_socketing_recipes(self, recipes: List[CubeRecipeDTO]) -> List[CubeRecipeDTO]:
@@ -1079,7 +1098,6 @@ class CubeAnalyzerService:
         output_mods = [sock_lbl] + extra_mods
         catalyst_lbl = self.resolve_token(raw.get("input 2", ""))
         display_id = f"{sock_lbl}: {base_label} (+ {catalyst_lbl})" if base_label else sock_lbl
-        self._condensed_recipe_ids.add(display_id)
 
         return {
             "id": display_id,
@@ -1089,6 +1107,7 @@ class CubeAnalyzerService:
             "inputs": [item_label, catalyst_lbl],
             "outputs": [f"{self.get_item_name('useitem')} ({'; '.join(output_mods)})"],
             "raw_row": raw,
+            "condensed": True,
         }
 
     @staticmethod
@@ -1397,7 +1416,7 @@ class CubeAnalyzerService:
 
     def display_title(self, recipe: CubeRecipeDTO) -> str:
         """Generates a localized player-facing recipe title from resolved inputs, outputs, and modifiers."""
-        if recipe.get("id") in self._condensed_recipe_ids:
+        if recipe.get("condensed"):
             return recipe.get("description", "")
 
         inputs = [str(inp).strip() for inp in recipe.get("inputs", []) if str(inp).strip()]
@@ -1839,24 +1858,66 @@ class CubeAnalyzerService:
         return (status_order.get(recipe.get("status", "unchanged"), 2), raw_desc.lower(), str(recipe.get("id", "")))
 
     def analyze_raw_recipes(self, include_removed: bool = False) -> List[CubeRecipeDTO]:
-        recipes_data = self.repo.get_excel_table("cubemain")
+        rows = [row for row in self.repo.get_excel_table("cubemain") if self._is_enabled_recipe_row(row)]
+        ids = _unique_recipe_ids(rows)
+        if self.retail_repo:
+            statuses, removed_rows = self._match_baseline_rows(rows)
+        else:
+            statuses, removed_rows = ["unchanged"] * len(rows), []
+
         recipes = [
-            self.analyze_recipe(row)
-            for row in recipes_data
-            if self._is_enabled_recipe_row(row)
+            self.analyze_recipe(row, status=status, recipe_id=recipe_id)
+            for row, status, recipe_id in zip(rows, statuses, ids)
         ]
 
-        if include_removed and self.retail_repo:
-            bk_recipe_keys = {
-                row.get("description", "").strip().lower()
-                for row in recipes_data
-                if row.get("description") and self._is_enabled_recipe_row(row)
-            }
+        if include_removed and removed_rows:
             retail_analyzer = CubeAnalyzerService(self.retail_repo)
-            for key, row in self.retail_recipe_rows.items():
-                if key not in bk_recipe_keys and self._is_enabled_recipe_row(row):
-                    recipes.append(retail_analyzer.analyze_recipe(row, status="removed"))
+            taken = set(ids)
+            for row, recipe_id in zip(removed_rows, _unique_recipe_ids(removed_rows)):
+                while recipe_id in taken:
+                    recipe_id += " (removed)"
+                taken.add(recipe_id)
+                recipes.append(retail_analyzer.analyze_recipe(row, status="removed", recipe_id=recipe_id))
         return recipes
+
+    def _match_baseline_rows(
+        self, rows: List[Dict[str, str]]
+    ) -> Tuple[List[str], List[Dict[str, str]]]:
+        """Return a status per row and the baseline rows left unmatched (removed).
+
+        Within each description group, identical rows pair first (unchanged);
+        the rest pair in file order (modified). Extra rows on either side are
+        added or removed.
+        """
+        statuses = ["added"] * len(rows)
+        by_desc: Dict[str, List[int]] = {}
+        for idx, row in enumerate(rows):
+            by_desc.setdefault(_recipe_desc_key(row), []).append(idx)
+
+        removed: List[Dict[str, str]] = []
+        for key, old_rows in self.retail_recipe_rows.items():
+            new_idx = by_desc.get(key, [])
+            free_old = list(range(len(old_rows)))
+            pending: List[int] = []
+            for idx in new_idx:
+                match = next((o for o in free_old if not _row_changed(rows[idx], old_rows[o])), None)
+                if match is None:
+                    pending.append(idx)
+                else:
+                    free_old.remove(match)
+                    statuses[idx] = "unchanged"
+            for idx, o in zip(pending, list(free_old)):
+                free_old.remove(o)
+                statuses[idx] = "modified"
+            removed.extend(old_rows[o] for o in free_old)
+        return statuses, removed
+
+    def _standalone_status(self, row: Dict[str, str]) -> str:
+        """Status of one row without whole-table matching: unchanged if any same-description baseline row is identical."""
+        old_rows = self.retail_recipe_rows.get(_recipe_desc_key(row), [])
+        if not old_rows:
+            return "added"
+        return "unchanged" if any(not _row_changed(row, old) for old in old_rows) else "modified"
 
 
 class RecipePresentationBuilder:

@@ -5,6 +5,7 @@ import os
 import re
 from typing import Any, Dict, List
 
+from d2lib.wiki.output_guard import check_output_dir_is_ours, remove_stale_output
 from d2lib.wiki.publication import WikiPageDTO, WikiSiteDTO
 from d2lib.wiki.routes import WikiRoutes
 
@@ -818,6 +819,7 @@ class MediaWikiPublisher:
         self.renderer = renderer or MediaWikiRenderer()
 
     def publish(self, site: WikiSiteDTO) -> None:
+        check_output_dir_is_ours(self.output_dir)
         os.makedirs(self.output_dir, exist_ok=True)
         manifest = []
         generated_paths = set()
@@ -841,19 +843,4 @@ class MediaWikiPublisher:
         self._remove_stale_files(generated_paths)
 
     def _remove_stale_files(self, generated_paths: set[str]) -> None:
-        for root, dirs, files in os.walk(self.output_dir, topdown=False):
-            for filename in files:
-                full_path = os.path.join(root, filename)
-                rel_path = os.path.relpath(full_path, self.output_dir).replace("\\", "/")
-                if rel_path in generated_paths:
-                    continue
-                try:
-                    os.remove(full_path)
-                except OSError:
-                    pass
-            for dirname in dirs:
-                dir_path = os.path.join(root, dirname)
-                try:
-                    os.rmdir(dir_path)
-                except OSError:
-                    pass
+        remove_stale_output(self.output_dir, lambda rel_path: rel_path in generated_paths)

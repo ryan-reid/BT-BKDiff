@@ -16,6 +16,7 @@ ASSET_SOURCE_DIR = os.path.join(D2LIB_DIR, "wiki_assets")
 
 from d2lib.utils import slugify
 from d2lib.wiki.i18n import WikiTranslator
+from d2lib.wiki.output_guard import check_output_dir_is_ours, remove_stale_output
 from d2lib.wiki.locale_slots import (
     DIRECT_LOCALE_TEMPLATES, LocaleSlotEnvironment, LocaleSlots, PlainLocaleEnvironment, SlottedPage,
     plain_locale_slot,
@@ -186,6 +187,9 @@ class HtmlWikiRenderer:
 
 class WikiOutputWriter:
     def __init__(self, output_dir: str):
+        # Fail before writing anything if output_dir holds files we didn't create:
+        # remove_stale_files() deletes everything this run doesn't regenerate.
+        check_output_dir_is_ours(output_dir)
         self.output_dir = output_dir
         self.generated_paths: set[str] = set()
 
@@ -218,23 +222,10 @@ class WikiOutputWriter:
             for prefix in (preserved_prefixes or ())
             if str(prefix).strip("/")
         )
-        for root, dirs, files in os.walk(self.output_dir, topdown=False):
-            for filename in files:
-                full_path = os.path.join(root, filename)
-                rel_path = os.path.relpath(full_path, self.output_dir).replace("\\", "/")
-                if rel_path in self.generated_paths or (prefixes and rel_path.startswith(prefixes)):
-                    continue
-                try:
-                    os.remove(full_path)
-                except OSError:
-                    pass
-
-            for dirname in dirs:
-                dir_path = os.path.join(root, dirname)
-                try:
-                    os.rmdir(dir_path)
-                except OSError:
-                    pass
+        remove_stale_output(
+            self.output_dir,
+            lambda rel_path: rel_path in self.generated_paths or bool(prefixes and rel_path.startswith(prefixes)),
+        )
 
 
 class WikiPublisher:

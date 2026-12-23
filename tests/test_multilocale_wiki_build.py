@@ -300,6 +300,8 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             for stale in stale_paths:
                 stale.parent.mkdir(parents=True, exist_ok=True)
                 stale.write_text("stale", encoding="utf-8")
+            # A previous build leaves the ownership marker behind.
+            Path(out_dir, ".bt-bkdiff-output").write_text("", encoding="utf-8")
 
             generate_wiki.run(
                 item_db_dir=None,

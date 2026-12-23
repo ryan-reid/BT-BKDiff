@@ -119,10 +119,43 @@ class ItemComparisonService:
 
 class ExcelComparisonService:
     @staticmethod
+    def resolve_key_column(key_col: str, h_new: List[str], h_old: List[str]) -> str:
+        """Return ``key_col`` if both tables have it, else ``code``, else the shared first column.
+
+        D2 Excel tables put their identifying column first, so a table without the
+        requested key still gets compared row by row instead of silently dropping
+        every row.
+        """
+        for candidate in (key_col, "code"):
+            if candidate and candidate in h_new and candidate in h_old:
+                return candidate
+        for col in h_new:
+            if col in h_old:
+                return col
+        return key_col
+
+    @staticmethod
+    def keyed_rows(table: List[Dict[str, str]], key_col: str) -> Dict[str, Dict[str, str]]:
+        """Index rows by ``key_col``; repeated keys get ``#2``, ``#3``... in file order.
+
+        Rows with a blank key (separators such as ``Expansion``) are skipped.
+        """
+        keyed: Dict[str, Dict[str, str]] = {}
+        seen: Dict[str, int] = {}
+        for row in table:
+            raw = str(row.get(key_col) or "").strip().lower()
+            if not raw:
+                continue
+            seen[raw] = seen.get(raw, 0) + 1
+            keyed[raw if seen[raw] == 1 else f"{raw}#{seen[raw]}"] = row
+        return keyed
+
+    @staticmethod
     def compare_tables(table_bk: List[Dict[str, str]], table_bt: List[Dict[str, str]], key_col: str, filename: str) -> ExcelDiffDTO:
-        map_new = {str(row[key_col]).strip().lower(): row for row in table_bk if row.get(key_col)}
-        map_old = {str(row[key_col]).strip().lower(): row for row in table_bt if row.get(key_col)}
         h_new = list(table_bk[0].keys()) if table_bk else []; h_old = list(table_bt[0].keys()) if table_bt else []
+        key_col = ExcelComparisonService.resolve_key_column(key_col, h_new, h_old)
+        map_new = ExcelComparisonService.keyed_rows(table_bk, key_col)
+        map_old = ExcelComparisonService.keyed_rows(table_bt, key_col)
         common_cols = [c for c in h_new if c in h_old]
         all_keys = sorted(set(map_new.keys()) | set(map_old.keys()))
         diff = {

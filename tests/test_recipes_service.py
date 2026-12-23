@@ -552,6 +552,24 @@ class TestRecipesServiceMultiLocale(unittest.TestCase):
         pages = RecipePresentationBuilder(analyzer, raw, groups).build()
         return analyzer, raw, groups, pages
 
+    def test_duplicate_descriptions_match_baseline_by_content_and_get_unique_ids(self):
+        def row(desc, inp, out):
+            return {"description": desc, "enabled": "1", "version": "100", "numinputs": "1", "input 1": inp, "output": out}
+
+        tables = _frozen_tables()
+        retail_tables = _frozen_tables()
+        # Three rows share one description; Retail has two of them, in a different order.
+        tables["cubemain"] = [row("Socket Item", "amu", "useitem"), row("Socket Item", "rin", "useitem"), row("Socket Item", "cm1", "useitem")]
+        retail_tables["cubemain"] = [row("Socket Item", "rin", "useitem"), row("Socket Item", "amu", "useitem"), row("Old Recipe", "amu", "rin")]
+        strings = _locale_strings("enUS")
+        analyzer = CubeAnalyzerService(FrozenRecipeRepo(tables, strings), FrozenRecipeRepo(retail_tables, strings))
+
+        recipes = analyzer.analyze_raw_recipes(include_removed=True)
+        self.assertEqual(
+            [("Socket Item", "unchanged"), ("Socket Item #2", "unchanged"), ("Socket Item #3", "added"), ("Old Recipe", "removed")],
+            [(r["id"], r["status"]) for r in recipes],
+        )
+
     def test_unified_qualifier_hi_hiq_and_misc_item_type_names(self):
         for locale, sup_label, amul_label, ring_label in (
             ("enUS", "Superior", "Amulets", "Rings"),

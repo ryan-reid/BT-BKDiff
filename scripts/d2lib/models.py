@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List, Dict, TypedDict, Optional, Any, NamedTuple, Tuple
+from typing import List, Dict, TypedDict, Optional, Any, NamedTuple, NotRequired, Tuple
 
 
 def property_identity(code: str, param: str) -> Tuple[str, str]:
@@ -159,6 +159,8 @@ class CubeRecipeDTO(TypedDict):
     inputs: List[str]
     outputs: List[str]
     raw_row: Dict[str, str]
+    # True for synthetic rows that merge several cubemain rows into one card.
+    condensed: NotRequired[bool]
 
 class CubeRecipeGroupDTO(TypedDict):
     id: str
