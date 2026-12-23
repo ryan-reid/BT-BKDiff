@@ -133,3 +133,16 @@ test("WikiCommon onSearchInput debounces text/search fields but not selects", ()
 
   common.onSearchInput(null, () => {});  // missing elements are ignored
 });
+
+test("WikiCommon columnLabels/labelledCell copy header text onto cells for phone cards", () => {
+  const common = loadCommon();
+  const heads = [{ textContent: " Monster " }, { textContent: 'HP "Hell"' }];
+  const table = { querySelectorAll: (sel) => (sel === "thead th" ? heads : []) };
+  const tbody = { closest: (sel) => (sel === "table" ? table : null) };
+  const labels = common.columnLabels(tbody);
+  assert.deepEqual(Array.from(labels), ["Monster", 'HP "Hell"']);
+  assert.equal(common.labelledCell(labels, 0, "name-cell"), '<td class="name-cell" data-label="Monster">');
+  assert.equal(common.labelledCell(labels, 1), '<td data-label="HP &quot;Hell&quot;">');
+  assert.equal(common.labelledCell(labels, 5), "<td>", "no label past the header");
+  assert.deepEqual(Array.from(common.columnLabels({})), [], "detached elements give no labels");
+});

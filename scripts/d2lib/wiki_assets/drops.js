@@ -13,6 +13,8 @@
     defaultLocaleCode,
     resolveString,
     createStringsLoader: createCommonStringsLoader,
+    columnLabels,
+    labelledCell,
   } = globalThis.WikiCommon;
 
   const readInlineStrings = () => readInlineJson("#drops-strings");
@@ -176,6 +178,8 @@
       return;
     }
 
+    const labels = columnLabels(tbodyEl);
+    const td = (i) => labelledCell(labels, i);
     tbodyEl.innerHTML = prepared.map(({ row, entries, sources }) => {
       const metaParts = [];
       if (row.group) metaParts.push(escapeHtml(tUi("drop_sources.group_prefix", "Group {group}", { group: row.group })));
@@ -229,10 +233,10 @@
 
       return (
         `<tr>`
-          + `<td><strong>${escapeHtml(row.name)}</strong>${metaHtml}</td>`
-          + `<td>${ruleChips.join("")}</td>`
-          + `<td>${entriesHtml}</td>`
-          + `<td>${sourcesHtml}</td>`
+          + `${td(0)}<strong>${escapeHtml(row.name)}</strong>${metaHtml}</td>`
+          + `${td(1)}${ruleChips.join("")}</td>`
+          + `${td(2)}${entriesHtml}</td>`
+          + `${td(3)}${sourcesHtml}</td>`
           + `</tr>`
       );
     }).join("");

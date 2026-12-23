@@ -225,7 +225,23 @@
     el.addEventListener("input", type === "search" || type === "text" ? debounce(handler, wait) : handler);
   }
 
+  // Header text per column, copied onto cells so phones can show tables as labelled cards.
+  function columnLabels(el) {
+    const table = el && typeof el.closest === "function" ? el.closest("table") : null;
+    if (!table || typeof table.querySelectorAll !== "function") return [];
+    return Array.from(table.querySelectorAll("thead th"), (th) => String(th.textContent || "").trim());
+  }
+
+  // Opening <td> carrying its column label (see columnLabels).
+  function labelledCell(labels, index, className = "") {
+    const cls = className ? ` class="${escapeHtml(className)}"` : "";
+    const label = labels && labels[index] ? ` data-label="${escapeHtml(labels[index])}"` : "";
+    return `<td${cls}${label}>`;
+  }
+
   const api = {
+    columnLabels,
+    labelledCell,
     debounce,
     onSearchInput,
     escapeHtml,
