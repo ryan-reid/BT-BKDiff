@@ -762,7 +762,15 @@
       const searchInput = document.querySelector("#sets-search");
       syncInitialSearch(searchInput);
       // sets/#anchor (linked from item cards) must be rendered before it can be scrolled to.
-      let pendingAnchor = typeof location !== "undefined" ? decodeURIComponent(String(location.hash || "").slice(1)) : "";
+      const hashAnchor = () => {
+        const raw = typeof location !== "undefined" ? String(location.hash || "").slice(1) : "";
+        try {
+          return decodeURIComponent(raw);
+        } catch {
+          return raw;
+        }
+      };
+      let pendingAnchor = hashAnchor();
       applyRender = () => {
         renderSetsIndex(setsRoot, payload, currentStrings, searchInput ? searchInput.value : "", oldLabel, newLabel, {
           ...pagedRender(8),
@@ -774,6 +782,14 @@
           pendingAnchor = "";
         }
       };
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("hashchange", () => {
+          const anchor = hashAnchor();
+          if (!anchor || document.getElementById(anchor)) return;  // already rendered: the browser scrolls
+          pendingAnchor = anchor;
+          applyRender();
+        });
+      }
       onSearchInput(searchInput, applyRender);
     } else if (rwRoot) {
       const searchInput = document.querySelector("#runewords-search");

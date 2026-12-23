@@ -315,11 +315,13 @@
     const reveal = Number.isInteger(options.revealIndex) ? options.revealIndex : -1;
     while (reveal >= next && next < blocks.length) appendPage();
     if (typeof IntersectionObserver === "function" && blocks.length > next) {
+      // A re-render replaces the sentinel and observer; a fill queued by the old one must stop.
+      const live = () => rootEl._wikiPagesObserver === observer && more.isConnected !== false;
       const observer = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (!live() || !entries.some((entry) => entry.isIntersecting)) return;
         // Keep filling while the sentinel stays close (short pages, tall screens).
         const fill = () => {
-          if (appendPage() > 0 && nearViewport()) requestAnimationFrame(fill);
+          if (live() && appendPage() > 0 && nearViewport()) requestAnimationFrame(fill);
         };
         fill();
       }, { rootMargin: "0px 0px 1200px 0px" });
