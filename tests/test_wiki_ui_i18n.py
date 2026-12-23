@@ -327,16 +327,14 @@ class TestWikiUII18n(unittest.TestCase):
             self.assertEqual("테스트 고유", ko_items_pack["Test Unique"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestJsUiKeysRegistered(unittest.TestCase):
     """Keys the browser JS looks up must be shipped in the runtime UI pack (JS_UI_KEYS)."""
 
-    # tUi("ns.key", ...) calls and ["ns.key", "English fallback"] label pairs.
-    _CALL_RE = re.compile(r'tUi\(\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"')
-    _PAIR_RE = re.compile(r'\[\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"\s*,\s*"')
+    # tUi("ns.key", ...) calls (any quote style) and label arrays such as
+    # ["ns.key", "English fallback"] or ["id", "ns.key", "English fallback"].
+    _KEY = r"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"
+    _CALL_RE = re.compile(r"tUi\(\s*[\"'`]" + _KEY + r"[\"'`]")
+    _PAIR_RE = re.compile(r"[\[,]\s*[\"']" + _KEY + r"[\"']\s*,\s*[\"']")
 
     def test_every_js_ui_key_is_registered_and_translated(self):
         from d2lib.wiki.i18n import JS_UI_KEYS
@@ -353,3 +351,7 @@ class TestJsUiKeysRegistered(unittest.TestCase):
         # Unregistered keys silently fall back to English in every locale.
         self.assertEqual([], unregistered)
         self.assertEqual([], untranslated)
+
+
+if __name__ == "__main__":
+    unittest.main()
