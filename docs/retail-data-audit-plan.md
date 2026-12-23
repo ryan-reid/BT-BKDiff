@@ -140,7 +140,7 @@ All audits compare:
 - **Build Command:**
   ```powershell
   $env:PYTHONPATH = "scripts"
-  python -m cli.generate_wiki --game-data data/retail --retail-data data/retail --out build/retail-wiki-all --old-label Retail --new-label Retail --locales all --locale-workers 4
+  python -m cli.generate_wiki --game-data data/retail --retail-data data/retail --out build/retail-wiki-all --old-label Retail --new-label Retail --locales all
   ```
 - **Checks:**
   1. **All 13 D2R locale packs:** Automated scan across every `assets/locales/*/*.json` and packed locale bundle for missing keys, unreplaced format specifiers (`%d`, `%+d`, `%s`, `%0`, `%1`, `{...}`), empty strings where `enUS` is non-empty, or malformed positional substitutions (especially dynamic CTC ranges like `12-20` in `jaJP`, `koKR`, `zhCN`, `zhTW`, `deDE`, `frFR`, `esES`).

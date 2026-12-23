@@ -52,7 +52,6 @@ class Orchestrator:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Regenerate all comparison reports and static wiki outputs.")
     parser.add_argument("--locale", default="enUS", help="Target wiki locale code (e.g. enUS, deDE, koKR)")
-    parser.add_argument("--locale-workers", type=int, default=1, help="Processes for rendering secondary wiki locales")
     parser.add_argument(
         "--locales",
         default="",
@@ -155,7 +154,6 @@ def main() -> None:
         repo=repo_bk,
         retail_repo=repo_retail,
         bt_repo=repo_bt,
-        locale_workers=args.locale_workers,
     ):
         failures.append("Generating Wiki Pages")
 

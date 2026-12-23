@@ -50,7 +50,7 @@ jobs:
 
       - name: Run browser runtime tests
         if: matrix.shard == 0
-        run: node --test tests/test_wiki_updates.cjs tests/test_comparison_switch.cjs tests/test_base_filters.cjs tests/test_item_index.cjs tests/test_affix_views.cjs tests/test_area_filters.cjs tests/test_ui_i18n.cjs tests/test_i18n_runtime.cjs
+        run: node --test tests/test_*.cjs
 
   build:
     runs-on: ubuntu-latest
@@ -107,7 +107,7 @@ jobs:
 
       - name: Generate reports and wiki
         if: steps.wiki-cache.outputs.cache-hit != 'true'
-        run: python -u scripts/generate_reports.py --locales all --locale-workers 3
+        run: python -u scripts/generate_reports.py --locales all
 
       - name: Include source revisions in the deployed site
         run: |

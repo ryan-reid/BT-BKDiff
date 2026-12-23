@@ -366,8 +366,10 @@ class D2Repository:
         view.fallback_to_en_keys = set()
         view.canonical_strings = self.canonical_strings
         view.exact_canonical_strings = self.exact_canonical_strings
-        view.excel_cache = dict(self.excel_cache)
-        view.excel_sources = dict(self.excel_sources)
+        # Excel tables are locale-independent: share the same dicts so a table
+        # loaded through any view is parsed once for every locale.
+        view.excel_cache = self.excel_cache
+        view.excel_sources = self.excel_sources
         raw_dirs = getattr(self, "_raw_string_dirs", None)
         view._raw_string_dirs = raw_dirs if raw_dirs is not None else []
         view._locale_views = views if isinstance(views, dict) else {self.locale: self}

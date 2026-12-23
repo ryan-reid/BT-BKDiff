@@ -76,16 +76,15 @@ The forms live in `.github/ISSUE_TEMPLATE/` and must be on the repository's defa
 branch before the links work. Keep GitHub Issues enabled in the repository settings.
 Rebuild and deploy the wiki to publish changes to the buttons.
 
-GitHub Pages checks the configured BKDiablo and BTDiablo branches every 15 minutes
-(at minutes 7, 22, 37, and 52; GitHub may delay scheduled runs). Scheduled runs
-only rebuild when either upstream commit or this repository's commit differs
-from the live site's `source-revisions.json`. The first check after enabling this
-feature rebuilds to create that record. Builds use the exact upstream commits
-detected by the check, and publish the record with the site, so failed builds or
-deployments are retried on subsequent checks. An unavailable revision endpoint
-fails the check rather than treating a network error as an upstream update.
-Manual workflow runs and relevant pushes to `main` always rebuild. Deployments
-are serialized so a scheduled check cannot interrupt a running deployment.
+The wiki is built and deployed by the **Publish Wiki** workflow
+(`.github/workflows/publish-wiki.yml`). It runs on relevant pushes to `main`, on
+manual dispatch, and once daily at 10:00 UTC as a fallback; every run rebuilds
+against the latest commits of the configured mod branches and publishes
+`source-revisions.json` with the site. Upstream change detection happens outside
+GitHub Actions: the homelab monitor in [`scripts/homelab/`](scripts/homelab/README.md)
+checks every 15 minutes and dispatches the workflow only when the live
+`source-revisions.json` differs from the current revisions. Deployments are
+serialized so a dispatched run cannot interrupt a running deployment.
 
 ## Architecture & Script Layout
 

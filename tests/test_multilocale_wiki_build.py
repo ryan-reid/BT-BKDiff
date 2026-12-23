@@ -309,7 +309,6 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                 retail_data_dir=rt_data,
                 bt_data_dir=bt_data,
                 locales=["enUS", "koKR", "frFR"],
-                locale_workers=2,
             )
 
             for stale in stale_paths:
@@ -533,6 +532,10 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
             self.assertEqual(fresh_ko.fallback_to_en_keys, repo_ko.fallback_to_en_keys)
             self.assertIs(repo_ko.get_excel_table("weapons"), weapons_en)
 
+            # Tables first loaded after the view exists are shared too.
+            armor_ko = repo_ko.get_excel_table("armor")
+            self.assertIs(repo_en.get_excel_table("armor"), armor_ko)
+
     def test_multilocale_build_runs_domain_analysis_once_and_emits_all_domain_locale_packs(self):
         import d2lib.domain.areas as domain_areas
         import d2lib.domain.bases as domain_bases
@@ -589,7 +592,6 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                     game_data_dir=bk_data,
                     retail_data_dir=rt_data,
                     locales=["enUS", "koKR", "frFR"],
-                    locale_workers=2,
                 )
                 for name, mock_fn in spies:
                     self.assertEqual(
@@ -607,7 +609,6 @@ class TestMultiLocaleWikiBuild(unittest.TestCase):
                     retail_data_dir=rt_data,
                     bt_data_dir=bt_data,
                     locales=["enUS", "koKR", "frFR"],
-                    locale_workers=2,
                 )
                 for name, mock_fn in spies:
                     self.assertEqual(
