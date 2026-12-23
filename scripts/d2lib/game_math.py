@@ -159,6 +159,12 @@ def calculate_rolled_weapon_damage(
     )
 
 
+def _c_div(numerator: int, denominator: int) -> int:
+    """Integer division truncating toward zero, as in C."""
+    q = abs(numerator) // abs(denominator)
+    return q if (numerator >= 0) == (denominator > 0) else -q
+
+
 def calculate_rolled_requirement(
     base_req: int,
     *,
@@ -166,14 +172,22 @@ def calculate_rolled_requirement(
     ease_max: int = 0,
     ethereal: bool = False,
 ) -> Tuple[int, int]:
-    """Return rolled ``(min_req, max_req)`` after ethereal (-10) and ``ease`` (% requirements)."""
-    req = int(base_req)
-    if req <= 0:
+    """Return rolled ``(min_req, max_req)`` after ``ease`` (% requirements) and ethereal.
+
+    Matches D2MOO ``ITEMS_CheckRequirements``: the % bonus is taken from the
+    *base* requirement with C (truncate-toward-zero) division, and the
+    ethereal -10 is applied afterwards. Negative results display as 0.
+    """
+    base = int(base_req)
+    if base <= 0:
         return (0, 0)
-    if ethereal:
-        req = max(0, req - 10)
-    r1 = max(0, (req * max(0, 100 + int(ease_min))) // 100)
-    r2 = max(0, (req * max(0, 100 + int(ease_max))) // 100)
+    eth_delta = -10 if ethereal else 0
+
+    def _rolled(ease: int) -> int:
+        return max(0, base + _c_div(base * int(ease), 100) + eth_delta)
+
+    r1 = _rolled(ease_min)
+    r2 = _rolled(ease_max)
     return (r1, r2) if r1 <= r2 else (r2, r1)
 
 

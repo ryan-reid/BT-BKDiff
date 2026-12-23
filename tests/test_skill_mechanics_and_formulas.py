@@ -32,6 +32,32 @@ class TestTernaryAndRouteHelpers(unittest.TestCase):
             val = eval(py_expr, {"__builtins__": None}, {"lvl": lvl, "min": min, "max": max})
             self.assertEqual(expected, val, f"{expr} @ lvl={lvl} -> {py_expr}")
 
+    def test_blank_elevlen_brackets_add_nothing(self):
+        # D2MOO SKILLS_GetElementalLength reads blank ELevLen2/3 as 0, so a
+        # skill with only ELevLen1 stops gaining duration after level 8.
+        svc = object.__new__(SkillAnalyzerService)
+        row = {"ELen": "25", "ELevLen1": "25", "ELevLen2": "", "ELevLen3": ""}
+        self.assertEqual(25 + 7 * 25, svc.get_elen_generic(row, 8))
+        self.assertEqual(200, svc.get_elen_generic(row, 20))
+        self.assertEqual(200, svc.get_elen_generic(row, 30))
+        self.assertEqual("25 + [+25/lvl (2–8), +0 (9+)]", svc._fmt_elen(row))
+
+        full = {"ELen": "10", "ELevLen1": "1", "ELevLen2": "2", "ELevLen3": "3"}
+        # 7*1 (2-8) + 8*2 (9-16) + 4*3 (17-20)
+        self.assertEqual(10 + 7 + 16 + 12, svc.get_elen_generic(full, 20))
+
+    def test_normal_and_self_only_modes_apply_hitshift_to_damage_symbols(self):
+        # D2MOO case 17/18: edmn = (EMin << HitShift) >> 8, so HitShift 7 halves it.
+        row = {"skill": "Shift Test", "EMin": "44", "EMax": "46", "HitShift": "7"}
+        normal = object.__new__(SkillAnalyzerService)
+        normal.self_only = False
+        self_only = object.__new__(SkillAnalyzerService)
+        self_only.self_only = True
+        for svc in (normal, self_only):
+            self.assertEqual(22, svc.get_skill_val(row, 1, 1, "edmn"))
+            self.assertEqual(23, svc.get_skill_val(row, 1, 1, "edmx"))
+            self.assertEqual(44 * 128, svc.get_skill_val(row, 1, 1, "edns"))
+
     def test_class_default_and_cards_routes(self):
         self.assertEqual("classes/warlock/index.html", WikiRoutes.class_output_path("warlock"))
         self.assertEqual("classes/warlock/cards/index.html", WikiRoutes.class_cards_output_path("warlock"))
