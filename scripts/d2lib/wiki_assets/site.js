@@ -778,7 +778,7 @@ async function wireAreaIndex() {
   }
 
   let immunityMeta = parseImmunityMeta(toolbar);
-  const response = await fetch(toolbar.dataset.areaIndexUrl, { cache: "no-store" });
+  const response = await fetch(toolbar.dataset.areaIndexUrl, { cache: "no-cache" });
   const areas = await response.json();
   const i18nStr = (tid, fallback) => (
     typeof window !== "undefined" && window.WikiI18n && typeof window.WikiI18n.str === "function"

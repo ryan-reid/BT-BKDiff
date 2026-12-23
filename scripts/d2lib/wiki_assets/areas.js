@@ -342,7 +342,7 @@
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);
       if (!dataPromise) {
-        dataPromise = fetch(dataUrl, { cache: "no-store" })
+        dataPromise = fetch(dataUrl, { cache: "no-cache" })
           .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`Failed to fetch ${dataUrl}`);
             return resp.json();
