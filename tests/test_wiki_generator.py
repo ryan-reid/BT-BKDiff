@@ -1128,6 +1128,7 @@ class TestWikiGenerator(unittest.TestCase):
             writer,
             game_data_dir=os.path.join(self.root, "missing-game-data"),
             retail_data_dir=os.path.join(self.root, "missing-retail-data"),
+            image_format="png",
         )
 
         icon_src = exporter.export_icon(output_key="rune-r08", item_code="r08", icon_key="r08")

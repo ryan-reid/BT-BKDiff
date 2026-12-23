@@ -8,6 +8,16 @@ import struct
 import zlib
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlencode
+import io
+import warnings
+
+try:  # Pillow encodes the published icons as WebP; without it they stay PNG.
+    from PIL import Image as _PILImage, features as _pil_features
+
+    _WEBP_AVAILABLE = bool(_pil_features.check("webp"))
+except ImportError:  # pragma: no cover - depends on the environment
+    _PILImage = None
+    _WEBP_AVAILABLE = False
 
 from d2lib.data.areas import (
     build_ds1_index,
@@ -222,6 +232,7 @@ class ItemIconExporter:
     # ICON_DENSITY x that box; HD sprites (up to ~175x350) are box-downscaled to fit.
     ICON_DISPLAY_BOX = (38, 50)
     ICON_DENSITY = 2
+    WEBP_OPTIONS = {"quality": 90, "alpha_quality": 100, "method": 4}  # method 6: ~3% smaller, 60x slower
 
     def __init__(
         self,
@@ -232,8 +243,18 @@ class ItemIconExporter:
         repository: Optional[D2RepositoryProtocol] = None,
         emit_assets: bool = True,
         repo_icon_dir: Optional[str] = None,
+        image_format: Optional[str] = None,
     ):
         self.writer = writer
+        if image_format is None:
+            image_format = "webp" if _WEBP_AVAILABLE else "png"
+            if not _WEBP_AVAILABLE and emit_assets:
+                warnings.warn("Pillow with WebP support is not installed; item icons are written as PNG", stacklevel=2)
+        if image_format not in ("png", "webp"):
+            raise ValueError(f"Unsupported icon format {image_format!r}")
+        if image_format == "webp" and not _WEBP_AVAILABLE:
+            raise RuntimeError("WebP icons need Pillow with WebP support (pip install -r requirements.txt)")
+        self.image_format = image_format
         self.game_data_dir = game_data_dir
         self.retail_data_dir = retail_data_dir
         self.output_prefix = output_prefix
@@ -282,14 +303,17 @@ class ItemIconExporter:
         if not output_key and not item_code and not icon_key and not quality_key:
             return ""
 
-        relative_path = f"{self.output_prefix}/{self._safe_icon_name(output_key or item_code or icon_key or quality_key)}.png"
+        relative_path = (
+            f"{self.output_prefix}/{self._safe_icon_name(output_key or item_code or icon_key or quality_key)}.{self.image_format}"
+        )
         if relative_path not in self._written:
             png_bytes = self._icon_png_bytes(item_code, icon_key, quality_family, quality_key, output_key=output_key)
             if not png_bytes:
                 return ""
             if self.emit_assets:
                 png_bytes = self._fit_icon_png(png_bytes)
-            if self.emit_assets:
+                if self.image_format == "webp":
+                    png_bytes = self._png_to_webp(png_bytes)
                 self.writer.write_bytes(relative_path, png_bytes)
             self._written.add(relative_path)
 
@@ -780,6 +804,14 @@ class ItemIconExporter:
             trimmed[dest_start : dest_start + (trimmed_width * 4)] = rgba[src_start:src_end]
 
         return trimmed_width, trimmed_height, bytes(trimmed)
+
+    @classmethod
+    def _png_to_webp(cls, png_bytes: bytes) -> bytes:
+        with _PILImage.open(io.BytesIO(png_bytes)) as image:
+            image = image.convert("RGBA")
+            out = io.BytesIO()
+            image.save(out, "WEBP", **cls.WEBP_OPTIONS)
+            return out.getvalue()
 
     @classmethod
     def _fit_icon_png(cls, png_bytes: bytes) -> bytes:

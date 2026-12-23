@@ -344,6 +344,7 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                     WikiOutputWriter(str(root / "wiki_out")),
                     game_data_dir=str(root / "missing_mod"),
                     retail_data_dir=str(root / "missing_retail"),
+                    image_format="png",
                 )
                 self.assertTrue(exporter.export_icon(output_key="rune-r01", item_code="r01", icon_key="r01").endswith(".png"))
             finally:
@@ -782,6 +783,7 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                 game_data_dir=str(root / "missing_mod"),
                 retail_data_dir=str(root / "missing_retail"),
                 repo_icon_dir=str(repo_icons),
+                image_format="png",
             )
             icon_rel = exporter.export_icon(
                 output_key="unique-Merman's Sprocket",

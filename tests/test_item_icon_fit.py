@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from d2lib.wiki.builders import ItemIconExporter
+from d2lib.wiki.builders import _WEBP_AVAILABLE, ItemIconExporter
 
 
 class ItemIconFitTest(unittest.TestCase):
@@ -29,6 +29,27 @@ class ItemIconFitTest(unittest.TestCase):
         w, h, out = ItemIconExporter._box_downscale_rgba(2, 2, rgba, 2)
         self.assertEqual((w, h), (1, 1))
         self.assertEqual(out, bytes([255, 0, 0, 64]))
+
+
+    @unittest.skipUnless(_WEBP_AVAILABLE, "Pillow with WebP support not installed")
+    def test_exporter_writes_webp_by_default_when_pillow_is_available(self):
+        import tempfile
+        from d2lib.wiki.renderers import WikiOutputWriter
+
+        with tempfile.TemporaryDirectory() as root:
+            icons = Path(root, "icons")
+            icons.mkdir()
+            (icons / "abc.png").write_bytes(ItemIconExporter._png_rgba(160, 300, bytes([9, 8, 7, 255]) * (160 * 300)))
+            exporter = ItemIconExporter(
+                WikiOutputWriter(str(Path(root, "out"))),
+                game_data_dir=str(Path(root, "missing")),
+                retail_data_dir=str(Path(root, "missing")),
+                repo_icon_dir=str(icons),
+            )
+            rel = exporter.export_icon(output_key="abc", item_code="abc")
+            self.assertEqual(rel, "assets/item-icons/abc.webp")
+            data = Path(root, "out", rel).read_bytes()
+            self.assertEqual((data[:4], data[8:12]), (b"RIFF", b"WEBP"))
 
 
 if __name__ == "__main__":
