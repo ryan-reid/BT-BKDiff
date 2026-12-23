@@ -133,6 +133,7 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
         self.locale = str(locale or "enUS").strip() or "enUS"
         self.asset_root_prefix = str(asset_root_prefix or "").strip()
         self.emit_shared_assets = bool(emit_shared_assets)
+        self._search_payloads: Dict[str, Any] = {}
         self._provided_repo = repo
         self._provided_retail_repo = retail_repo
         self._shared_revisions = shared_revisions

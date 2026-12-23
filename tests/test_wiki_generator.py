@@ -2244,7 +2244,7 @@ class TestWikiGenerator(unittest.TestCase):
         # SEO meta description + non-blocking font preload + deferred scripts
         self.assertIn('<meta name="description"', items_html)
         self.assertIn('<link rel="preload" as="style" href="https://fonts.googleapis.com/', items_html)
-        self.assertIn('site.js?v=20261223-recipetabs1" defer></script>', items_html)
+        self.assertIn('site.js?v=20261223-perf1" defer></script>', items_html)
         self.assertIn('assets/items.js', items_html)
         self.assertIn('data-items-url="../data/items.json"', items_html)
         self.assertNotIn("<noscript><details>", items_html)

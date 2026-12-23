@@ -12,7 +12,7 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=optional" onload="this.onload=null;this.rel='stylesheet'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=optional" rel="stylesheet"></noscript>
   <script>(function(){try{var d='{{ locale|default("enUS") }}';var q=new URLSearchParams(location.search).get('lang');var s=!q&&typeof localStorage!=='undefined'?localStorage.getItem('wiki.locale'):'';var l=(q||s||'').trim();if(l&&l.toLowerCase()!==d.toLowerCase()){document.documentElement.classList.add('i18n-pending');setTimeout(function(){document.documentElement.classList.remove('i18n-pending');},350);}}catch(e){}})();</script>
-  <link rel="stylesheet" href="{{ asset_root|default(site_root) }}assets/site.css?v=20261223-recipetabs1" />
+  <link rel="stylesheet" href="{{ asset_root|default(site_root) }}assets/site.css?v=20261223-perf1" />
 </head>
 <body data-site-root="{{ site_root }}" data-asset-root="{{ asset_root|default(site_root) }}" data-new-label="{{ new_label }}" data-old-label="{{ old_label }}" data-locale="{{ locale|default('enUS') }}">
 
@@ -153,9 +153,9 @@
   <div id="item-revision-content" aria-live="polite"></div>
 </dialog>
 <script id="wiki-i18n" type="application/json">{{ wiki_i18n_json|safe }}</script>
-<script src="{{ asset_root|default(site_root) }}assets/i18n.js?v=20261128-i18n3" defer></script>
-<script src="{{ asset_root|default(site_root) }}assets/common.js?v=20261217-common1" defer></script>
-<script src="{{ asset_root|default(site_root) }}assets/site.js?v=20261223-recipetabs1" defer></script>
+<script src="{{ asset_root|default(site_root) }}assets/i18n.js?v=20261223-perf1" defer></script>
+<script src="{{ asset_root|default(site_root) }}assets/common.js?v=20261223-perf1" defer></script>
+<script src="{{ asset_root|default(site_root) }}assets/site.js?v=20261223-perf1" defer></script>
 <script src="{{ asset_root|default(site_root) }}assets/history.js?v=20261219-histv2" defer></script>
 {% block scripts %}{% endblock %}
 </body>
