@@ -1073,6 +1073,14 @@ tbody tr:hover td      { background: rgba(227,179,65,0.03); }
 @media (max-width: 500px) { .item-revisions-dialog { padding: 12px; } }
 .history-coverage { display: block; color: var(--gold); }
 .item-history a { color: var(--gold); text-decoration: underline; }
+/* Touch: bigger hit areas for the revision button, commit links and filter checkboxes,
+   without changing the layout (padding offset by negative margin). */
+@media (max-width: 640px), (pointer: coarse) {
+  .history-open { min-height: 40px; padding: 8px 12px; }
+  .item-history a { display: inline-block; padding: 12px 4px; margin: -12px -4px; }
+  .filters input[type="checkbox"] { width: 20px; height: 20px; }
+  .site-footer p a { display: inline-block; padding: 12px 4px; margin: -12px -4px; }
+}
 .item-history summary { cursor: pointer; color: var(--text); padding: 6px 0; }
 .item-history summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .item-history details[open] { max-height: 28rem; overflow: auto; }

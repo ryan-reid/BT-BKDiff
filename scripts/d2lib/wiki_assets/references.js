@@ -152,10 +152,10 @@
 
         return `
           <tr data-filter-tags="${escapeHtml(typeCodes.join("|"))}" data-affix-kind="${escapeHtml(kind)}"${row.can_roll_on_rares ? ' data-roll-quality="rare"' : ""}>
-            <td>${escapeHtml(row.level || "—")}</td>
-            <td>${escapeHtml(rollRanges.join(" · "))}</td>
-            <td><strong>${escapeHtml(name)}</strong><br><small class="muted">${escapeHtml(kindLabel)}</small></td>
-            <td>
+            <td data-label="${escapeHtml(thRange)}">${escapeHtml(rollRanges.join(" · "))}</td>
+            <td data-label="${escapeHtml(thLevel)}">${escapeHtml(row.level || "—")}</td>
+            <td data-label="${escapeHtml(thAffix)}"><strong>${escapeHtml(name)}</strong><br><small class="muted">${escapeHtml(kindLabel)}</small></td>
+            <td data-label="${escapeHtml(thTypes)}">
               <span class="${eligClass}" title="${escapeHtml(eligLabel)}">${escapeHtml(typeLabels.join(", ") || "—")}</span>
               <span class="visually-hidden">(${escapeHtml(eligLabel)})</span>
               ${excludesHtml}
@@ -169,11 +169,11 @@
         <section class="family-container">
           <div class="family-header-bar"><h2 id="${escapeHtml(anchor)}">${escapeHtml(title)}</h2></div>
           <div class="table-wrap">
-            <table class="monster-table" aria-labelledby="${escapeHtml(anchor)}">
+            <table class="monster-table card-table" aria-labelledby="${escapeHtml(anchor)}">
               <thead>
                 <tr>
-                  <th scope="col">${escapeHtml(thLevel)}</th>
                   <th scope="col">${escapeHtml(thRange)}</th>
+                  <th scope="col">${escapeHtml(thLevel)}</th>
                   <th scope="col">${escapeHtml(thAffix)}</th>
                   <th scope="col">${escapeHtml(thTypes)}</th>
                 </tr>
