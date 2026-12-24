@@ -4,7 +4,6 @@
 {% set _page_desc = t_or(_gk ~ ".desc", page.description) %}
 
 {% block title %}{{ locale_slot(_page_title ~ " | " ~ new_label, "page.title") }}{% endblock %}
-{% block nav_references %} class="is-active"{% endblock %}
 {% block nav_affixes %} class="is-active" aria-current="page"{% endblock %}
 {% block comparison_bar %}{% endblock %}
 

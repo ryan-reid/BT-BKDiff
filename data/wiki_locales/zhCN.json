@@ -906,5 +906,6 @@
   "nav.group.character": "角色",
   "nav.group.world": "世界",
   "search.recipes_for": "在配方中搜索“{query}”",
-  "search.results_label": "搜索结果"
+  "search.results_label": "搜索结果",
+  "common.jump_to": "跳转到"
 }

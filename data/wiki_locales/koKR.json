@@ -906,5 +906,6 @@
   "nav.group.character": "캐릭터",
   "nav.group.world": "월드",
   "search.recipes_for": "레시피에서 “{query}” 검색",
-  "search.results_label": "검색 결과"
+  "search.results_label": "검색 결과",
+  "common.jump_to": "바로 가기"
 }

@@ -906,5 +906,6 @@
   "nav.group.character": "キャラクター",
   "nav.group.world": "ワールド",
   "search.recipes_for": "レシピで「{query}」を検索",
-  "search.results_label": "検索結果"
+  "search.results_label": "検索結果",
+  "common.jump_to": "移動"
 }

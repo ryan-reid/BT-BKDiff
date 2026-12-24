@@ -906,5 +906,6 @@
   "nav.group.character": "Персонаж",
   "nav.group.world": "Мир",
   "search.recipes_for": "Искать «{query}» в рецептах",
-  "search.results_label": "Результаты поиска"
+  "search.results_label": "Результаты поиска",
+  "common.jump_to": "Перейти к"
 }

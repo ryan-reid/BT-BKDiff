@@ -115,6 +115,7 @@ JS_UI_KEYS: Tuple[str, ...] = (
     "common.count_of_total",
     "common.entries_word",
     "common.entries_count",
+    "common.jump_to",
     "common.items_count",
     "common.show_more",
     # Header search results (site.js): kind labels and the recipes fallback.

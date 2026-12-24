@@ -12,7 +12,7 @@
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=optional" onload="this.onload=null;this.rel='stylesheet'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=optional" rel="stylesheet"></noscript>
   <script>(function(){try{var d='{{ locale|default("enUS") }}';var q=new URLSearchParams(location.search).get('lang');var s=!q&&typeof localStorage!=='undefined'?localStorage.getItem('wiki.locale'):'';var l=(q||s||'').trim();if(l&&l.toLowerCase()!==d.toLowerCase()){document.documentElement.classList.add('i18n-pending');setTimeout(function(){document.documentElement.classList.remove('i18n-pending');},350);}}catch(e){}})();</script>
-  <link rel="stylesheet" href="{{ asset_root|default(site_root) }}assets/site.css?v=20261223-perf1" />
+  <link rel="stylesheet" href="{{ asset_root|default(site_root) }}assets/site.css?v=20261224-nav1" />
 {% block head_extra %}{% endblock %}
 </head>
 <body data-site-root="{{ site_root }}" data-asset-root="{{ asset_root|default(site_root) }}" data-new-label="{{ new_label }}" data-old-label="{{ old_label }}" data-locale="{{ locale|default('enUS') }}">
@@ -68,6 +68,9 @@
           <a href="{{ site_root }}{{ skills_href }}"{% block nav_classes %}{% endblock %}>{{ locale_slot(t("nav.skills"), "site-shell.nav.skills") }}</a>
           <a href="{{ site_root }}mercenaries/"{% block nav_mercenaries %}{% endblock %}>{{ locale_slot(t("nav.mercenaries"), "site-shell.nav.mercenaries") }}</a>
           <a href="{{ site_root }}mechanics/"{% block nav_mechanics %}{% endblock %}>{{ locale_slot(t("nav.mechanics"), "site-shell.nav.mechanics") }}</a>
+          <a href="{{ site_root }}references/skill-support/"{% if nav_page == "ref:skill-support" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.skill_support.title"), "site-shell.nav.ref.skill-support") }}</a>
+          <a href="{{ site_root }}references/economy/"{% if nav_page == "ref:economy" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.economy.title"), "site-shell.nav.ref.economy") }}</a>
+          <a href="{{ site_root }}references/states-shrines/"{% if nav_page == "ref:states-shrines" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.states_shrines.title"), "site-shell.nav.ref.states-shrines") }}</a>
         </div>
       </details>
       <details class="nav-menu">
@@ -76,6 +79,8 @@
           <a href="{{ site_root }}areas/"{% block nav_areas %}{% endblock %}>{{ locale_slot(t("nav.areas"), "site-shell.nav.areas") }}</a>
           <a href="{{ site_root }}bestiary/"{% block nav_bestiary %}{% endblock %}>{{ locale_slot(t("nav.bestiary"), "site-shell.nav.bestiary") }}</a>
           <a href="{{ site_root }}drops/"{% block nav_drops %}{% endblock %}>{{ locale_slot(t("nav.drops"), "site-shell.nav.drops") }}</a>
+          <a href="{{ site_root }}references/monster-specials/"{% if nav_page == "ref:monster-specials" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.monster_specials.title"), "site-shell.nav.ref.monster-specials") }}</a>
+          <a href="{{ site_root }}references/area-structure/"{% if nav_page == "ref:area-structure" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.area_structure.title"), "site-shell.nav.ref.area-structure") }}</a>
         </div>
       </details>
       <a class="nav-top" href="{{ site_root }}recipes/"{% block nav_recipes %}{% endblock %}>{{ locale_slot(t("nav.recipes"), "site-shell.nav.recipes") }}</a>
@@ -112,11 +117,16 @@
       <a href="{{ site_root }}{{ skills_href }}"{{ self.nav_classes() }}>{{ locale_slot(t("nav.skills"), "site-shell.tabs.skills") }}</a>
       <a href="{{ site_root }}mercenaries/"{{ self.nav_mercenaries() }}>{{ locale_slot(t("nav.mercenaries"), "site-shell.tabs.mercenaries") }}</a>
       <a href="{{ site_root }}mechanics/"{{ self.nav_mechanics() }}>{{ locale_slot(t("nav.mechanics"), "site-shell.tabs.mechanics") }}</a>
+      <a href="{{ site_root }}references/skill-support/"{% if nav_page == "ref:skill-support" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.skill_support.title"), "site-shell.tabs.ref.skill-support") }}</a>
+      <a href="{{ site_root }}references/economy/"{% if nav_page == "ref:economy" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.economy.title"), "site-shell.tabs.ref.economy") }}</a>
+      <a href="{{ site_root }}references/states-shrines/"{% if nav_page == "ref:states-shrines" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.states_shrines.title"), "site-shell.tabs.ref.states-shrines") }}</a>
     </nav>
     <nav class="section-tabs" aria-label="{{ locale_slot(t('nav.group.world'), "site-shell.tabs.group.world") }}">
       <a href="{{ site_root }}areas/"{{ self.nav_areas() }}>{{ locale_slot(t("nav.areas"), "site-shell.tabs.areas") }}</a>
       <a href="{{ site_root }}bestiary/"{{ self.nav_bestiary() }}>{{ locale_slot(t("nav.bestiary"), "site-shell.tabs.bestiary") }}</a>
       <a href="{{ site_root }}drops/"{{ self.nav_drops() }}>{{ locale_slot(t("nav.drops"), "site-shell.tabs.drops") }}</a>
+      <a href="{{ site_root }}references/monster-specials/"{% if nav_page == "ref:monster-specials" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.monster_specials.title"), "site-shell.tabs.ref.monster-specials") }}</a>
+      <a href="{{ site_root }}references/area-structure/"{% if nav_page == "ref:area-structure" %} class="is-active" aria-current="page"{% endif %}>{{ locale_slot(t("references.group.area_structure.title"), "site-shell.tabs.ref.area-structure") }}</a>
     </nav>
   </div>
 </header>
@@ -156,7 +166,7 @@
       <p id="feedback-note" class="feedback-note">{{ locale_slot(t("feedback.note"), "site-shell.feedback.note") }}</p>
     </div>
 
-    <p>{{ locale_slot(t("footer.text", new_label=new_label), "site-shell.footer.text") }} &middot; <a href="{{ site_root }}reports/">{{ locale_slot(t("nav.reports"), "site-shell.nav.reports.2") }}</a> &middot; <a href="{{ site_root }}patch-notes/full-patch-notes-draft/">{{ locale_slot(t("footer.patch_notes"), "site-shell.footer.patch_notes") }}</a></p>
+    <p>{{ locale_slot(t("footer.text", new_label=new_label), "site-shell.footer.text") }} &middot; <a href="{{ site_root }}references/">{{ locale_slot(t("references.page_title"), "site-shell.footer.references") }}</a> &middot; <a href="{{ site_root }}reports/">{{ locale_slot(t("nav.reports"), "site-shell.nav.reports.2") }}</a> &middot; <a href="{{ site_root }}patch-notes/full-patch-notes-draft/">{{ locale_slot(t("footer.patch_notes"), "site-shell.footer.patch_notes") }}</a></p>
   </footer>
 </div>
 
@@ -174,7 +184,7 @@
 <script id="wiki-i18n" type="application/json">{{ wiki_i18n_json|safe }}</script>
 <script src="{{ asset_root|default(site_root) }}assets/i18n.js?v=20261223-perf1" defer></script>
 <script src="{{ asset_root|default(site_root) }}assets/common.js?v=20261223-perf1" defer></script>
-<script src="{{ asset_root|default(site_root) }}assets/site.js?v=20261223-perf1" defer></script>
+<script src="{{ asset_root|default(site_root) }}assets/site.js?v=20261224-nav1" defer></script>
 <script src="{{ asset_root|default(site_root) }}assets/history.js?v=20261219-histv2" defer></script>
 {% block scripts %}{% endblock %}
 </body>

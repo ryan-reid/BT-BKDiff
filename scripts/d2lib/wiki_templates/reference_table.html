@@ -5,7 +5,7 @@
 {% set _gk = "references.group." ~ _slug|replace("-", "_") %}
 
 {% block title %}{{ locale_slot(_page_title ~ " | " ~ new_label, "page.title") }}{% endblock %}
-{% block nav_references %} class="is-active"{% endblock %}
+{% set nav_page = "ref:" ~ _slug %}
 {% block nav_affixes %}{% if _slug == "affixes" %} class="is-active" aria-current="page"{% endif %}{% endblock %}
 {% block nav_automagic %}{% if _slug == "automagic" %} class="is-active" aria-current="page"{% endif %}{% endblock %}
 

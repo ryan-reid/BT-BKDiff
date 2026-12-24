@@ -906,5 +906,6 @@
   "nav.group.character": "Postać",
   "nav.group.world": "Świat",
   "search.recipes_for": "Szukaj „{query}” w recepturach",
-  "search.results_label": "Wyniki wyszukiwania"
+  "search.results_label": "Wyniki wyszukiwania",
+  "common.jump_to": "Przejdź do"
 }

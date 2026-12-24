@@ -906,5 +906,6 @@
   "nav.group.character": "Charakter",
   "nav.group.world": "Welt",
   "search.recipes_for": "Rezepte nach „{query}“ durchsuchen",
-  "search.results_label": "Suchergebnisse"
+  "search.results_label": "Suchergebnisse",
+  "common.jump_to": "Springe zu"
 }
