@@ -262,7 +262,7 @@ class ItemIconExporter:
         self.repo_icon_dir = (
             repo_icon_dir
             if repo_icon_dir is not None
-            else os.path.join(REPO_ROOT, "docs", "wiki", "assets", "item-icons")
+            else os.path.join(REPO_ROOT, "data", "item-icons")
         )
         self._written: set[str] = set()
         self._item_asset_maps = [self._load_item_asset_map(path) for path in self._hd_item_manifest_paths()]
@@ -327,7 +327,7 @@ class ItemIconExporter:
         quality_key: str = "",
         output_key: str = "",
     ) -> Optional[bytes]:
-        # Priority 1: Check for pre-existing icons in the repo (docs/wiki/assets/item-icons/)
+        # Priority 1: Check for pre-existing icons in the repo (data/item-icons/)
         # This ensures GitHub Actions builds use the high-quality icons we've tracked.
         repo_icon_name = self._safe_icon_name(output_key or item_code or icon_key or quality_key)
         repo_icon_path = os.path.join(self.repo_icon_dir, f"{repo_icon_name}.png")
@@ -357,7 +357,7 @@ class ItemIconExporter:
         if sprite_path:
             return self._sprite_to_png(sprite_path)
 
-        # Priority 4b: Fall back to committed base-item PNG in docs/wiki/assets/item-icons/{item_code}.png
+        # Priority 4b: Fall back to committed base-item PNG in data/item-icons/{item_code}.png
         base_icon_name = self._safe_icon_name(item_code) if item_code else ""
         if base_icon_name and base_icon_name != repo_icon_name:
             base_icon_path = os.path.join(self.repo_icon_dir, f"{base_icon_name}.png")

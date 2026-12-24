@@ -149,10 +149,10 @@ class MarkdownExporter(BaseExporter):
             if family:
                 icon_name = f"{family}-{slugify(str(item.get('id', '')))}.png"
                 # Path is relative to the export file. Exports are in exports/item_db/...
-                # Icons are in docs/wiki/assets/item-icons/
+                # Icons are in data/item-icons/
                 # Typical export path: BT-BKDiff/exports/item_db/uniques/others/helms.md
                 # We need to go up 4 levels to get to BT-BKDiff/
-                content += f"![{name} icon](../../../../docs/wiki/assets/item-icons/{icon_name})\n\n"
+                content += f"![{name} icon](../../../../data/item-icons/{icon_name})\n\n"
 
             content += f"### {name} ({item_id})\n"
             content += f"* **Base Item:** {self.escape_markdown(item.get('base_item', ''))}\n"
