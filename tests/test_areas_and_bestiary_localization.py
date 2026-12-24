@@ -344,6 +344,7 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                     WikiOutputWriter(str(root / "wiki_out")),
                     game_data_dir=str(root / "missing_mod"),
                     retail_data_dir=str(root / "missing_retail"),
+                    image_format="png",
                 )
                 self.assertTrue(exporter.export_icon(output_key="rune-r01", item_code="r01", icon_key="r01").endswith(".png"))
             finally:
@@ -444,6 +445,34 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
             self.assertIn("냉기 면역", bestiary_html)
             self.assertIn("물리 면역", bestiary_html)
             self.assertIn("얼음 동굴", bestiary_html)
+            # Reachable from the nav (marked active here) and from a home card.
+            self.assertIn('href="../bestiary/" class="is-active">몬스터 도감</a>', bestiary_html)
+            home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+            self.assertIn('class="portal" href="bestiary/"', home_html)
+
+            # Big strings packs load once from assets/locales/<section>/ instead of being
+            # repeated in every page of the section.
+            # No class landing page: Skills goes to the first class; classes/ forwards there.
+            first_class = sorted(p.parent.name for p in out_dir.glob("classes/*/index.html"))[0]
+            classes_index = (out_dir / "classes" / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'content="0; url=../classes/{first_class}/"', classes_index)
+            self.assertIn(f'href="classes/{first_class}/"', home_html)
+
+            for section, page, script_id in (
+                ("recipes", "recipes/index.html", "recipes-strings"),
+                ("references", "references/index.html", "references-strings"),
+                ("items", "items/index.html", "items-strings"),
+                ("skills", f"classes/{first_class}/index.html", "skills-strings"),
+            ):
+                html = (out_dir / page).read_text(encoding="utf-8")
+                self.assertIn(f'<script id="{script_id}" type="application/json">{{}}</script>', html, page)
+                self.assertTrue((out_dir / "assets" / "locales" / section / "koKR.json").is_file(), section)
+
+            # Header search: one entry list, names per locale.
+            search_rows = json.loads((out_dir / "data" / "search-index.json").read_text(encoding="utf-8"))
+            ko_names = json.loads((out_dir / "assets" / "locales" / "search" / "koKR.json").read_text(encoding="utf-8"))
+            self.assertTrue(search_rows)
+            self.assertEqual({row[0] for row in search_rows}, set(ko_names))
 
             items_html = (out_dir / "items" / "index.html").read_text(encoding="utf-8")
             self.assertIn('<option value="52">52+</option>', items_html)
@@ -760,6 +789,7 @@ class TestAreasAndBestiaryLocalization(unittest.TestCase):
                 game_data_dir=str(root / "missing_mod"),
                 retail_data_dir=str(root / "missing_retail"),
                 repo_icon_dir=str(repo_icons),
+                image_format="png",
             )
             icon_rel = exporter.export_icon(
                 output_key="unique-Merman's Sprocket",

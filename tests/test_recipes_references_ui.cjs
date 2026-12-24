@@ -442,6 +442,24 @@ test("WikiReferences renders index, affix_functions, affix_cards, and raw covera
   assert.match(fnHtml, /id="affix-function-poison"/);
   assert.match(fnHtml, /class="affix-eligibility-rare"/);
   assert.match(fnHtml, /Excludes · Amulet \(amul\)/);
+  assert.match(fnHtml, /Suffix/);
+
+  // Automagic has its own payload, and its rows (no prefix/suffix kind) get no kind subtitle.
+  const autoSample = {
+    ...sample,
+    automagic_by_function: {
+      item_types: [],
+      sections: [{
+        anchor: "automagic-function-poison",
+        title_key: "k:pd",
+        rows: [{ level: "3", roll_range_keys: ["k:rr"], name_key: "k:venom", kind: "", can_roll_on_rares: false, item_type_codes: [], item_types: [], excludes_keys: [] }],
+      }],
+    },
+  };
+  const autoHtml = h.window.WikiReferences.renderReferencesView("affix_functions", autoSample, strings, { query: "", type: "all", affix: "all", rare: false }, { slug: "automagic-by-function" });
+  assert.match(autoHtml, /id="automagic-function-poison"/);
+  assert.doesNotMatch(autoHtml, /affix-function-poison"/);
+  assert.doesNotMatch(autoHtml, /Suffix|Prefix/);
 
   const cardsDefault = h.window.WikiReferences.renderReferencesView("affix_cards", sample, strings, { query: "", type: "all", rare: false, changes: false, disabled: false }, { slug: "affixes", oldLabel: "Retail", newLabel: "BKDiablo" });
   assert.equal(cardsDefault.visible, 1);

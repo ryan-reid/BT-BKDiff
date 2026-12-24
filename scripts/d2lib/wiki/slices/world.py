@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Dict
 
 from d2lib.repository import damage_type_options, resolve_act_name
 from d2lib.utils import slugify
@@ -143,6 +144,7 @@ class _WorldSlicesMixin:
 
         if emit_data_files:
             self.writer.write_text("data/bestiary.json", json.dumps(payload, indent=2))
+            self._search_payloads["bestiary"] = payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/bestiary/{self.locale}.json",
@@ -211,6 +213,7 @@ class _WorldSlicesMixin:
 
         if emit_data_files:
             self.writer.write_text("data/areas.json", json.dumps(payload, indent=2))
+            self._search_payloads["areas"] = payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/areas/{self.locale}.json",
@@ -306,6 +309,20 @@ class _WorldSlicesMixin:
         return analyze_drop_weights(tables), analyze_drop_sources(tables)
 
 
+    def _item_group_type_names(self, sources_report) -> Dict[str, str]:
+        """Localized item type names (``itype.<code>``) for auto item-group tokens like ``bow45``."""
+        from d2lib.services.item_types import ItemTypeTaxonomy
+
+        codes = {entry.token_type for row in sources_report.rows for entry in row.entries if entry.token_type}
+        if not codes:
+            return {}
+        taxonomy = ItemTypeTaxonomy(self._repo)
+        return {
+            f"itype.{code}": label
+            for code in sorted(codes)
+            if code in taxonomy.types and (label := taxonomy.label(code))
+        }
+
     def _write_drops_pages(
         self,
         weights_report=None,
@@ -332,6 +349,7 @@ class _WorldSlicesMixin:
             fallbacks=dict(weights_report.item_fallbacks),
             fallback_repos=(self._retail_repo,),
         )
+        drops_strings.update(self._item_group_type_names(sources_report))
         self.site.setdefault("domain_strings", {})["drops"] = drops_strings
         drops_strings_json = (
             json.dumps(drops_strings, ensure_ascii=False).replace("</", "<\\/")

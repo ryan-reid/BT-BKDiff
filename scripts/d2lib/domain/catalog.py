@@ -13,12 +13,13 @@ from typing import Any, Dict, Mapping, Sequence, Tuple
 SCHEMA_VERSION = 1
 
 PORTAL_SPECS: Tuple[Tuple[str, str, str, str, Optional[str]], ...] = (
-    ("items", "items/", "nav.items", "home.portal.items", "unique_plus_set"),
+    ("items", "items/", "nav.items", "home.portal.items", "total_items"),
     ("runewords", "runewords/", "nav.runewords", "home.portal.runewords", "runeword"),
     ("sets", "sets/", "nav.sets", "home.portal.sets", "set"),
     ("bases", "bases/", "bases.heading", "home.portal.bases", "base_family_count"),
     ("recipes", "recipes/", "recipes.heading", "home.portal.recipes", "recipe_count"),
     ("areas", "areas/", "areas.page_title", "home.portal.areas", "area_count"),
+    ("bestiary", "bestiary/", "nav.bestiary", "home.portal.bestiary", "monster_count"),
     ("classes", "classes/", "nav.skills", "home.portal.skills", None),
     ("gems_runes", "gems-runes/", "nav.gems_runes", "home.portal.gems", "gem_rune_count"),
     ("misc", "misc/", "nav.misc", "home.portal.misc", "misc_count"),

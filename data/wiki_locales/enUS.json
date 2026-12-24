@@ -897,5 +897,15 @@
   "recipes.th_breaks_into": "Breaks down into",
   "recipes.th_gift": "Gift",
   "recipes.th_contents": "Contents",
-  "recipes.search_other_tabs": "No matches in this tab. Matches in other tabs:"
+  "recipes.search_other_tabs": "No matches in this tab. Matches in other tabs:",
+  "nav.bestiary": "Bestiary",
+  "home.portal.bestiary_desc": "Monster stats across difficulties, Hell HP, and immunities.",
+  "home.portal.bestiary_count": "{count} monsters",
+  "drop_sources.item_group_label": "{type} (item level {min}-{max})",
+  "common.show_more": "Show more ({count} left)",
+  "nav.group.character": "Character",
+  "nav.group.world": "World",
+  "search.recipes_for": "Search recipes for “{query}”",
+  "search.results_label": "Search results",
+  "common.jump_to": "Jump to"
 }

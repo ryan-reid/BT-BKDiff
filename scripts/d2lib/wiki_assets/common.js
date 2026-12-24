@@ -95,7 +95,10 @@
     const defaultLocale = defaultLocaleCode();
     const cache = {};
     if (inlineSelector) {
-      cache[defaultLocale] = readInlineJson(inlineSelector);
+      // Pages that load their pack from assets/locales/... embed "{}"; only a real
+      // inline pack counts, otherwise the default locale is fetched like any other.
+      const inline = readInlineJson(inlineSelector);
+      if (inline && Object.keys(inline).length) cache[defaultLocale] = inline;
     }
     const inFlight = new Map();
 
@@ -206,7 +209,144 @@
     return highlighted;
   }
 
+  // Text and search fields re-render once typing pauses instead of on every key;
+  // selects, checkboxes and sliders stay immediate.
+  function debounce(fn, wait = 150) {
+    let timer = null;
+    return function debounced(...args) {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn.apply(this, args);
+      }, wait);
+    };
+  }
+
+  function onSearchInput(el, handler, wait = 150) {
+    if (!el || typeof el.addEventListener !== "function") return;
+    const type = String(el.type || "").toLowerCase();
+    el.addEventListener("input", type === "search" || type === "text" ? debounce(handler, wait) : handler);
+  }
+
+  // Header text per column, copied onto cells so phones can show tables as labelled cards.
+  function columnLabels(el) {
+    const table = el && typeof el.closest === "function" ? el.closest("table") : null;
+    if (!table || typeof table.querySelectorAll !== "function") return [];
+    return Array.from(table.querySelectorAll("thead th"), (th) => String(th.textContent || "").trim());
+  }
+
+  // Opening <td> carrying its column label (see columnLabels).
+  function labelledCell(labels, index, className = "") {
+    const cls = className ? ` class="${escapeHtml(className)}"` : "";
+    const label = labels && labels[index] ? ` data-label="${escapeHtml(labels[index])}"` : "";
+    return `<td${cls}${label}>`;
+  }
+
+  // Progressive rendering for long lists (Items, Sets, Bases, Drop Sources): only the
+  // first page of blocks is built and inserted; the rest follow as a sentinel nears the
+  // viewport (or its button is pressed), so a 900-card page doesn't create 70k nodes up front.
+  //   rootEl:   container; its contents are replaced.
+  //   shellHtml: static markup inserted first (e.g. section wrappers with data-slot grids).
+  //   blocks:   [{ render: () => html, slot?: "name" }] in display order. A block with a slot
+  //             goes into the element [data-slot="name"]; its closest [hidden] ancestor is
+  //             revealed when it first receives a block. Blocks without a slot go before
+  //             the sentinel.
+  //   options:  { pageSize, moreLabel(left) -> text, rowColspan (sentinel as a table row),
+  //               revealIndex (render at least through this block) }
+  // Returns the number of blocks.
+  function renderInPages(rootEl, shellHtml, blocks, options = {}) {
+    const pageSize = Math.max(1, Number(options.pageSize) || 40);
+    if (rootEl._wikiPagesObserver) {
+      rootEl._wikiPagesObserver.disconnect();
+      rootEl._wikiPagesObserver = null;
+    }
+    const colspan = Number(options.rowColspan) || 0;
+    const sentinel = colspan
+      ? `<tr class="wiki-more" data-wiki-more hidden><td colspan="${colspan}"><button type="button" class="wiki-more-btn"></button></td></tr>`
+      : `<div class="wiki-more" data-wiki-more hidden><button type="button" class="wiki-more-btn"></button></div>`;
+    rootEl.innerHTML = String(shellHtml || "") + sentinel;
+    const more = rootEl.querySelector("[data-wiki-more]");
+    const button = more.querySelector("button");
+    const slots = new Map();
+    let next = 0;
+
+    function slotEl(name) {
+      if (!slots.has(name)) slots.set(name, rootEl.querySelector(`[data-slot="${name}"]`));
+      return slots.get(name);
+    }
+
+    function appendPage() {
+      const end = Math.min(blocks.length, next + pageSize);
+      let i = next;
+      while (i < end) {
+        const slot = blocks[i].slot || "";
+        let html = "";
+        while (i < end && (blocks[i].slot || "") === slot) {
+          html += blocks[i].render();
+          i += 1;
+        }
+        const target = slot ? slotEl(slot) : null;
+        if (target) {
+          target.insertAdjacentHTML("beforeend", html);
+          const hiddenAncestor = target.closest("[hidden]");
+          if (hiddenAncestor && hiddenAncestor !== more) hiddenAncestor.hidden = false;
+        } else {
+          more.insertAdjacentHTML("beforebegin", html);
+        }
+      }
+      next = end;
+      const left = blocks.length - next;
+      more.hidden = left <= 0;
+      button.textContent = options.moreLabel ? options.moreLabel(left) : `Show more (${left})`;
+      return left;
+    }
+
+    function nearViewport() {
+      if (more.hidden || typeof window === "undefined") return false;
+      const rect = more.getBoundingClientRect();
+      return rect.top < (window.innerHeight || 0) + 1200;
+    }
+
+    button.addEventListener("click", () => {
+      appendPage();
+    });
+    appendPage();
+    // Render far enough to include a block the URL points at (e.g. #anchor).
+    const reveal = Number.isInteger(options.revealIndex) ? options.revealIndex : -1;
+    while (reveal >= next && next < blocks.length) appendPage();
+    if (typeof IntersectionObserver === "function" && blocks.length > next) {
+      // A re-render replaces the sentinel and observer; a fill queued by the old one must stop.
+      const live = () => rootEl._wikiPagesObserver === observer && more.isConnected !== false;
+      const observer = new IntersectionObserver((entries) => {
+        if (!live() || !entries.some((entry) => entry.isIntersecting)) return;
+        // Keep filling while the sentinel stays close (short pages, tall screens).
+        const fill = () => {
+          if (live() && appendPage() > 0 && nearViewport()) requestAnimationFrame(fill);
+        };
+        fill();
+      }, { rootMargin: "0px 0px 1200px 0px" });
+      observer.observe(more);
+      rootEl._wikiPagesObserver = observer;
+    }
+    return blocks.length;
+  }
+
+  // True where renderInPages can run (a real DOM); unit-test fakes take the full-render path.
+  function canRenderInPages(rootEl) {
+    return Boolean(rootEl)
+      && typeof rootEl.querySelector === "function"
+      && typeof rootEl.insertAdjacentHTML === "function"
+      && typeof document !== "undefined"
+      && typeof document.createElement === "function";
+  }
+
   const api = {
+    renderInPages,
+    canRenderInPages,
+    columnLabels,
+    labelledCell,
+    debounce,
+    onSearchInput,
     escapeHtml,
     normalizeText,
     readInlineJson,

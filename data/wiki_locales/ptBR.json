@@ -897,5 +897,15 @@
   "recipes.th_breaks_into": "Decompõe-se em",
   "recipes.th_gift": "Presente",
   "recipes.th_contents": "Conteúdo",
-  "recipes.search_other_tabs": "Nenhum resultado nesta aba. Resultados em outras abas:"
+  "recipes.search_other_tabs": "Nenhum resultado nesta aba. Resultados em outras abas:",
+  "nav.bestiary": "Bestiário",
+  "home.portal.bestiary_desc": "Atributos de monstros por dificuldade, vida no Inferno e imunidades.",
+  "home.portal.bestiary_count": "{count} monstros",
+  "drop_sources.item_group_label": "{type} (nível do item {min}-{max})",
+  "common.show_more": "Mostrar mais (restam {count})",
+  "nav.group.character": "Personagem",
+  "nav.group.world": "Mundo",
+  "search.recipes_for": "Buscar “{query}” nas receitas",
+  "search.results_label": "Resultados da busca",
+  "common.jump_to": "Ir para"
 }

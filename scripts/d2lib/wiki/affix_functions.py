@@ -12,6 +12,26 @@ from d2lib.utils import slugify
 
 
 AFFIX_FUNCTIONS_SLUG = "affixes-by-function"
+AUTOMAGIC_FUNCTIONS_SLUG = "automagic-by-function"
+
+# Function views: pseudo-page slug -> (the card page it pairs with, source tables with row kind,
+# anchor prefix). Automagic rows are neither prefix nor suffix, so their kind is empty.
+FUNCTION_VIEWS: Dict[str, Tuple[str, Tuple[Tuple[str, str], ...], str]] = {
+    AFFIX_FUNCTIONS_SLUG: ("affixes", (("magicprefix", "Prefix"), ("magicsuffix", "Suffix")), "affix-function"),
+    AUTOMAGIC_FUNCTIONS_SLUG: ("automagic", (("automagic", ""),), "automagic-function"),
+}
+FUNCTION_VIEW_TITLES: Dict[str, Tuple[str, str, str]] = {
+    AFFIX_FUNCTIONS_SLUG: (
+        "Affixes by Function",
+        "Browse spawnable prefixes and suffixes by effect, sorted by roll range.",
+        "Affixes by Function effect prefix suffix affix level magicprefix magicsuffix",
+    ),
+    AUTOMAGIC_FUNCTIONS_SLUG: (
+        "Automagic by Function",
+        "Browse spawnable automatic modifiers by effect, sorted by roll range.",
+        "Automagic by Function effect automatic modifier level automagic",
+    ),
+}
 
 _ELEMENTAL_MERGE_PAIRS: Tuple[Tuple[frozenset[str], str, str], ...] = (
     (frozenset({"firemindam", "firemaxdam"}), "strModFireDamage", "Fire Damage"),
@@ -21,6 +41,25 @@ _ELEMENTAL_MERGE_PAIRS: Tuple[Tuple[frozenset[str], str, str], ...] = (
     (frozenset({"poisonmindam", "poisonmaxdam"}), "strskill8", "Poison Damage"),
     (frozenset({"mindamage", "maxdamage"}), "strModMinDamage", "Damage"),
 )
+
+
+def insert_function_view_pages(pages: List[Dict[str, Any]], groups_by_view: Dict[str, List[Dict[str, Any]]]) -> None:
+    """Insert each function-view pseudo page right after the card page it pairs with."""
+    for view_slug, groups in groups_by_view.items():
+        base_slug = FUNCTION_VIEWS[view_slug][0]
+        base = next((page for page in pages if page["slug"] == base_slug), None)
+        if base is None:
+            continue
+        title, description, search_text = FUNCTION_VIEW_TITLES[view_slug]
+        pages.insert(pages.index(base) + 1, {
+            "slug": view_slug,
+            "title": title,
+            "description": description,
+            "sections": groups,
+            "row_count": sum(len(group["rows"]) for group in groups),
+            "source_tables": base["source_tables"],
+            "search_text": search_text,
+        })
 
 
 def _prop_stats(prop: Dict[str, Any], resolver) -> frozenset[str]:
@@ -146,12 +185,14 @@ def affix_function_groups(
     *,
     canon_resolver: Optional[PropertyResolverService] = None,
     include_title_meta: bool = False,
+    view_slug: str = AFFIX_FUNCTIONS_SLUG,
 ):
+    _, tables, anchor_prefix = FUNCTION_VIEWS[view_slug]
     groups = defaultdict(list)
     resolver = service.resolver
     if canon_resolver is None:
         canon_resolver = _canonical_resolver_for(resolver)
-    for table, kind in (("magicprefix", "Prefix"), ("magicsuffix", "Suffix")):
+    for table, kind in tables:
         for raw_key, (name, tiers) in service.affix_groups(table).items():
             canon_name = resolve_canonical_string(resolver.repo, raw_key) if canon_resolver is not None else ""
             if not canon_name:
@@ -246,7 +287,7 @@ def affix_function_groups(
     def _anchor_for_identity(identity_key: Tuple[Tuple[str, ...], Tuple[Tuple[str, str], ...]]) -> str:
         stats_tuple, params_tuple = identity_key
         parts = [*stats_tuple, *(f"{code}-{param}" for code, param in params_tuple)]
-        return f"affix-function-{slugify(' '.join(parts))}"
+        return f"{anchor_prefix}-{slugify(' '.join(parts))}"
 
     anchors_by_identity: Dict[Tuple[Tuple[str, ...], Tuple[Tuple[str, str], ...]], str] = {}
     used_anchors: Dict[str, int] = {}

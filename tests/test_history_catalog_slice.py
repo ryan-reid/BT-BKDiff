@@ -143,6 +143,11 @@ class TestHistoryCatalogSlice(unittest.TestCase):
         ).to_dict()
         self.assertEqual(len(PORTAL_SPECS), len(catalog["portals"]))
         self.assertEqual(15, catalog["counts"]["unique_plus_set"])
+        portals = {p["id"]: p for p in catalog["portals"]}
+        # The Items page lists uniques, sets and runewords, so its card counts all three.
+        self.assertEqual(19, portals["items"]["count"])
+        # The Bestiary has a home card (it used to be reachable only from patch notes).
+        self.assertEqual(("bestiary/", 40), (portals["bestiary"]["href"], portals["bestiary"]["count"]))
         self.assertEqual(1, len(catalog["report_groups"]))
         self.assertEqual(6, len(catalog["patch_notes_cards"]))
 

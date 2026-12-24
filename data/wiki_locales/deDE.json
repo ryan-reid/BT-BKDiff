@@ -897,5 +897,15 @@
   "recipes.th_breaks_into": "Zerlegt in",
   "recipes.th_gift": "Geschenk",
   "recipes.th_contents": "Inhalt",
-  "recipes.search_other_tabs": "Keine Treffer in diesem Reiter. Treffer in anderen Reitern:"
+  "recipes.search_other_tabs": "Keine Treffer in diesem Reiter. Treffer in anderen Reitern:",
+  "nav.bestiary": "Bestiarium",
+  "home.portal.bestiary_desc": "Monsterwerte über alle Schwierigkeitsgrade, Hölle-TP und Immunitäten.",
+  "home.portal.bestiary_count": "{count} Monster",
+  "drop_sources.item_group_label": "{type} (Gegenstandsstufe {min}-{max})",
+  "common.show_more": "Mehr anzeigen ({count} übrig)",
+  "nav.group.character": "Charakter",
+  "nav.group.world": "Welt",
+  "search.recipes_for": "Rezepte nach „{query}“ durchsuchen",
+  "search.results_label": "Suchergebnisse",
+  "common.jump_to": "Springe zu"
 }

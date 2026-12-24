@@ -1,6 +1,8 @@
 /* Client-side Presentation renderer for Base Items: consumes locale-neutral
    data/bases.json + per-locale string maps + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const STAT_LABELS = {
     defense: ["stat.defense", "Def"],
     one_hand_damage: ["stat.one_hand_damage", "One-Hand Damage"],
@@ -35,6 +37,8 @@
     highlightComparison,
     comparisonCellContent,
     createStringsLoader: createCommonStringsLoader,
+    renderInPages,
+    canRenderInPages,
   } = globalThis.WikiCommon;
 
   const createStringsLoader = (stringsRoot) => createCommonStringsLoader(stringsRoot, "#bases-strings");
@@ -216,7 +220,7 @@
     return `${tiers}. ${details.join("; ")}.`;
   }
 
-  function renderBases(rootEl, payload, stringsMap, filters, oldLabel, newLabel) {
+  function renderBases(rootEl, payload, stringsMap, filters, oldLabel, newLabel, renderOpts = {}) {
     const families = Array.isArray(payload && payload.families) ? payload.families : [];
     const assetRoot = assetRootPath();
     const normQuery = normalizeText(filters.query);
@@ -334,27 +338,34 @@
 
       if (!visibleMembers.length) continue;
 
-      const familyName = resolveString(stringsMap, family.name_key, family.fallback_name || family.head_code);
-      const summary = buildFamilySummary(family, memberNames, groupLabel, classTags);
-      const cardsHtml = visibleMembers
-        .map((m) => renderMemberCard(m, stringsMap, assetRoot, oldLabel, newLabel))
-        .join("");
-
-      familyHtmlBlocks.push(
-        `<div class="family-container">`
-        + `<div class="family-header-bar">`
-        + `<h2>${escapeHtml(familyName)}</h2>`
-        + `<p class="muted">${escapeHtml(summary)}</p>`
-        + `</div>`
-        + `<div class="family-items-grid">${cardsHtml}</div>`
-        + `</div>`
-      );
+      // Built only when the family is shown (see renderOpts.pageSize).
+      familyHtmlBlocks.push(() => {
+        const familyName = resolveString(stringsMap, family.name_key, family.fallback_name || family.head_code);
+        const summary = buildFamilySummary(family, memberNames, groupLabel, classTags);
+        const cardsHtml = visibleMembers
+          .map((m) => renderMemberCard(m, stringsMap, assetRoot, oldLabel, newLabel))
+          .join("");
+        return (
+          `<div class="family-container">`
+          + `<div class="family-header-bar">`
+          + `<h2>${escapeHtml(familyName)}</h2>`
+          + `<p class="muted">${escapeHtml(summary)}</p>`
+          + `</div>`
+          + `<div class="family-items-grid">${cardsHtml}</div>`
+          + `</div>`
+        );
+      });
     }
 
     if (!familyHtmlBlocks.length) {
       rootEl.innerHTML = `<p class="muted">${escapeHtml(tUi("search.no_matching_entries", "No matching entries."))}</p>`;
+    } else if (renderOpts.pageSize && canRenderInPages(rootEl)) {
+      renderInPages(rootEl, "", familyHtmlBlocks.map((render) => ({ render })), {
+        pageSize: renderOpts.pageSize,
+        moreLabel: renderOpts.moreLabel,
+      });
     } else {
-      rootEl.innerHTML = familyHtmlBlocks.join("");
+      rootEl.innerHTML = familyHtmlBlocks.map((render) => render()).join("");
     }
     return familyHtmlBlocks.length;
   }
@@ -463,7 +474,10 @@
     }
 
     function applyRender() {
-      const visible = renderBases(rootEl, payload, currentStrings, currentFilters(), oldLabel, newLabel);
+      const visible = renderBases(rootEl, payload, currentStrings, currentFilters(), oldLabel, newLabel, {
+        pageSize: 10,
+        moreLabel: (left) => tUi("common.show_more", "Show more ({count} left)", { count: left }),
+      });
       if (resultCount) {
         resultCount.textContent = String(visible);
       }
@@ -474,7 +488,7 @@
     [searchInput, groupSelect, categorySelect, lootSelect, classSelect, tierSelect, speedSelect, minSocketsSelect, rollInput, twoHandedCheckbox]
       .filter(Boolean)
       .forEach((control) => {
-        control.addEventListener("input", applyRender);
+        onSearchInput(control, applyRender);
         control.addEventListener("change", applyRender);
       });
 

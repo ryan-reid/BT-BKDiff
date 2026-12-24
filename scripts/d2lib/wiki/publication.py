@@ -44,6 +44,8 @@ class WikiSiteDTO(TypedDict):
     assets: List[WikiAssetDTO]
     data_files: List[WikiDataFileDTO]
     manifest: List[WikiManifestEntryDTO]
+    # Where "Skills" links go: the first class page (there is no class landing page).
+    skills_href: str
 
 
 def empty_wiki_site(
@@ -67,6 +69,7 @@ def empty_wiki_site(
         "assets": [],
         "data_files": [],
         "manifest": [],
+        "skills_href": "classes/",
     }
 
 

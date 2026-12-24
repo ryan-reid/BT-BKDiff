@@ -1,6 +1,8 @@
 /* Client-side Presentation renderer for Areas Farming Guide: consumes
    locale-neutral data/areas.json + per-locale string maps + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -342,7 +344,7 @@
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);
       if (!dataPromise) {
-        dataPromise = fetch(dataUrl, { cache: "no-store" })
+        dataPromise = fetch(dataUrl, { cache: "no-cache" })
           .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`Failed to fetch ${dataUrl}`);
             return resp.json();
@@ -417,7 +419,7 @@
       .filter(Boolean)
       .forEach((control) => {
         if (typeof control.addEventListener === "function") {
-          control.addEventListener("input", paint);
+          onSearchInput(control, paint);
         }
       });
     [actSelect, minLevelSelect, sortSelect, ...avoidCheckboxes]

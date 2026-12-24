@@ -1,6 +1,8 @@
 /* Client-side Presentation renderer for Bestiary / Monsters: consumes
    locale-neutral data/bestiary.json + per-locale string maps + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -8,6 +10,8 @@
     activeLocaleCode,
     defaultLocaleCode,
     resolveString,
+    columnLabels,
+    labelledCell,
   } = globalThis.WikiCommon;
 
   function formatHpRange(hp) {
@@ -71,6 +75,8 @@
       return;
     }
 
+    const labels = columnLabels(tbody);
+    const td = (i, cls) => labelledCell(labels, i, cls);
     tbody.innerHTML = filtered.map(({ monster, displayName, immChips, areaNames }) => {
       const bossBadge = monster.is_boss
         ? ` <span class="badge badge-elite">${escapeHtml(bossLabel)}</span>`
@@ -99,12 +105,12 @@
 
       return (
         `<tr>`
-          + `<td class="monster-name-cell"><strong>${escapeHtml(displayName)}</strong>${bossBadge}</td>`
-          + `<td>${escapeHtml(levels)}</td>`
-          + `<td>${escapeHtml(hpHell)}</td>`
-          + `<td><div class="immunity-list">${immunityHtml}</div></td>`
-          + `<td class="spawn-areas-cell"><small>${spawnHtml}</small></td>`
-          + `<td>${statusHtml}${changedFields}</td>`
+          + `${td(0, "monster-name-cell")}<strong>${escapeHtml(displayName)}</strong>${bossBadge}</td>`
+          + `${td(1)}${escapeHtml(levels)}</td>`
+          + `${td(2)}${escapeHtml(hpHell)}</td>`
+          + `${td(3)}<div class="immunity-list">${immunityHtml}</div></td>`
+          + `${td(4, "spawn-areas-cell")}<small>${spawnHtml}</small></td>`
+          + `${td(5)}${statusHtml}${changedFields}</td>`
           + `</tr>`
       );
     }).join("");
@@ -176,7 +182,7 @@
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);
       if (!dataPromise) {
-        dataPromise = fetch(dataUrl, { cache: "no-store" })
+        dataPromise = fetch(dataUrl, { cache: "no-cache" })
           .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`Failed to fetch ${dataUrl}`);
             return resp.json();
@@ -214,7 +220,7 @@
     }
 
     if (searchInput && typeof searchInput.addEventListener === "function") {
-      searchInput.addEventListener("input", paint);
+      onSearchInput(searchInput, paint);
       searchInput.addEventListener("search", paint);
     }
 

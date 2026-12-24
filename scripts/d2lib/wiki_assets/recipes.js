@@ -3,6 +3,8 @@
    Supports live search, category filters, and in-place wiki:localechange swaps
    without re-fetching data/recipes.json. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -758,6 +760,8 @@
     state.query = normalizeText(state.rawQuery);
     if (searchInput && state.rawQuery) searchInput.value = state.rawQuery;
 
+    // Start the strings pack download alongside the data (the loader dedupes the request).
+    loadStrings(activeLocaleCode());
     const resp = await fetch(dataUrl);
     if (!resp || !resp.ok) return;
     const data = await resp.json();
@@ -793,7 +797,7 @@
       });
     }
     if (searchInput) {
-      searchInput.addEventListener("input", () => {
+      onSearchInput(searchInput, () => {
         state.rawQuery = searchInput.value || "";
         state.query = normalizeText(state.rawQuery);
         writeUrlState(state, isRaw);

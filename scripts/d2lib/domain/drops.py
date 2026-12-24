@@ -7,6 +7,7 @@ zero localized prose, UI markup, or search blobs.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -120,9 +121,12 @@ class TreasureClassEntry:
     prob: str
     modifiers: str
     source_kind: str
+    # Auto item-group tokens ("bow45" = bows of item level 43-45): item type code and level.
+    token_type: str = ""
+    token_level: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        out: Dict[str, Any] = {
             "slot": self.slot,
             "raw": self.raw,
             "code": self.code,
@@ -132,6 +136,23 @@ class TreasureClassEntry:
             "modifiers": self.modifiers,
             "source_kind": self.source_kind,
         }
+        if self.token_type:
+            out["token_type"] = self.token_type
+            out["token_level"] = self.token_level
+        return out
+
+
+# The game's automatic treasure classes are an item type code plus a level that is a
+# multiple of 3; each holds that type's base items with item level (level-3, level].
+_ITEM_GROUP_TOKEN_RE = re.compile(r"^([a-z]{3,4})(\d+)$")
+
+
+def parse_item_group_token(code: str) -> Tuple[str, int]:
+    """Split an auto item-group token like ``bow45`` into (``"bow"``, 45); ``("", 0)`` otherwise."""
+    match = _ITEM_GROUP_TOKEN_RE.match(code or "")
+    if not match or int(match.group(2)) % 3:
+        return "", 0
+    return match.group(1), int(match.group(2))
 
 
 @dataclass(frozen=True)
@@ -405,6 +426,7 @@ def analyze_drop_sources(tables: DropsTablesRecord) -> DropSourcesReport:
                 kind = "token"
                 label_key = code
                 source_kind = "token"
+            token_type, token_level = parse_item_group_token(code) if kind == "token" else ("", 0)
             parsed_entries.append(
                 TreasureClassEntry(
                     slot=raw_entry.slot,
@@ -415,6 +437,8 @@ def analyze_drop_sources(tables: DropsTablesRecord) -> DropSourcesReport:
                     prob=raw_entry.prob,
                     modifiers=modifiers,
                     source_kind=source_kind,
+                    token_type=token_type,
+                    token_level=token_level,
                 )
             )
         tc_entries_by_name[tc.name] = tuple(parsed_entries)

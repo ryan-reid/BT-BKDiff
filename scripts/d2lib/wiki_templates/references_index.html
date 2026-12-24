@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 
 {% block title %}{{ locale_slot(t("references.page_title") ~ " | " ~ new_label, "page.title") }}{% endblock %}
-{% block nav_references %} class="is-active"{% endblock %}
 
 {% block content %}
 <section class="hero">
@@ -31,4 +30,4 @@
 </section>
 <script id="references-strings" type="application/json">{{ references_strings_json|default('{}')|safe }}</script>
 {% endblock %}
-{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/references.js?v=20261213-refs1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/references.js?v=20261224-nav1" defer></script>{% endblock %}

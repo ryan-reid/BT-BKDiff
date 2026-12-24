@@ -897,5 +897,15 @@
   "recipes.th_breaks_into": "分解为",
   "recipes.th_gift": "礼物",
   "recipes.th_contents": "内容",
-  "recipes.search_other_tabs": "此标签页中没有匹配项。其他标签页中的匹配项："
+  "recipes.search_other_tabs": "此标签页中没有匹配项。其他标签页中的匹配项：",
+  "nav.bestiary": "怪物图鉴",
+  "home.portal.bestiary_desc": "各难度怪物属性、地狱生命值与免疫。",
+  "home.portal.bestiary_count": "{count} 种怪物",
+  "drop_sources.item_group_label": "{type}（物品等级 {min}-{max}）",
+  "common.show_more": "显示更多（剩余 {count} 项）",
+  "nav.group.character": "角色",
+  "nav.group.world": "世界",
+  "search.recipes_for": "在配方中搜索“{query}”",
+  "search.results_label": "搜索结果",
+  "common.jump_to": "跳转到"
 }

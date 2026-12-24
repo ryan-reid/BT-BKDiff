@@ -16,8 +16,10 @@ from d2lib.services.skills import SkillAnalyzerService
 from d2lib.utils import slugify
 from d2lib.wiki.affix_functions import (
     AFFIX_FUNCTIONS_SLUG,
+    FUNCTION_VIEWS,
     affix_card_contexts,
     affix_function_groups,
+    insert_function_view_pages,
 )
 from d2lib.wiki.routes import WikiRoutes
 
@@ -130,7 +132,7 @@ class _SkillsAndRefsSlicesMixin:
         localize_section_titles: bool = False,
         skip_comparison_section_rows: bool = False,
         precomputed_pages: Optional[Dict[str, Dict[str, Any]]] = None,
-        precomputed_affix_groups: Optional[List[Dict[str, Any]]] = None,
+        precomputed_affix_groups: Optional[Dict[str, List[Dict[str, Any]]]] = None,
         canon_resolver: Any = None,
     ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
         pages = service.build_pages(
@@ -140,20 +142,13 @@ class _SkillsAndRefsSlicesMixin:
             precomputed_pages=precomputed_pages,
         )
         coverage = service.build_coverage(pages, table_names, core_coverage_spec)
-        affixes = next(page for page in pages if page["slug"] == "affixes")
-        groups = (
-            precomputed_affix_groups
-            if precomputed_affix_groups is not None
-            else affix_function_groups(service, canon_resolver=canon_resolver)
-        )
-        pages.insert(pages.index(affixes) + 1, {
-            "slug": AFFIX_FUNCTIONS_SLUG,
-            "title": "Affixes by Function",
-            "description": "Browse spawnable prefixes and suffixes by effect, sorted by roll range.",
-            "sections": groups,
-            "row_count": sum(len(group["rows"]) for group in groups),
-            "source_tables": affixes["source_tables"],
-            "search_text": "Affixes by Function effect prefix suffix affix level magicprefix magicsuffix",
+        insert_function_view_pages(pages, {
+            view_slug: (
+                precomputed_affix_groups[view_slug]
+                if precomputed_affix_groups is not None and view_slug in precomputed_affix_groups
+                else affix_function_groups(service, canon_resolver=canon_resolver, view_slug=view_slug)
+            )
+            for view_slug in FUNCTION_VIEWS
         })
         card_bundles: Dict[str, Dict[str, Any]] = {}
         for page in pages:
@@ -275,16 +270,15 @@ class _SkillsAndRefsSlicesMixin:
                 canon_resolver=canon_resolver,
             )
             if shared_bk_overlay is not None and refs_bk_cache is None:
-                affix_fn_page = next((p for p in loc_pages if p["slug"] == AFFIX_FUNCTIONS_SLUG), None)
                 non_comp_pages = {
                     p["slug"]: p
                     for p in loc_pages
-                    if p["slug"] not in canon_cards and p["slug"] != AFFIX_FUNCTIONS_SLUG
+                    if p["slug"] not in canon_cards and p["slug"] not in FUNCTION_VIEWS
                 }
                 shared_bk_overlay["refs_bk"] = {
                     "service": loc_service,
                     "non_comp_pages": non_comp_pages,
-                    "affix_groups": affix_fn_page["sections"] if affix_fn_page else None,
+                    "affix_groups": {p["slug"]: p["sections"] for p in loc_pages if p["slug"] in FUNCTION_VIEWS},
                 }
 
         aligned = align_reference_strings(
@@ -352,7 +346,7 @@ class _SkillsAndRefsSlicesMixin:
             self.writer.write_text("data/recipes-all.json", json.dumps(recipe_pages["all"], indent=2))
             self.writer.write_text("data/recipes-raw.json", json.dumps(recipe_pages["raw"], indent=2))
 
-        recipes_strings_json = json.dumps(recipes_strings, ensure_ascii=False) if emit_data_files else "{}"
+        recipes_strings_json = self._inline_strings_json(recipes_strings, emit_data_files)
         common_ctx = {
             "recipes_data_url": "data/recipes.json",
             "recipes_strings_json": recipes_strings_json,
@@ -388,7 +382,7 @@ class _SkillsAndRefsSlicesMixin:
                 )
             self.writer.write_text("data/references-raw-coverage.json", json.dumps(coverage, indent=2))
 
-        references_strings_json = json.dumps(references_strings, ensure_ascii=False) if emit_data_files else "{}"
+        references_strings_json = self._inline_strings_json(references_strings, emit_data_files)
         common_ctx = {
             "references_data_url": "data/references.json",
             "references_strings_json": references_strings_json,
@@ -404,7 +398,7 @@ class _SkillsAndRefsSlicesMixin:
                 "search_text": page["search_text"],
             }
             for page in pages
-            if page["slug"] != AFFIX_FUNCTIONS_SLUG
+            if page["slug"] not in FUNCTION_VIEWS
         ]
         self._write_page(
             title=f"References | {self.new_label} Wiki",
@@ -425,9 +419,14 @@ class _SkillsAndRefsSlicesMixin:
                 os.path.join(self.game_data_dir, "data", "global", "excel", f"{table}.txt")
                 for table in page["source_tables"]
             ]
-            if page["slug"] == AFFIX_FUNCTIONS_SLUG:
-                for slug in ("affixes", AFFIX_FUNCTIONS_SLUG):
-                    function_page = dict(page, title="Affixes", slug="affixes") if slug == "affixes" else page
+            if page["slug"] in FUNCTION_VIEWS:
+                # The function view is the default entry (references/<base>/); the card view
+                # moves to references/<base>/cards/. affixes-by-function/ stays for old links.
+                base_slug = FUNCTION_VIEWS[page["slug"]][0]
+                base_title = next((p["title"] for p in pages if p["slug"] == base_slug), page["title"])
+                output_slugs = (base_slug, page["slug"]) if page["slug"] == AFFIX_FUNCTIONS_SLUG else (base_slug,)
+                for slug in output_slugs:
+                    function_page = dict(page, title=base_title, slug=base_slug) if slug == base_slug else page
                     self._write_page(
                         title=f"{function_page['title']} | {self.new_label} Wiki",
                         output_path=WikiRoutes.reference_output_path(slug),
@@ -435,17 +434,17 @@ class _SkillsAndRefsSlicesMixin:
                         category="index",
                         source_files=source_files,
                         page=function_page,
-                        reference_slug=AFFIX_FUNCTIONS_SLUG,
+                        reference_slug=page["slug"],
                         reference_row_count=page.get("row_count", 0),
                         affix_view="function",
-                        affix_default_entry=slug == "affixes",
+                        affix_default_entry=slug == base_slug,
                         **common_ctx,
                     )
                 continue
 
-            is_affix_page = page["slug"] == "affixes"
-            display_page = dict(page, title="Affix Cards") if is_affix_page else page
-            output_slug = "affixes/cards" if is_affix_page else page["slug"]
+            is_affix_page = page["slug"] in ("affixes", "automagic")
+            display_page = dict(page, title="Affix Cards") if page["slug"] == "affixes" else page
+            output_slug = f"{page['slug']}/cards" if is_affix_page else page["slug"]
             bundle = card_bundles.get(page["slug"])
             card_total = sum(len(sec.get("cards", ())) for sec in bundle.get("sections", ())) if bundle else page.get("row_count", 0)
             self._write_page(
@@ -570,15 +569,12 @@ class _SkillsAndRefsSlicesMixin:
             report, skills_strings = self._build_skills_slice()
 
         self.site.setdefault("domain_strings", {})["skills"] = skills_strings
-        skills_strings_json = (
-            json.dumps(skills_strings, ensure_ascii=False).replace("</", "<\\/")
-            if emit_data_files
-            else "{}"
-        )
+        skills_strings_json = self._inline_strings_json(skills_strings, emit_data_files)
         payload = report.to_dict() if emit_data_files else {}
 
         if emit_data_files:
             self.writer.write_text("data/skills.json", json.dumps(payload, indent=2))
+            self._search_payloads["skills"] = payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/skills/{self.locale}.json",
@@ -595,6 +591,8 @@ class _SkillsAndRefsSlicesMixin:
             }
             for cls in report.classes
         ]
+        if class_nav:
+            self.site["skills_href"] = class_nav[0]["compact_href"]
 
         entries: List[Dict[str, str]] = []
         translator = getattr(self, "_translator", None)

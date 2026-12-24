@@ -8,7 +8,7 @@ Zero ``D2Repository`` calls, zero ``locale`` parameters, zero HTML/UI strings.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha1
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -17,6 +17,8 @@ from d2lib.data.references import ReferencesTablesRecord
 SCHEMA_VERSION = 1
 
 AFFIX_FUNCTIONS_SLUG = "affixes-by-function"
+AUTOMAGIC_FUNCTIONS_SLUG = "automagic-by-function"
+FUNCTION_VIEW_SLUGS = (AFFIX_FUNCTIONS_SLUG, AUTOMAGIC_FUNCTIONS_SLUG)
 
 CORE_RAW_TABLE_COVERAGE: Dict[str, str] = {
     "armor": "Items, Bases, and References",
@@ -80,6 +82,7 @@ class ReferencesReport:
     table_pages: Dict[str, Dict[str, Any]]
     string_keys: Tuple[str, ...]
     canonical_strings: Dict[str, str]
+    automagic_by_function: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -88,6 +91,7 @@ class ReferencesReport:
             "index_entries": list(self.index_entries),
             "coverage": self.coverage,
             "affixes_by_function": self.affixes_by_function,
+            "automagic_by_function": self.automagic_by_function,
             "affix_cards_pages": self.affix_cards_pages,
             "table_pages": self.table_pages,
         }
@@ -124,9 +128,10 @@ def _normalize_affix_functions(
     loc_page: Optional[Mapping[str, Any]],
     canon_strings: Dict[str, str],
     loc_strings: Optional[Dict[str, str]] = None,
+    slug: str = AFFIX_FUNCTIONS_SLUG,
 ) -> Dict[str, Any]:
     if not canon_page:
-        return {"slug": AFFIX_FUNCTIONS_SLUG, "item_types": [], "sections": [], "row_count": 0}
+        return {"slug": slug, "item_types": [], "sections": [], "row_count": 0}
 
     loc_sections = {
         sec.get("anchor"): sec
@@ -199,7 +204,7 @@ def _normalize_affix_functions(
         )
     ]
     return {
-        "slug": AFFIX_FUNCTIONS_SLUG,
+        "slug": slug,
         "source_tables": list(canon_page.get("source_tables", ()) or ()),
         "row_count": sum(sec["row_count"] for sec in sections_out),
         "item_types": item_types_sorted,
@@ -391,13 +396,13 @@ def normalize_references_report(
     cards_bundles = canon_affix_cards_by_slug or {}
 
     index_entries: List[Dict[str, Any]] = []
-    affix_func_page: Optional[Mapping[str, Any]] = None
+    function_pages: Dict[str, Mapping[str, Any]] = {}
     table_pages: Dict[str, Dict[str, Any]] = {}
 
     for page in canon_pages:
         slug = str(page.get("slug", "") or "")
-        if slug == AFFIX_FUNCTIONS_SLUG:
-            affix_func_page = page
+        if slug in FUNCTION_VIEW_SLUGS:
+            function_pages[slug] = page
             continue
         title_key = _record_pair(page.get("title", ""), page.get("title", ""), canon_strings)
         desc_key = _record_pair(page.get("description", ""), page.get("description", ""), canon_strings)
@@ -413,7 +418,10 @@ def normalize_references_report(
         if slug not in cards_bundles:
             table_pages[slug] = _normalize_table_page(page, None, canon_strings)
 
-    affixes_by_function = _normalize_affix_functions(affix_func_page, None, canon_strings)
+    affixes_by_function = _normalize_affix_functions(function_pages.get(AFFIX_FUNCTIONS_SLUG), None, canon_strings)
+    automagic_by_function = _normalize_affix_functions(
+        function_pages.get(AUTOMAGIC_FUNCTIONS_SLUG), None, canon_strings, slug=AUTOMAGIC_FUNCTIONS_SLUG,
+    )
     affix_cards_pages = {
         slug: _normalize_affix_cards_page(slug, bundle, None, canon_strings)
         for slug, bundle in sorted(cards_bundles.items())
@@ -435,6 +443,7 @@ def normalize_references_report(
         index_entries=tuple(index_entries),
         coverage=norm_coverage,
         affixes_by_function=affixes_by_function,
+        automagic_by_function=automagic_by_function,
         affix_cards_pages=affix_cards_pages,
         table_pages=table_pages,
         string_keys=tuple(sorted(canon_strings)),
@@ -461,7 +470,7 @@ def align_reference_strings(
 
     for page in canon_pages:
         slug = str(page.get("slug", "") or "")
-        if slug == AFFIX_FUNCTIONS_SLUG:
+        if slug in FUNCTION_VIEW_SLUGS:
             continue
         l_page = l_by_slug.get(slug, {})
         _record_pair(page.get("title", ""), l_page.get("title", ""), canon_strings, loc_strings)
@@ -469,12 +478,14 @@ def align_reference_strings(
         if slug not in c_cards:
             _normalize_table_page(page, l_page, canon_strings, loc_strings)
 
-    _normalize_affix_functions(
-        c_by_slug.get(AFFIX_FUNCTIONS_SLUG),
-        l_by_slug.get(AFFIX_FUNCTIONS_SLUG),
-        canon_strings,
-        loc_strings,
-    )
+    for view_slug in FUNCTION_VIEW_SLUGS:
+        _normalize_affix_functions(
+            c_by_slug.get(view_slug),
+            l_by_slug.get(view_slug),
+            canon_strings,
+            loc_strings,
+            slug=view_slug,
+        )
     for slug, bundle in sorted(c_cards.items()):
         _normalize_affix_cards_page(slug, bundle, l_cards.get(slug), canon_strings, loc_strings)
     _normalize_coverage(coverage, canon_strings, loc_strings)

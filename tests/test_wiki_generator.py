@@ -1128,6 +1128,7 @@ class TestWikiGenerator(unittest.TestCase):
             writer,
             game_data_dir=os.path.join(self.root, "missing-game-data"),
             retail_data_dir=os.path.join(self.root, "missing-retail-data"),
+            image_format="png",
         )
 
         icon_src = exporter.export_icon(output_key="rune-r08", item_code="r08", icon_key="r08")
@@ -1398,7 +1399,7 @@ class TestWikiGenerator(unittest.TestCase):
         self.assertEqual(1, len(items_data["families"]["runeword"]))
         self.assertIn(".item-drop-level", site_css)
         self.assertIn(".inline-stat-link", site_css)
-        self.assertIn("scroll-margin-top: 118px", site_css)
+        self.assertIn("scroll-margin-top: calc(var(--mast-h, 72px) + 46px)", site_css)
         self.assertNotIn("is-focused-piece", site_css)
         self.assertNotIn("is-focused-set", site_css)
         self.assertNotIn("scrollSetPieceHashIntoView", site_js)
@@ -1817,6 +1818,18 @@ class TestWikiGenerator(unittest.TestCase):
             self.assertIn('<option value="suffix">Suffixes</option>', function_page)
             self.assertIn('id="affix-rare-filter" type="checkbox"', function_page)
 
+            # Automagic: the function view is the default entry, cards move to automagic/cards/.
+            with open(os.path.join(root, "references", "automagic", "index.html"), encoding="utf-8") as handle:
+                automagic_default = handle.read()
+            self.assertIn('data-reference-slug="automagic-by-function"', automagic_default)
+            self.assertIn('data-affix-view="function" data-affix-default-entry', automagic_default)
+            self.assertIn('references/automagic/cards/?view=cards', automagic_default)
+            self.assertNotIn('data-search-filter-control="affixKind"', automagic_default)
+            self.assertIn('href="../../references/automagic/" class="is-active"', automagic_default)
+            self.assertTrue(os.path.isfile(os.path.join(root, "references", "automagic", "cards", "index.html")))
+            self.assertFalse(os.path.exists(os.path.join(root, "references", "automagic-by-function")))
+            self.assertIn("automagic_by_function", refs_data)
+
             af = refs_data["affixes_by_function"]
             self.assertEqual(1, len(af["sections"]))
             poison_sec = af["sections"][0]
@@ -1897,7 +1910,7 @@ class TestWikiGenerator(unittest.TestCase):
                 self.assertIsNone(removed["rare_item_types"])
                 self.assertTrue(removed["affix_spawnable"])
 
-            with open(os.path.join(root, "references", "automagic", "index.html"), encoding="utf-8") as handle:
+            with open(os.path.join(root, "references", "automagic", "cards", "index.html"), encoding="utf-8") as handle:
                 automagic_html = handle.read()
             self.assertIn('<h1>Automagic</h1>', automagic_html)
             self.assertIn('data-affix-index="automagic rolls"', automagic_html)
@@ -1905,7 +1918,7 @@ class TestWikiGenerator(unittest.TestCase):
             self.assertIn('id="affix-rare-filter"', automagic_html)
             self.assertIn('id="references-root"', automagic_html)
             self.assertIn(f'data-old-label="{baseline}"', automagic_html)
-            self.assertIn(f'href="{counterpart.replace("/affixes/", "/automagic/")}" data-comparison-link', automagic_html)
+            self.assertIn(f'href="../{counterpart.replace("/affixes/", "/automagic/cards/")}" data-comparison-link', automagic_html)
             auto_bundle = refs_data["affix_cards_pages"]["automagic"]
             auto_type_codes = {it["code"] for it in auto_bundle["item_types"]}
             self.assertIn("test", auto_type_codes)
@@ -2244,7 +2257,7 @@ class TestWikiGenerator(unittest.TestCase):
         # SEO meta description + non-blocking font preload + deferred scripts
         self.assertIn('<meta name="description"', items_html)
         self.assertIn('<link rel="preload" as="style" href="https://fonts.googleapis.com/', items_html)
-        self.assertIn('site.js?v=20261223-recipetabs1" defer></script>', items_html)
+        self.assertIn('site.js?v=20261224-nav1" defer></script>', items_html)
         self.assertIn('assets/items.js', items_html)
         self.assertIn('data-items-url="../data/items.json"', items_html)
         self.assertNotIn("<noscript><details>", items_html)

@@ -386,6 +386,7 @@ class _CatalogSlicesMixin:
                     member["history"] = self._compact_history(base_history_by_code.get(member["code"]))
 
             self.writer.write_text("data/bases.json", json.dumps(payload, indent=2))
+            self._search_payloads["bases"] = payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/bases/{self.locale}.json",
@@ -494,7 +495,9 @@ class _CatalogSlicesMixin:
                     member["history"] = self._compact_history(gem_history_by_code.get(member["code"]))
 
             self.writer.write_text("data/misc.json", json.dumps(materials_payload, indent=2))
+            self._search_payloads["misc"] = materials_payload
             self.writer.write_text("data/gems-runes.json", json.dumps(gems_payload, indent=2))
+            self._search_payloads["gems"] = gems_payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/misc/{self.locale}.json",
@@ -548,11 +551,7 @@ class _CatalogSlicesMixin:
             self._taxonomy = ItemTypeTaxonomy(self._repo)
 
         self.site.setdefault("domain_strings", {})["items"] = items_strings
-        items_strings_json = (
-            json.dumps(items_strings, ensure_ascii=False).replace("</", "<\\/")
-            if emit_data_files
-            else "{}"
-        )
+        items_strings_json = self._inline_strings_json(items_strings, emit_data_files)
 
         if emit_data_files:
             icon_exporter = self._get_icon_exporter()
@@ -593,8 +592,11 @@ class _CatalogSlicesMixin:
                 rw["history"] = self._compact_history(item_history_by_id.get(rw["identity"]))
 
             self.writer.write_text("data/items.json", json.dumps(items_payload, indent=2))
+            self._search_payloads["items"] = items_payload
             self.writer.write_text("data/sets.json", json.dumps(sets_payload, indent=2))
+            self._search_payloads["sets"] = sets_payload
             self.writer.write_text("data/runewords.json", json.dumps(runewords_payload, indent=2))
+            self._search_payloads["runewords"] = runewords_payload
             if self.emit_shared_assets:
                 self.writer.write_text(
                     f"assets/locales/items/{self.locale}.json",

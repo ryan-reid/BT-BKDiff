@@ -897,5 +897,15 @@
   "recipes.th_breaks_into": "Se décompose en",
   "recipes.th_gift": "Cadeau",
   "recipes.th_contents": "Contenu",
-  "recipes.search_other_tabs": "Aucun résultat dans cet onglet. Résultats dans les autres onglets :"
+  "recipes.search_other_tabs": "Aucun résultat dans cet onglet. Résultats dans les autres onglets :",
+  "nav.bestiary": "Bestiaire",
+  "home.portal.bestiary_desc": "Statistiques des monstres par difficulté, PV en Enfer et immunités.",
+  "home.portal.bestiary_count": "{count} monstres",
+  "drop_sources.item_group_label": "{type} (niveau d'objet {min}-{max})",
+  "common.show_more": "Afficher plus ({count} restants)",
+  "nav.group.character": "Personnage",
+  "nav.group.world": "Monde",
+  "search.recipes_for": "Chercher « {query} » dans les recettes",
+  "search.results_label": "Résultats de recherche",
+  "common.jump_to": "Aller à"
 }
