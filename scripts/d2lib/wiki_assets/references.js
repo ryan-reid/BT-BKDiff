@@ -106,8 +106,13 @@
     `;
   }
 
-  function renderAffixFunctionsView(data, stringsMap, state) {
-    const af = data.affixes_by_function || {};
+  // Function-view payload for the page: automagic has its own; everything else is the affix one.
+  function functionViewData(data, slug) {
+    return (slug === "automagic-by-function" ? data.automagic_by_function : data.affixes_by_function) || {};
+  }
+
+  function renderAffixFunctionsView(data, stringsMap, state, opts = {}) {
+    const af = functionViewData(data, opts.slug);
     const sections = af.sections || [];
     const thLevel = tUi("affixes.th_level", "Affix level");
     const thRange = tUi("affixes.th_roll_range", "Roll range");
@@ -143,7 +148,10 @@
         const rowHay = [row.level, rollRanges.join(" "), kind, name, typeLabels.join(" "), excludes.join(" ")].join(" ");
         if (query && !titleMatch && !normalizeText(rowHay).includes(query)) return "";
 
-        const kindLabel = tUi(`affixes.${kind}_label`, kind === "prefix" ? "Prefix" : "Suffix");
+        // Automagic rows have no prefix/suffix kind, so they get no subtitle.
+        const kindHtml = kind
+          ? `<br><small class="muted">${escapeHtml(tUi(`affixes.${kind}_label`, kind === "prefix" ? "Prefix" : "Suffix"))}</small>`
+          : "";
         const eligLabel = row.can_roll_on_rares ? eligRare : eligMagic;
         const eligClass = row.can_roll_on_rares ? "affix-eligibility-rare" : "affix-eligibility-magic";
         const excludesHtml = excludes.length
@@ -154,7 +162,7 @@
           <tr data-filter-tags="${escapeHtml(typeCodes.join("|"))}" data-affix-kind="${escapeHtml(kind)}"${row.can_roll_on_rares ? ' data-roll-quality="rare"' : ""}>
             <td data-label="${escapeHtml(thRange)}">${escapeHtml(rollRanges.join(" · "))}</td>
             <td data-label="${escapeHtml(thLevel)}">${escapeHtml(row.level || "—")}</td>
-            <td data-label="${escapeHtml(thAffix)}"><strong>${escapeHtml(name)}</strong><br><small class="muted">${escapeHtml(kindLabel)}</small></td>
+            <td data-label="${escapeHtml(thAffix)}"><strong>${escapeHtml(name)}</strong>${kindHtml}</td>
             <td data-label="${escapeHtml(thTypes)}">
               <span class="${eligClass}" title="${escapeHtml(eligLabel)}">${escapeHtml(typeLabels.join(", ") || "—")}</span>
               <span class="visually-hidden">(${escapeHtml(eligLabel)})</span>
@@ -371,7 +379,7 @@
 
   function renderReferencesView(mode, data, stringsMap, state = {}, opts = {}) {
     if (mode === "index") return renderIndexView(data, stringsMap, state, opts);
-    if (mode === "affix_functions") return renderAffixFunctionsView(data, stringsMap, state);
+    if (mode === "affix_functions") return renderAffixFunctionsView(data, stringsMap, state, opts);
     if (mode === "affix_cards") return renderAffixCardsView(data, stringsMap, state, opts);
     if (mode === "table") return renderTableView(data, stringsMap, state, opts);
     return "";
@@ -420,7 +428,8 @@
     const state = {
       query: (params && params.get("q")) || (searchInput ? searchInput.value : "") || "",
       type: (params && params.get("type")) || "all",
-      affix: (params && params.get("affix")) || "all",
+      // Only pages with the prefix/suffix filter honour ?affix= (Automagic rows have no kind).
+      affix: (kindSelect && params && params.get("affix")) || "all",
       rare: Boolean(params && params.get("rare") === "1"),
       changes: Boolean(params && params.get("changes") === "1"),
       disabled: Boolean(params && params.get("disabled") === "1"),
@@ -470,7 +479,7 @@
     async function renderNow(localeCode) {
       const stringsMap = await loadStrings(localeCode || activeLocaleCode());
       if (mode === "affix_functions") {
-        populateTypeSelect(typeSelect, (data.affixes_by_function || {}).item_types || [], stringsMap, state.type);
+        populateTypeSelect(typeSelect, functionViewData(data, slug).item_types || [], stringsMap, state.type);
       } else if (mode === "affix_cards") {
         populateTypeSelect(typeSelect, ((data.affix_cards_pages || {})[slug] || {}).item_types || [], stringsMap, state.type);
         renderFamilyFilters();

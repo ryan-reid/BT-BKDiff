@@ -12,7 +12,7 @@ from d2lib.models import CubeRecipeGroupDTO
 from d2lib.repository import D2Repository
 from d2lib.services.item_data import ItemDataService
 from d2lib.services.resolver import load_property_groups
-from d2lib.wiki.affix_functions import AFFIX_FUNCTIONS_SLUG
+from d2lib.wiki.affix_functions import FUNCTION_VIEWS
 from d2lib.wiki.builders import ItemIconExporter
 from d2lib.wiki.history_cache import WikiHistoryCollector
 from d2lib.wiki.history_comparison import (
@@ -644,7 +644,7 @@ class WikiContentBuilder(_CatalogSlicesMixin, _WorldSlicesMixin, _SkillsAndRefsS
     ) -> None:
         from d2lib.domain.catalog import build_catalog_report
 
-        reference_count = sum(page["slug"] != AFFIX_FUNCTIONS_SLUG for page in reference_pages) + 1
+        reference_count = sum(page["slug"] not in FUNCTION_VIEWS for page in reference_pages) + 1
         total_items = sum(family_counts.values())
         if emit_data_files:
             catalog_report = build_catalog_report(

@@ -22,6 +22,7 @@ AUDIT_ONLY_DATA_FILES = (
     "references-affixes-by-function.json",
     "references-area-structure.json",
     "references-automagic.json",
+    "references-automagic-by-function.json",
     "references-economy.json",
     "references-monster-specials.json",
     "references-raw-coverage.json",
