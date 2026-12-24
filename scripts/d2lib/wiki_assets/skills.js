@@ -2,6 +2,8 @@
    Supports both the 3-layer client-side JSON + locale pack architecture (#classes-root /
    #skills-root[data-skills-url]) and legacy SSR progressive enhancement. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -520,7 +522,7 @@
       if (emptyEl) emptyEl.hidden = visible !== 0;
     }
 
-    search?.addEventListener("input", apply);
+    onSearchInput(search, apply);
     status?.addEventListener("change", apply);
     procSplash?.addEventListener("change", apply);
     procStriking?.addEventListener("change", apply);
@@ -565,6 +567,8 @@
     if (!dataUrl || typeof fetch !== "function") return;
 
     const loadLocaleStrings = createStringsLoader(stringsRoot);
+    // Start the strings pack download alongside the data (the loader dedupes the request).
+    loadLocaleStrings(activeLocaleCode());
     let payload = null;
     try {
       const resp = await fetch(dataUrl);
@@ -592,7 +596,7 @@
       applyRender = () => {
         renderClassesIndex(classesRoot, payload, currentStrings, searchInput ? searchInput.value : "");
       };
-      if (searchInput) searchInput.addEventListener("input", applyRender);
+      onSearchInput(searchInput, applyRender);
     } else if (skillsRoot) {
       const explorer = document.querySelector("[data-skill-explorer]") || document;
       wireHeaderOffset(explorer);
@@ -669,13 +673,13 @@
         syncToggleLabel();
       };
 
-      search?.addEventListener("input", applyRender);
+      onSearchInput(search, applyRender);
       status?.addEventListener("change", applyRender);
       procSplash?.addEventListener("change", applyRender);
       procStriking?.addEventListener("change", applyRender);
       procAttack?.addEventListener("change", applyRender);
       procKill?.addEventListener("change", applyRender);
-      damageControls?.addEventListener("input", applyRender);
+      onSearchInput(damageControls, applyRender);
       damageControls?.addEventListener("change", applyRender);
 
       toggleAllBtn?.addEventListener("click", () => {
@@ -703,6 +707,21 @@
     }
 
     applyRender();
+
+    // Skill cards render after the browser's own #anchor scroll: redo it (header search links here).
+    if (skillsRoot && typeof location !== "undefined" && String(location.hash || "").length > 1) {
+      let anchor = location.hash.slice(1);
+      try {
+        anchor = decodeURIComponent(anchor);
+      } catch {
+        // keep the raw hash
+      }
+      const target = typeof document.getElementById === "function" ? document.getElementById(anchor) : null;
+      if (target) {
+        if ("open" in target) target.open = true;
+        if (typeof target.scrollIntoView === "function") target.scrollIntoView();
+      }
+    }
 
     if (typeof document.addEventListener === "function") {
       document.addEventListener("wiki:localechange", async (event) => {

@@ -8,16 +8,18 @@
   <p class="hero-copy">{{ locale_slot(t("recipes.raw_subtitle"), "recipes.raw_subtitle") }}</p>
 </section>
 
-<input id="recipes-search" class="search-input" type="search" aria-label="{{ locale_slot(t('recipes.raw_search_placeholder'), 'recipes.raw_search_aria') }}" placeholder="{{ locale_slot(t('recipes.raw_search_placeholder'), 'recipes.raw_search_placeholder') }}" style="margin-bottom:20px" />
+<div id="recipes-tabs"></div>
+<input id="recipes-search" class="search-input recipes-search" type="search" aria-label="{{ locale_slot(t('recipes.raw_search_placeholder'), 'recipes.raw_search_aria') }}" placeholder="{{ locale_slot(t('recipes.raw_search_placeholder'), 'recipes.raw_search_placeholder') }}" />
 <div
   id="recipes-root"
   data-recipes-url="{{ site_root }}{{ recipes_data_url|default('data/recipes.json') }}"
   data-recipes-strings-root="{{ asset_root|default(site_root) }}assets/locales/recipes/"
   data-recipes-page="raw"
+  data-recipes-hub="{{ site_root }}recipes/"
   data-new-label="{{ new_label|e }}"
 >
   <p class="muted">{{ locale_slot(t_or("recipes.loading", "Loading recipes..."), "recipes.loading") }}</p>
 </div>
 <script id="recipes-strings" type="application/json">{{ recipes_strings_json|default('{}')|safe }}</script>
 {% endblock %}
-{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/recipes.js?v=20261213-recipes1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/recipes.js?v=20261223-perf1" defer></script>{% endblock %}

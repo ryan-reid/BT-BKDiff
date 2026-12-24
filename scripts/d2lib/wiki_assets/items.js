@@ -2,6 +2,8 @@
    locale-neutral data/items.json, data/sets.json, and data/runewords.json +
    assets/locales/items/{locale}.json + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -13,6 +15,8 @@
     highlightComparison,
     comparisonCellContent,
     createStringsLoader: createCommonStringsLoader,
+    renderInPages,
+    canRenderInPages,
   } = globalThis.WikiCommon;
 
   const createStringsLoader = (stringsRoot) => createCommonStringsLoader(stringsRoot, "#items-strings");
@@ -284,7 +288,34 @@
 
   // ── Items Index Renderer ──────────────────────────────────────────────────
 
-  function renderItemsIndex(rootEl, payload, stringsMap, filters, oldLabel, newLabel) {
+  // Per strings map (one per locale): object -> { search, summary } with the search text
+  // normalized once, so typing in a search box doesn't rebuild it for every entry.
+  const searchCache = new WeakMap();
+  function cachedSearch(obj, stringsMap, buildText) {
+    const key = stringsMap && typeof stringsMap === "object" ? stringsMap : searchCache;
+    let byObj = searchCache.get(key);
+    if (!byObj) {
+      byObj = new WeakMap();
+      searchCache.set(key, byObj);
+    }
+    let info = byObj.get(obj);
+    if (!info) {
+      info = {};
+      info.search = normalizeText(buildText(info));
+      byObj.set(obj, info);
+    }
+    return info;
+  }
+
+  function itemSearchInfo(entry, stringsMap) {
+    return cachedSearch(entry, stringsMap, (info) => {
+      info.summary = itemSummaryText(entry, stringsMap);
+      return buildItemSearchText(entry, stringsMap, info.summary);
+    });
+  }
+
+  // renderOpts.pageSize: build and insert cards a page at a time (see WikiCommon.renderInPages).
+  function renderItemsIndex(rootEl, payload, stringsMap, filters, oldLabel, newLabel, renderOpts = {}) {
     const familiesData = (payload && payload.families) || {};
     const runeIcons = (payload && payload.rune_icons) || {};
     const assetRoot = assetRootPath();
@@ -299,6 +330,62 @@
       ["set", "items.family_heading.set", "Set Items"],
       ["runeword", "items.family_heading.runeword", "Runeword Items"],
     ];
+
+    function cardHtml(family, entry, summary) {
+      const title = resolveString(stringsMap, entry.name_key, entry.fallback_name || "");
+      const dropLabel = itemDropLabelText(entry);
+      const iconHtml = entry.icon_src
+        ? `<img class="set-th-icon" src="${escapeHtml(assetRoot + entry.icon_src)}" alt="${escapeHtml(title)}" width="30" height="40" loading="lazy" decoding="async">`
+        : "";
+
+      let runesHtml = "";
+      if (family === "runeword") {
+        const rCodes = entry.rune_codes && entry.rune_codes.length ? entry.rune_codes : [];
+        const rFallbacks = entry.rune_fallbacks || [];
+        const chips = (rCodes.length ? rCodes : rFallbacks).map((item, idx) => {
+          const code = rCodes.length ? item : "";
+          const rName = code
+            ? resolveString(stringsMap, `rune.full.${code}`, rFallbacks[idx] || code)
+            : item;
+          const rIcon = code ? (runeIcons[code] || "") : "";
+          const imgHtml = rIcon
+            ? `<img class="wiki-item-icon rune-chip-icon" src="${escapeHtml(assetRoot + rIcon)}" alt="${escapeHtml(rName)}" width="30" height="30" loading="lazy" decoding="async">`
+            : "";
+          return `<span class="rune-chip" style="min-width:44px" title="${escapeHtml(rName)}">${imgHtml}<span>${escapeHtml(rName || code)}</span></span>`;
+        }).join("");
+        if (chips) {
+          runesHtml = `<div class="rune-sequence" style="margin-top:6px;justify-content:flex-start;flex-wrap:wrap;gap:4px">${chips}</div>`;
+        }
+      }
+
+      const dropHtml = dropLabel
+        ? `<span class="item-drop-level">${escapeHtml(tUi("items.drop_label", "Drop {label}", { label: dropLabel }))}</span>`
+        : "";
+
+      const comp = entry.comparison || {};
+      const statsHtml = renderComparisonRowsHtml(comp.stat_rows, stringsMap, true);
+      const baseStatsHtml = renderBaseStatsHtml(entry.base_stats);
+      const propRows = comp.property_rows || [];
+      const propsSectionHtml = propRows.length
+        ? `<div class="sp-sep">${escapeHtml(tUi("common.properties", "Properties"))}</div>${renderPropertyRowsHtml(propRows, stringsMap, false)}`
+        : "";
+
+      return (
+        `<div class="base-item-card item-index-card" style="padding:0;overflow:hidden" data-family="${escapeHtml(family)}" data-status="${escapeHtml(entry.status || "unchanged")}">`
+        + `<div class="sp-head">${iconHtml}<div style="min-width:0;flex:1">`
+        + `<span class="set-th-name" style="color:var(--q-${escapeHtml(entry.card_quality || family)})">${escapeHtml(title)}</span>`
+        + `<span class="set-th-meta">${escapeHtml(summary)}</span>`
+        + runesHtml
+        + dropHtml
+        + `</div></div>`
+        + renderHistoryHtml(entry, newLabel)
+        + `<div class="sp-sub"><span>${escapeHtml(oldLabel)}</span><span>${escapeHtml(newLabel)}</span></div>`
+        + statsHtml
+        + baseStatsHtml
+        + propsSectionHtml
+        + `</div>`
+      );
+    }
 
     let totalVisible = 0;
     const sectionBlocks = [];
@@ -317,104 +404,52 @@
         const dropLevelOk = !activeDropLevel || Number(entry.drop_level || 0) >= activeDropLevel;
         if (!groupOk || !typeOk || !dropLevelOk) continue;
 
-        const summary = itemSummaryText(entry, stringsMap);
-        const searchText = buildItemSearchText(entry, stringsMap, summary);
-        if (normQuery && !normalizeText(searchText).includes(normQuery)) continue;
+        const { summary, search } = itemSearchInfo(entry, stringsMap);
+        if (normQuery && !search.includes(normQuery)) continue;
 
-        const title = resolveString(stringsMap, entry.name_key, entry.fallback_name || "");
-        const dropLabel = itemDropLabelText(entry);
-        const iconHtml = entry.icon_src
-          ? `<img class="set-th-icon" src="${escapeHtml(assetRoot + entry.icon_src)}" alt="${escapeHtml(title)}" width="30" height="40" loading="lazy" decoding="async">`
-          : "";
-
-        let runesHtml = "";
-        if (family === "runeword") {
-          const rCodes = entry.rune_codes && entry.rune_codes.length ? entry.rune_codes : [];
-          const rFallbacks = entry.rune_fallbacks || [];
-          const chips = (rCodes.length ? rCodes : rFallbacks).map((item, idx) => {
-            const code = rCodes.length ? item : "";
-            const rName = code
-              ? resolveString(stringsMap, `rune.full.${code}`, rFallbacks[idx] || code)
-              : item;
-            const rIcon = code ? (runeIcons[code] || "") : "";
-            const imgHtml = rIcon
-              ? `<img class="wiki-item-icon rune-chip-icon" src="${escapeHtml(assetRoot + rIcon)}" alt="${escapeHtml(rName)}" width="30" height="30" loading="lazy" decoding="async">`
-              : "";
-            return `<span class="rune-chip" style="min-width:44px" title="${escapeHtml(rName)}">${imgHtml}<span>${escapeHtml(rName || code)}</span></span>`;
-          }).join("");
-          if (chips) {
-            runesHtml = `<div class="rune-sequence" style="margin-top:6px;justify-content:flex-start;flex-wrap:wrap;gap:4px">${chips}</div>`;
-          }
-        }
-
-        const dropHtml = dropLabel
-          ? `<span class="item-drop-level">${escapeHtml(tUi("items.drop_label", "Drop {label}", { label: dropLabel }))}</span>`
-          : "";
-
-        const comp = entry.comparison || {};
-        const statsHtml = renderComparisonRowsHtml(comp.stat_rows, stringsMap, true);
-        const baseStatsHtml = renderBaseStatsHtml(entry.base_stats);
-        const propRows = comp.property_rows || [];
-        const propsSectionHtml = propRows.length
-          ? `<div class="sp-sep">${escapeHtml(tUi("common.properties", "Properties"))}</div>${renderPropertyRowsHtml(propRows, stringsMap, false)}`
-          : "";
-
-        visibleCards.push(
-          `<div class="base-item-card item-index-card" style="padding:0;overflow:hidden" data-family="${escapeHtml(family)}" data-status="${escapeHtml(entry.status || "unchanged")}">`
-          + `<div class="sp-head">${iconHtml}<div style="min-width:0;flex:1">`
-          + `<span class="set-th-name" style="color:var(--q-${escapeHtml(entry.card_quality || family)})">${escapeHtml(title)}</span>`
-          + `<span class="set-th-meta">${escapeHtml(summary)}</span>`
-          + runesHtml
-          + dropHtml
-          + `</div></div>`
-          + renderHistoryHtml(entry, newLabel)
-          + `<div class="sp-sub"><span>${escapeHtml(oldLabel)}</span><span>${escapeHtml(newLabel)}</span></div>`
-          + statsHtml
-          + baseStatsHtml
-          + propsSectionHtml
-          + `</div>`
-        );
+        visibleCards.push({ family, entry, summary });
       }
 
       if (!visibleCards.length) continue;
       totalVisible += visibleCards.length;
-      const heading = escapeHtml(tUi(headingKey, headingFallback));
-      sectionBlocks.push(
-        `<section class="item-family-section" data-section-family="${escapeHtml(family)}" style="display:grid;gap:12px">`
-        + `<div class="section-head"><h2>${heading}</h2></div>`
-        + `<div class="family-items-grid">${visibleCards.join("")}</div>`
-        + `</section>`
-      );
+      sectionBlocks.push({ family, heading: escapeHtml(tUi(headingKey, headingFallback)), cards: visibleCards });
     }
 
     if (!sectionBlocks.length) {
       rootEl.innerHTML = `<p class="muted">${escapeHtml(tUi("search.no_matching_entries", "No matching entries."))}</p>`;
+      return totalVisible;
+    }
+    const sectionHtml = (section, cardsHtml, hidden) => (
+      `<section class="item-family-section" data-section-family="${escapeHtml(section.family)}" style="display:grid;gap:12px"${hidden ? " hidden" : ""}>`
+      + `<div class="section-head"><h2>${section.heading}</h2></div>`
+      + `<div class="family-items-grid" data-slot="${escapeHtml(section.family)}">${cardsHtml}</div>`
+      + `</section>`
+    );
+    if (renderOpts.pageSize && canRenderInPages(rootEl)) {
+      const blocks = sectionBlocks.flatMap((section) => section.cards.map((card) => ({
+        slot: section.family,
+        render: () => cardHtml(card.family, card.entry, card.summary),
+      })));
+      renderInPages(rootEl, sectionBlocks.map((section) => sectionHtml(section, "", true)).join(""), blocks, {
+        pageSize: renderOpts.pageSize,
+        moreLabel: renderOpts.moreLabel,
+      });
     } else {
-      rootEl.innerHTML = sectionBlocks.join("");
+      rootEl.innerHTML = sectionBlocks
+        .map((section) => sectionHtml(section, section.cards.map((c) => cardHtml(c.family, c.entry, c.summary)).join(""), false))
+        .join("");
     }
     return totalVisible;
   }
 
   // ── Sets Index Renderer ───────────────────────────────────────────────────
 
-  function renderSetsIndex(rootEl, payload, stringsMap, query, oldLabel, newLabel) {
+  function renderSetsIndex(rootEl, payload, stringsMap, query, oldLabel, newLabel, renderOpts = {}) {
     const sets = Array.isArray(payload && payload.sets) ? payload.sets : [];
     const assetRoot = assetRootPath();
     const normQuery = normalizeText(query);
 
-    const setBlocks = [];
-    for (const setFam of sets) {
-      const setName = resolveString(stringsMap, setFam.name_key, setFam.fallback_name || setFam.id || "");
-      const members = Array.isArray(setFam.members) ? setFam.members : [];
-      const memberNames = members.map((m) => resolveString(stringsMap, m.name_key, m.fallback_name || ""));
-      const setSearchText = [
-        setName,
-        setFam.id || "",
-        ...memberNames,
-        ...members.map((m) => buildItemSearchText(m, stringsMap, "")),
-      ].join(" ");
-      if (normQuery && !normalizeText(setSearchText).includes(normQuery)) continue;
-
+    function setBlockHtml(setFam, setName, members) {
       const summary = tUi("sets.piece_summary", "A {count}-piece set.", {
         count: Number(setFam.member_count || members.length),
       });
@@ -481,8 +516,7 @@
           + `</table></div></div>`
         );
       }
-
-      setBlocks.push(
+    return (
         `<div id="${escapeHtml(setFam.anchor || "")}" class="set-block" data-status="${escapeHtml(setFam.status || "unchanged")}">`
         + `<div class="set-header">`
         + `<h2 class="set-name">${escapeHtml(setName)}</h2>`
@@ -491,13 +525,39 @@
         + `<div class="family-items-grid">${cardsHtml}</div>`
         + bonusesHtml
         + `</div>`
-      );
+    );
+    }
+
+    const setBlocks = [];
+    for (const setFam of sets) {
+      const setName = resolveString(stringsMap, setFam.name_key, setFam.fallback_name || setFam.id || "");
+      const members = Array.isArray(setFam.members) ? setFam.members : [];
+      const memberNames = members.map((m) => resolveString(stringsMap, m.name_key, m.fallback_name || ""));
+      if (normQuery) {
+        const { search } = cachedSearch(setFam, stringsMap, () => [
+          setName,
+          setFam.id || "",
+          ...memberNames,
+          ...members.map((m) => buildItemSearchText(m, stringsMap, "")),
+        ].join(" "));
+        if (!search.includes(normQuery)) continue;
+      }
+
+      setBlocks.push({ setFam, setName, members });
     }
 
     if (!setBlocks.length) {
       rootEl.innerHTML = `<p class="muted">${escapeHtml(tUi("search.no_matching_entries", "No matching entries."))}</p>`;
+    } else if (renderOpts.pageSize && canRenderInPages(rootEl)) {
+      const anchor = String(renderOpts.anchor || "");
+      renderInPages(rootEl, "", setBlocks.map((b) => ({ render: () => setBlockHtml(b.setFam, b.setName, b.members) })), {
+        pageSize: renderOpts.pageSize,
+        moreLabel: renderOpts.moreLabel,
+        // A link to one set (sets/#anchor) renders far enough to include it.
+        revealIndex: anchor ? setBlocks.findIndex((b) => String(b.setFam.anchor || "") === anchor) : -1,
+      });
     } else {
-      rootEl.innerHTML = setBlocks.join("");
+      rootEl.innerHTML = setBlocks.map((b) => setBlockHtml(b.setFam, b.setName, b.members)).join("");
     }
     return setBlocks.length;
   }
@@ -585,6 +645,14 @@
 
   // ── Initialization ────────────────────────────────────────────────────────
 
+  // Options for the progressive (paged) render path; the "Show more" label is translated.
+  function pagedRender(pageSize) {
+    return {
+      pageSize,
+      moreLabel: (left) => tUi("common.show_more", "Show more ({count} left)", { count: left }),
+    };
+  }
+
   async function initItems() {
     if (typeof document === "undefined") return;
     const itemsRoot = document.querySelector("#items-root");
@@ -604,6 +672,8 @@
     if (!dataUrl || typeof fetch !== "function") return;
 
     const loadLocaleStrings = createStringsLoader(stringsRoot);
+    // Start the strings pack download alongside the data (the loader dedupes the request).
+    loadLocaleStrings(activeLocaleCode());
     let payload = null;
     try {
       const resp = await fetch(dataUrl);
@@ -659,12 +729,13 @@
             families: getActiveFamilies(),
           },
           oldLabel,
-          newLabel
+          newLabel,
+          pagedRender(36)
         );
         if (resultCount) resultCount.textContent = String(visible);
       };
 
-      if (searchInput) searchInput.addEventListener("input", applyRender);
+      onSearchInput(searchInput, applyRender);
       familyCheckboxes.forEach((cb) => cb.addEventListener("change", applyRender));
       if (groupSelect) {
         groupSelect.addEventListener("change", () => {
@@ -690,10 +761,36 @@
     } else if (setsRoot) {
       const searchInput = document.querySelector("#sets-search");
       syncInitialSearch(searchInput);
-      applyRender = () => {
-        renderSetsIndex(setsRoot, payload, currentStrings, searchInput ? searchInput.value : "", oldLabel, newLabel);
+      // sets/#anchor (linked from item cards) must be rendered before it can be scrolled to.
+      const hashAnchor = () => {
+        const raw = typeof location !== "undefined" ? String(location.hash || "").slice(1) : "";
+        try {
+          return decodeURIComponent(raw);
+        } catch {
+          return raw;
+        }
       };
-      if (searchInput) searchInput.addEventListener("input", applyRender);
+      let pendingAnchor = hashAnchor();
+      applyRender = () => {
+        renderSetsIndex(setsRoot, payload, currentStrings, searchInput ? searchInput.value : "", oldLabel, newLabel, {
+          ...pagedRender(8),
+          anchor: pendingAnchor,
+        });
+        if (pendingAnchor) {
+          const target = document.getElementById(pendingAnchor);
+          if (target && typeof target.scrollIntoView === "function") target.scrollIntoView();
+          pendingAnchor = "";
+        }
+      };
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("hashchange", () => {
+          const anchor = hashAnchor();
+          if (!anchor || document.getElementById(anchor)) return;  // already rendered: the browser scrolls
+          pendingAnchor = anchor;
+          applyRender();
+        });
+      }
+      onSearchInput(searchInput, applyRender);
     } else if (rwRoot) {
       const searchInput = document.querySelector("#runewords-search");
       const prefixInput = document.querySelector("#runeword-prefix-filter");
@@ -759,7 +856,7 @@
       };
 
       [searchInput, prefixInput, baseSelect].filter(Boolean).forEach((ctrl) => {
-        ctrl.addEventListener("input", applyRender);
+        onSearchInput(ctrl, applyRender);
         ctrl.addEventListener("change", applyRender);
       });
       runeButtons.forEach((button) => {

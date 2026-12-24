@@ -22,9 +22,10 @@ from d2lib.services import CubeAnalyzerService, ReferenceAnalyzerService
 from d2lib.services.item_types import is_loot_filter_shorthand
 from d2lib.services.recipes import RecipePresentationBuilder
 from d2lib.wiki.affix_functions import (
-    AFFIX_FUNCTIONS_SLUG,
+    FUNCTION_VIEWS,
     affix_card_contexts,
     affix_function_groups,
+    insert_function_view_pages,
 )
 
 _MARKER_PREFIX = "\ue010"
@@ -38,7 +39,8 @@ class OverlayTemplateCatalog:
 
     templates: Dict[str, str] = field(default_factory=dict)
     atoms: Dict[str, Tuple[Any, ...]] = field(default_factory=dict)
-    affix_function_titles: Tuple[Tuple[str, str, str, str], ...] = ()
+    # (title key, base template, context template, detail, function-view slug)
+    affix_function_titles: Tuple[Tuple[str, str, str, str, str], ...] = ()
 
 
 class _TemplateRecorder:
@@ -363,7 +365,7 @@ class _TracingReferenceAnalyzerService(ReferenceAnalyzerService):
 def _extract_catalog(
     aligned_templates: Mapping[str, str],
     recorder: _TemplateRecorder,
-    affix_function_titles: Sequence[Tuple[str, str, str, str]] = (),
+    affix_function_titles: Sequence[Tuple[str, str, str, str, str]] = (),
 ) -> OverlayTemplateCatalog:
     templates: Dict[str, str] = {}
     used_ids: set[str] = set()
@@ -373,7 +375,7 @@ def _extract_catalog(
         templates[key] = tpl
         for atom_id in _MARKER_RE.findall(tpl):
             used_ids.add(atom_id)
-    for _, base_tpl, ctx_tpl, _ in affix_function_titles:
+    for _, base_tpl, ctx_tpl, _, _ in affix_function_titles:
         for atom_id in _MARKER_RE.findall(base_tpl):
             used_ids.add(atom_id)
         if ctx_tpl:
@@ -427,30 +429,24 @@ def record_references_templates(
     baseline = _TracingReferenceAnalyzerService(canon_retail, retail_resolver, recorder, "rt")
     pages = service.build_pages(table_names, baseline=baseline, skip_comparison_section_rows=False)
     coverage = service.build_coverage(pages, table_names, core_coverage_spec)
-    affixes = next(page for page in pages if page["slug"] == "affixes")
-    groups = affix_function_groups(service, canon_resolver=bk_resolver, include_title_meta=True)
-    canon_affix_func = next((p for p in canon_pages if p.get("slug") == AFFIX_FUNCTIONS_SLUG), None)
-    canon_title_by_anchor = {
-        str(s.get("anchor") or ""): str(s.get("title") or "")
-        for s in (canon_affix_func.get("sections", ()) if canon_affix_func else ())
-    }
-    affix_function_titles: List[Tuple[str, str, str, str]] = []
-    for g in groups:
-        base_title = str(g.pop("_base_title", ""))
-        ctx = str(g.pop("_context", ""))
-        detail = str(g.pop("_detail", ""))
-        canon_title = canon_title_by_anchor.get(str(g.get("anchor") or ""), "")
-        if canon_title:
-            affix_function_titles.append((_ref_key(canon_title), base_title, ctx, detail))
-    pages.insert(pages.index(affixes) + 1, {
-        "slug": AFFIX_FUNCTIONS_SLUG,
-        "title": "Affixes by Function",
-        "description": "Browse spawnable prefixes and suffixes by effect, sorted by roll range.",
-        "sections": groups,
-        "row_count": sum(len(group["rows"]) for group in groups),
-        "source_tables": affixes["source_tables"],
-        "search_text": "Affixes by Function effect prefix suffix affix level magicprefix magicsuffix",
-    })
+    affix_function_titles: List[Tuple[str, str, str, str, str]] = []
+    groups_by_view: Dict[str, List[Dict[str, Any]]] = {}
+    for view_slug in FUNCTION_VIEWS:
+        groups = affix_function_groups(service, canon_resolver=bk_resolver, include_title_meta=True, view_slug=view_slug)
+        canon_view = next((p for p in canon_pages if p.get("slug") == view_slug), None)
+        canon_title_by_anchor = {
+            str(s.get("anchor") or ""): str(s.get("title") or "")
+            for s in (canon_view.get("sections", ()) if canon_view else ())
+        }
+        for g in groups:
+            base_title = str(g.pop("_base_title", ""))
+            ctx = str(g.pop("_context", ""))
+            detail = str(g.pop("_detail", ""))
+            canon_title = canon_title_by_anchor.get(str(g.get("anchor") or ""), "")
+            if canon_title:
+                affix_function_titles.append((_ref_key(canon_title), base_title, ctx, detail, view_slug))
+        groups_by_view[view_slug] = groups
+    insert_function_view_pages(pages, groups_by_view)
     card_bundles: Dict[str, Dict[str, Any]] = {}
     for page in pages:
         comparison_sections = [s for s in page.get("sections", ()) if "comparison_rows" in s]
@@ -709,17 +705,19 @@ def resolve_overlay_templates(
                 _MARKER_RE.sub(_replace, base_tpl).strip(),
                 _MARKER_RE.sub(_replace, ctx_tpl).strip() if ctx_tpl else "",
                 detail,
+                view,
             )
-            for title_key, base_tpl, ctx_tpl, detail in catalog.affix_function_titles
+            for title_key, base_tpl, ctx_tpl, detail, view in catalog.affix_function_titles
         ]
-        title_counts = Counter(base for _, base, _, _ in resolved_bases)
-        unqualified_counts = Counter(base for _, base, ctx, _ in resolved_bases if not ctx)
-        for title_key, base, ctx, detail in resolved_bases:
+        # Titles are disambiguated within one function view, as affix_function_groups does.
+        title_counts = Counter((view, base) for _, base, _, _, view in resolved_bases)
+        unqualified_counts = Counter((view, base) for _, base, ctx, _, view in resolved_bases if not ctx)
+        for title_key, base, ctx, detail, view in resolved_bases:
             final_title = base
-            if title_counts[base] > 1:
+            if title_counts[view, base] > 1:
                 if ctx:
                     final_title = f"{base} {ctx}"
-                elif unqualified_counts[base] > 1:
+                elif unqualified_counts[view, base] > 1:
                     final_title = f"{base} ({detail})"
             if final_title:
                 resolved[title_key] = final_title

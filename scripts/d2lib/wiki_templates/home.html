@@ -21,7 +21,7 @@
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-armor"/></svg></span>
     <h3>{{ locale_slot(t("nav.items"), "home.portal.items_title") }}</h3>
     <p>{{ locale_slot(t("home.portal.items_desc"), "home.portal.items_desc") }}</p>
-    <span class="portal-count">{{ locale_slot(t("home.portal.items_count", count=item_counts.unique + item_counts.set), "home.portal.items_count") }}</span>
+    <span class="portal-count">{{ locale_slot(t("home.portal.items_count", count=total_items), "home.portal.items_count") }}</span>
   </a>
   <a class="portal" href="{{ site_root }}runewords/">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-rune"/></svg></span>
@@ -53,7 +53,13 @@
     <p>{{ locale_slot(t("home.portal.areas_desc"), "home.portal.areas_desc") }}</p>
     <span class="portal-count">{{ locale_slot(t("home.portal.areas_count", count=area_count), "home.portal.areas_count") }}</span>
   </a>
-  <a class="portal" href="{{ site_root }}classes/">
+  <a class="portal" href="{{ site_root }}bestiary/">
+    <span class="portal-icon"><svg aria-hidden="true"><use href="#i-skull"/></svg></span>
+    <h3>{{ locale_slot(t("nav.bestiary"), "home.portal.bestiary_title") }}</h3>
+    <p>{{ locale_slot(t("home.portal.bestiary_desc"), "home.portal.bestiary_desc") }}</p>
+    <span class="portal-count">{{ locale_slot(t("home.portal.bestiary_count", count=monster_count), "home.portal.bestiary_count") }}</span>
+  </a>
+  <a class="portal" href="{{ site_root }}{{ skills_href }}">
     <span class="portal-icon"><svg aria-hidden="true"><use href="#i-class"/></svg></span>
     <h3>{{ locale_slot(t("nav.skills"), "home.portal.skills_title") }}</h3>
     <p>{{ locale_slot(t("home.portal.skills_desc"), "home.portal.skills_desc") }}</p>

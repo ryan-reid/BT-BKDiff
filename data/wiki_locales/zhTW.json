@@ -890,5 +890,22 @@
   "skills.table.l20_soft10": "20級 +10 技能加成（滿協同）",
   "skills.table.cap": "上限",
   "skills.table.formula": "公式",
-  "skills.section.mechanics": "機制與說明"
+  "skills.section.mechanics": "機制與說明",
+  "recipes.tab.gifts": "節日禮物",
+  "recipes.th_rune": "符文",
+  "recipes.th_made_from": "合成來源",
+  "recipes.th_breaks_into": "分解為",
+  "recipes.th_gift": "禮物",
+  "recipes.th_contents": "內容",
+  "recipes.search_other_tabs": "此分頁中沒有符合項目。其他分頁中的符合項目：",
+  "nav.bestiary": "怪物圖鑑",
+  "home.portal.bestiary_desc": "各難度怪物屬性、地獄生命值與免疫。",
+  "home.portal.bestiary_count": "{count} 種怪物",
+  "drop_sources.item_group_label": "{type}（物品等級 {min}-{max}）",
+  "common.show_more": "顯示更多（剩餘 {count} 項）",
+  "nav.group.character": "角色",
+  "nav.group.world": "世界",
+  "search.recipes_for": "在配方中搜尋「{query}」",
+  "search.results_label": "搜尋結果",
+  "common.jump_to": "跳至"
 }

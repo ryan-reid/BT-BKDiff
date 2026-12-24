@@ -2,6 +2,8 @@
    locale-neutral data/misc.json and data/gems-runes.json + per-locale string
    maps + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -138,18 +140,13 @@
     }
 
     const cardsHtml = preparedGroups.map(({ group, title, summary, totalCount }) => {
-      const countText = escapeHtml(tUi("common.entries_count", "{count} entries", { count: totalCount }));
+      const countText = escapeHtml(String(totalCount));
       return `
-        <a class="guide-card" href="#${escapeHtml(group.anchor)}">
-          <span class="guide-card-kicker">${countText}</span>
-          <h2>${escapeHtml(title)}</h2>
-          <p>${escapeHtml(summary)}</p>
-        </a>
+        <a href="#${escapeHtml(group.anchor)}" title="${escapeHtml(summary)}">${escapeHtml(title)} <span class="jump-chip-count">${countText}</span></a>
       `;
     }).join("");
 
     const sectionsHtml = preparedGroups.map(({ group, title, summary, items, totalCount }) => {
-      const itemsCountText = escapeHtml(tUi("common.items_count", "{count} items", { count: totalCount }));
       const rowsHtml = items.map(({ member, name, desc, slotLines }) => {
         const iconHtml = member.icon_src
           ? `<img class="wiki-item-icon misc-item-icon" src="${escapeHtml(assetRoot + member.icon_src)}" alt="${escapeHtml(name)}" width="38" height="50" loading="lazy" decoding="async" />`
@@ -185,7 +182,6 @@
         <div id="${escapeHtml(group.anchor)}" class="misc-group-section">
           <div class="group-heading">
             <div>
-              <p class="group-kicker">${itemsCountText}</p>
               <h2 class="group-title">${escapeHtml(title)}</h2>
               <p class="group-summary">${escapeHtml(summary)}</p>
             </div>
@@ -211,7 +207,7 @@
       `;
     }).join("");
 
-    rootEl.innerHTML = `<div class="guide-card-grid">${cardsHtml}</div><div class="misc-groups">${sectionsHtml}</div>`;
+    rootEl.innerHTML = `${preparedGroups.length > 1 ? `<nav class="jump-chips" aria-label="${escapeHtml(tUi("common.jump_to", "Jump to"))}">${cardsHtml}</nav>` : ""}<div class="misc-groups">${sectionsHtml}</div>`;
   }
 
   function renderGemsRunes(rootEl, payload, stringsMap, query, oldLabel, newLabel) {
@@ -273,13 +269,9 @@
     }
 
     const cardsHtml = preparedGroups.map(({ group, title, summary, totalCount }) => {
-      const countText = escapeHtml(tUi("common.entries_count", "{count} entries", { count: totalCount }));
+      const countText = escapeHtml(String(totalCount));
       return `
-        <a class="guide-card" href="#${escapeHtml(group.anchor)}">
-          <span class="guide-card-kicker">${countText}</span>
-          <h2>${escapeHtml(title)}</h2>
-          <p>${escapeHtml(summary)}</p>
-        </a>
+        <a href="#${escapeHtml(group.anchor)}" title="${escapeHtml(summary)}">${escapeHtml(title)} <span class="jump-chip-count">${countText}</span></a>
       `;
     }).join("");
 
@@ -291,7 +283,6 @@
     )).join("");
 
     const sectionsHtml = preparedGroups.map(({ group, title, summary, cards, totalCount }) => {
-      const itemsCountText = escapeHtml(tUi("common.items_count", "{count} items", { count: totalCount }));
       const itemCardsHtml = cards.map(({ member, name, desc, statRows, socketRows }) => {
         const iconHtml = member.icon_src
           ? `<img class="set-th-icon" src="${escapeHtml(assetRoot + member.icon_src)}" alt="${escapeHtml(name)}" width="30" height="40" loading="lazy" decoding="async" />`
@@ -322,7 +313,6 @@
         <div id="${escapeHtml(group.anchor)}" class="misc-group-section">
           <div class="group-heading">
             <div>
-              <p class="group-kicker">${itemsCountText}</p>
               <h2 class="group-title">${escapeHtml(title)}</h2>
               <p class="group-summary">${escapeHtml(summary)}</p>
             </div>
@@ -336,7 +326,7 @@
       `;
     }).join("");
 
-    rootEl.innerHTML = `<div class="guide-card-grid">${cardsHtml}</div><div class="misc-groups">${sectionsHtml}</div>`;
+    rootEl.innerHTML = `${preparedGroups.length > 1 ? `<nav class="jump-chips" aria-label="${escapeHtml(tUi("common.jump_to", "Jump to"))}">${cardsHtml}</nav>` : ""}<div class="misc-groups">${sectionsHtml}</div>`;
   }
 
   async function initPage(kind) {
@@ -374,7 +364,7 @@
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);
       if (!dataPromise) {
-        dataPromise = fetch(dataUrl, { cache: "no-store" })
+        dataPromise = fetch(dataUrl, { cache: "no-cache" })
           .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`Failed to fetch ${dataUrl}`);
             return resp.json();
@@ -407,7 +397,7 @@
     }
 
     if (searchInput && typeof searchInput.addEventListener === "function") {
-      searchInput.addEventListener("input", paint);
+      onSearchInput(searchInput, paint);
       searchInput.addEventListener("search", paint);
     }
 

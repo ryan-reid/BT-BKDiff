@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% set _is_automagic = reference_slug == "automagic-by-function" %}
 {% set _gk = "references.group." ~ page.slug|replace("-", "_") %}
 {% set _page_title = t_or(_gk ~ ".title", page.title) %}
 {% set _page_desc = t_or(_gk ~ ".desc", page.description) %}
 
 {% block title %}{{ locale_slot(_page_title ~ " | " ~ new_label, "page.title") }}{% endblock %}
-{% block nav_references %} class="is-active"{% endblock %}
-{% block nav_affixes %} class="is-active" aria-current="page"{% endblock %}
+{% block nav_affixes %}{% if not _is_automagic %} class="is-active" aria-current="page"{% endif %}{% endblock %}
+{% block nav_automagic %}{% if _is_automagic %} class="is-active" aria-current="page"{% endif %}{% endblock %}
 {% block comparison_bar %}{% endblock %}
 
 {% block content %}
@@ -31,6 +32,7 @@
         <option value="all">{{ locale_slot(t("affixes.all_item_types"), "affixes.all_item_types") }}</option>
       </select>
     </label>
+    {% if not _is_automagic %}
     <label class="filter-select-wrap">
       <span>{{ locale_slot(t("affixes.affix_type"), "affixes.affix_type_label") }}</span>
       <select id="affix-kind-filter" class="filter-select" data-search-filter-control="affixKind" data-search-filter-param="affix">
@@ -39,6 +41,7 @@
         <option value="suffix">{{ locale_slot(t("affixes.suffixes"), "affixes.suffixes") }}</option>
       </select>
     </label>
+    {% endif %}
     <label class="facet">
       <input id="affix-rare-filter" type="checkbox" value="rare" data-search-filter-control="rollQuality" data-search-filter-param="rare">
       {{ locale_slot(t("affixes.can_roll_rare_items"), "affixes.can_roll_rare_items") }}
@@ -58,4 +61,4 @@
 </section>
 <script id="references-strings" type="application/json">{{ references_strings_json|default('{}')|safe }}</script>
 {% endblock %}
-{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/references.js?v=20261213-refs1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/references.js?v=20261224-nav1" defer></script>{% endblock %}

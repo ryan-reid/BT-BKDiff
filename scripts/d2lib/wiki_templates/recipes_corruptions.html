@@ -3,21 +3,23 @@
 {% block nav_recipes %} class="is-active"{% endblock %}
 {% block content %}
 <section class="hero">
-  <span class="hero-eyebrow"><a href="../">{{ locale_slot(t("recipes.heading"), "recipes.parent_heading") }}</a></span>
-  <h1>{{ locale_slot(t("recipes.corruptions_heading"), "recipes.corruptions_heading") }}</h1>
-  <p class="hero-copy">{{ locale_slot(t("recipes.corruptions_subtitle"), "recipes.corruptions_subtitle") }}</p>
+  <span class="hero-eyebrow">{{ locale_slot(t("recipes.eyebrow"), "recipes.eyebrow") }}</span>
+  <h1>{{ locale_slot(t("recipes.heading"), "recipes.heading") }}</h1>
+  <p class="hero-copy">{{ locale_slot(t("recipes.subtitle"), "recipes.subtitle") }}</p>
 </section>
 
-<input id="recipes-search" class="search-input" type="search" aria-label="{{ locale_slot(t('recipes.corruptions_search_placeholder'), 'recipes.corruptions_search_aria') }}" placeholder="{{ locale_slot(t('recipes.corruptions_search_placeholder'), 'recipes.corruptions_search_placeholder') }}" style="margin-bottom:20px" />
+<input id="recipes-search" class="search-input recipes-search" type="search" aria-label="{{ locale_slot(t('recipes.all_search_placeholder'), 'recipes.all_search_aria') }}" placeholder="{{ locale_slot(t('recipes.all_search_placeholder'), 'recipes.all_search_placeholder') }}" />
 <div
   id="recipes-root"
   data-recipes-url="{{ site_root }}{{ recipes_data_url|default('data/recipes.json') }}"
   data-recipes-strings-root="{{ asset_root|default(site_root) }}assets/locales/recipes/"
   data-recipes-page="corruptions"
+  data-recipes-hub="{{ site_root }}recipes/"
+  data-recipes-raw-href="{{ site_root }}recipes/raw/"
   data-new-label="{{ new_label|e }}"
 >
   <p class="muted">{{ locale_slot(t_or("recipes.loading", "Loading recipes..."), "recipes.loading") }}</p>
 </div>
 <script id="recipes-strings" type="application/json">{{ recipes_strings_json|default('{}')|safe }}</script>
 {% endblock %}
-{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/recipes.js?v=20261213-recipes1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/recipes.js?v=20261223-perf1" defer></script>{% endblock %}

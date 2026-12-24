@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from d2lib.data.drops import load_drops_tables, resolve_drops_strings
-from d2lib.domain.drops import analyze_drop_sources, analyze_drop_weights
+from d2lib.domain.drops import TreasureClassEntry, analyze_drop_sources, analyze_drop_weights, parse_item_group_token
 from d2lib.repository import strip_d2_formatting
 from d2lib.wiki.generator import WikiContentBuilder
 from d2lib.wiki.locale_slots import SlottedPage
@@ -218,6 +218,23 @@ class TestDropsSlice(unittest.TestCase):
             wikitext = MediaWikiRenderer().render_page(drops_page, empty_wiki_site("Retail", "BKDiablo", locale="koKR"))
             self.assertIn("천둥 망치", wikitext)
             self.assertIn("해골 분쇄기 (75.0%)", wikitext)
+
+
+class TestItemGroupTokens(unittest.TestCase):
+    def test_parse_item_group_token(self):
+        self.assertEqual(("bow", 45), parse_item_group_token("bow45"))
+        self.assertEqual(("weap", 3), parse_item_group_token("weap3"))
+        self.assertEqual(("armo", 87), parse_item_group_token("armo87"))
+        # Not a multiple of 3, not a type+level shape, or a treasure class name.
+        self.assertEqual(("", 0), parse_item_group_token("bow44"))
+        self.assertEqual(("", 0), parse_item_group_token("gld"))
+        self.assertEqual(("", 0), parse_item_group_token("Andariel Essence (H)"))
+
+    def test_token_fields_only_serialized_for_item_groups(self):
+        base = dict(slot=1, raw="x", code="x", kind="token", label_key="x", prob="1", modifiers="", source_kind="token")
+        self.assertNotIn("token_type", TreasureClassEntry(**base).to_dict())
+        token = TreasureClassEntry(**{**base, "token_type": "bow", "token_level": 45}).to_dict()
+        self.assertEqual(("bow", 45), (token["token_type"], token["token_level"]))
 
 
 if __name__ == "__main__":

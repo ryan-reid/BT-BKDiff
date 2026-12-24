@@ -1,6 +1,8 @@
 /* Client-side Presentation renderer for Mercenaries: consumes locale-neutral
    data/mercenaries.json + per-locale string maps + WikiI18n UI labels. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -443,7 +445,7 @@
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);
       if (!dataPromise) {
-        dataPromise = fetch(dataUrl, { cache: "no-store" })
+        dataPromise = fetch(dataUrl, { cache: "no-cache" })
           .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`Failed to fetch ${dataUrl}`);
             return resp.json();
@@ -494,7 +496,7 @@
     }
 
     if (searchInput && typeof searchInput.addEventListener === "function") {
-      searchInput.addEventListener("input", paint);
+      onSearchInput(searchInput, paint);
       searchInput.addEventListener("search", paint);
     }
 

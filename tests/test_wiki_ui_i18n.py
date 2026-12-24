@@ -327,5 +327,31 @@ class TestWikiUII18n(unittest.TestCase):
             self.assertEqual("테스트 고유", ko_items_pack["Test Unique"])
 
 
+class TestJsUiKeysRegistered(unittest.TestCase):
+    """Keys the browser JS looks up must be shipped in the runtime UI pack (JS_UI_KEYS)."""
+
+    # tUi("ns.key", ...) calls (any quote style) and label arrays such as
+    # ["ns.key", "English fallback"] or ["id", "ns.key", "English fallback"].
+    _KEY = r"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"
+    _CALL_RE = re.compile(r"tUi\(\s*[\"'`]" + _KEY + r"[\"'`]")
+    _PAIR_RE = re.compile(r"[\[,]\s*[\"']" + _KEY + r"[\"']\s*,\s*[\"']")
+
+    def test_every_js_ui_key_is_registered_and_translated(self):
+        from d2lib.wiki.i18n import JS_UI_KEYS
+
+        assets = Path(__file__).resolve().parents[1] / "scripts" / "d2lib" / "wiki_assets"
+        used: Dict[str, str] = {}
+        for path in sorted(assets.glob("*.js")):
+            text = path.read_text(encoding="utf-8")
+            for key in self._CALL_RE.findall(text) + self._PAIR_RE.findall(text):
+                used.setdefault(key, path.name)
+        en = json.loads(Path(DEFAULT_LOCALES_DIR, "enUS.json").read_text(encoding="utf-8"))
+        unregistered = sorted(f"{key} ({src})" for key, src in used.items() if key not in set(JS_UI_KEYS))
+        untranslated = sorted(f"{key} ({src})" for key, src in used.items() if key not in en)
+        # Unregistered keys silently fall back to English in every locale.
+        self.assertEqual([], unregistered)
+        self.assertEqual([], untranslated)
+
+
 if __name__ == "__main__":
     unittest.main()

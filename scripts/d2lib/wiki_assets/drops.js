@@ -2,6 +2,8 @@
    consumes locale-neutral data/drop-weights.json and data/drop-sources.json +
    per-locale string maps + WikiI18n. */
 (() => {
+  const onSearchInput = (globalThis.WikiCommon && globalThis.WikiCommon.onSearchInput)
+    || ((el, handler) => { if (el) el.addEventListener("input", handler); });
   const {
     escapeHtml,
     normalizeText,
@@ -11,6 +13,10 @@
     defaultLocaleCode,
     resolveString,
     createStringsLoader: createCommonStringsLoader,
+    columnLabels,
+    labelledCell,
+    renderInPages,
+    canRenderInPages,
   } = globalThis.WikiCommon;
 
   const readInlineStrings = () => readInlineJson("#drops-strings");
@@ -128,15 +134,32 @@
     }).join("");
   }
 
-  function renderSources(tbodyEl, payload, stringsMap, query) {
+  // "bow45" -> "Bow (item level 43-45)"; null when the entry isn't an item-group token or its
+  // item type has no name, so the caller falls back to the raw code.
+  function itemGroupLabel(entry, stringsMap) {
+    if (!entry || !entry.token_type) return null;
+    const typeName = stringsMap ? stringsMap[`itype.${entry.token_type}`] : "";
+    if (!typeName) return null;
+    const max = Number(entry.token_level) || 0;
+    return tUi("drop_sources.item_group_label", "{type} (item level {min}-{max})", {
+      type: typeName,
+      min: Math.max(1, max - 2),
+      max,
+    });
+  }
+
+  function renderSources(tbodyEl, payload, stringsMap, query, renderOpts = {}) {
     const rows = Array.isArray(payload && payload.rows) ? payload.rows : [];
     const normQuery = normalizeText(query);
 
     const prepared = [];
     for (const row of rows) {
       const entries = (row.entries || []).map((entry) => {
-        const label = resolveString(stringsMap, entry.label_key, entry.code || entry.label_key);
-        const sourceLabel = entry.source_kind === "unique" || entry.source_kind === "set"
+        const label = itemGroupLabel(entry, stringsMap)
+          || resolveString(stringsMap, entry.label_key, entry.code || entry.label_key);
+        const sourceLabel = entry.token_type && label !== entry.code
+          ? entry.code
+          : entry.source_kind === "unique" || entry.source_kind === "set"
           ? tUi(`quality.${entry.source_kind}`, SOURCE_KIND_LABELS[entry.source_kind] || entry.source_kind)
           : (SOURCE_KIND_LABELS[entry.source_kind] || entry.source_kind || entry.kind);
         return { entry, label, sourceLabel };
@@ -174,7 +197,9 @@
       return;
     }
 
-    tbodyEl.innerHTML = prepared.map(({ row, entries, sources }) => {
+    const labels = columnLabels(tbodyEl);
+    const td = (i) => labelledCell(labels, i);
+    const rowHtml = ({ row, entries, sources }) => {
       const metaParts = [];
       if (row.group) metaParts.push(escapeHtml(tUi("drop_sources.group_prefix", "Group {group}", { group: row.group })));
       if (row.level) metaParts.push(escapeHtml(tUi("drop_sources.level_prefix", "Level {level}", { level: row.level })));
@@ -227,13 +252,23 @@
 
       return (
         `<tr>`
-          + `<td><strong>${escapeHtml(row.name)}</strong>${metaHtml}</td>`
-          + `<td>${ruleChips.join("")}</td>`
-          + `<td>${entriesHtml}</td>`
-          + `<td>${sourcesHtml}</td>`
+          + `${td(0)}<strong>${escapeHtml(row.name)}</strong>${metaHtml}</td>`
+          + `${td(1)}${ruleChips.join("")}</td>`
+          + `${td(2)}${entriesHtml}</td>`
+          + `${td(3)}${sourcesHtml}</td>`
           + `</tr>`
       );
-    }).join("");
+    };
+    // 1,600+ treasure classes: build and insert rows a page at a time on the real page.
+    if (renderOpts.pageSize && canRenderInPages(tbodyEl)) {
+      renderInPages(tbodyEl, "", prepared.map((item) => ({ render: () => rowHtml(item) })), {
+        pageSize: renderOpts.pageSize,
+        moreLabel: renderOpts.moreLabel,
+        rowColspan: 4,
+      });
+    } else {
+      tbodyEl.innerHTML = prepared.map(rowHtml).join("");
+    }
   }
 
   async function initWeights() {
@@ -265,7 +300,7 @@
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);
       if (!dataPromise) {
-        dataPromise = fetch(dataUrl, { cache: "no-store" })
+        dataPromise = fetch(dataUrl, { cache: "no-cache" })
           .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`Failed to fetch ${dataUrl}`);
             return resp.json();
@@ -293,7 +328,7 @@
     }
 
     if (searchInput && typeof searchInput.addEventListener === "function") {
-      searchInput.addEventListener("input", paint);
+      onSearchInput(searchInput, paint);
       searchInput.addEventListener("search", paint);
     }
 
@@ -353,7 +388,7 @@
     function ensureData() {
       if (cachedData) return Promise.resolve(cachedData);
       if (!dataPromise) {
-        dataPromise = fetch(dataUrl, { cache: "no-store" })
+        dataPromise = fetch(dataUrl, { cache: "no-cache" })
           .then((resp) => {
             if (!resp || !resp.ok) throw new Error(`Failed to fetch ${dataUrl}`);
             return resp.json();
@@ -368,7 +403,10 @@
 
     function paint() {
       if (!cachedData) return;
-      renderSources(tbody, cachedData, activeStrings, searchInput ? searchInput.value : "");
+      renderSources(tbody, cachedData, activeStrings, searchInput ? searchInput.value : "", {
+        pageSize: 60,
+        moreLabel: (left) => tUi("common.show_more", "Show more ({count} left)", { count: left }),
+      });
     }
 
     async function refreshForLocale(locale) {
@@ -381,7 +419,7 @@
     }
 
     if (searchInput && typeof searchInput.addEventListener === "function") {
-      searchInput.addEventListener("input", paint);
+      onSearchInput(searchInput, paint);
       searchInput.addEventListener("search", paint);
     }
 

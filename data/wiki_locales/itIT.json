@@ -890,5 +890,22 @@
   "skills.table.l20_soft10": "L20 +10 extra (Sin. max)",
   "skills.table.cap": "Limite",
   "skills.table.formula": "Formula",
-  "skills.section.mechanics": "Meccaniche e note"
+  "skills.section.mechanics": "Meccaniche e note",
+  "recipes.tab.gifts": "Regali delle feste",
+  "recipes.th_rune": "Runa",
+  "recipes.th_made_from": "Si ottiene da",
+  "recipes.th_breaks_into": "Si scompone in",
+  "recipes.th_gift": "Regalo",
+  "recipes.th_contents": "Contenuto",
+  "recipes.search_other_tabs": "Nessun risultato in questa scheda. Risultati in altre schede:",
+  "nav.bestiary": "Bestiario",
+  "home.portal.bestiary_desc": "Statistiche dei mostri per difficoltà, vita in Inferno e immunità.",
+  "home.portal.bestiary_count": "{count} mostri",
+  "drop_sources.item_group_label": "{type} (livello oggetto {min}-{max})",
+  "common.show_more": "Mostra altri ({count} rimanenti)",
+  "nav.group.character": "Personaggio",
+  "nav.group.world": "Mondo",
+  "search.recipes_for": "Cerca “{query}” nelle ricette",
+  "search.results_label": "Risultati della ricerca",
+  "common.jump_to": "Vai a"
 }

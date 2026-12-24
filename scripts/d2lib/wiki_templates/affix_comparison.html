@@ -10,7 +10,7 @@
   <span class="hero-eyebrow">{{ locale_slot(t("items.eyebrow"), "affixes.eyebrow") }}</span>
   <h1>{{ locale_slot(_page_title, "affixes.cards_heading") }}</h1>
   <p class="hero-copy">{{ locale_slot(_page_desc, "affixes.cards_subtitle") }}</p>
-  {% if _slug == "affixes" %}
+  {% if _slug in ("affixes", "automagic") %}
   {% include "affix_view_toggle.html" %}
   {% endif %}
 </section>

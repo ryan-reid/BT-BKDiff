@@ -127,6 +127,9 @@ jobs:
           Path("output/wiki/source-revisions.json").write_text(json.dumps(revisions) + "\n", encoding="utf-8")
           PY
 
+      - name: Leave audit-only data out of the deployed site
+        run: python scripts/cli/prune_published_wiki.py output/wiki
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 

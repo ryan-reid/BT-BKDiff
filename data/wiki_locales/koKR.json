@@ -890,5 +890,22 @@
   "skills.table.l20_soft10": "20레벨 +10 추가 (시너지 최대)",
   "skills.table.cap": "상한",
   "skills.table.formula": "계산식",
-  "skills.section.mechanics": "메커니즘 및 참고"
+  "skills.section.mechanics": "메커니즘 및 참고",
+  "recipes.tab.gifts": "명절 선물",
+  "recipes.th_rune": "룬",
+  "recipes.th_made_from": "제작 재료",
+  "recipes.th_breaks_into": "분해 결과",
+  "recipes.th_gift": "선물",
+  "recipes.th_contents": "내용물",
+  "recipes.search_other_tabs": "이 탭에 일치하는 항목이 없습니다. 다른 탭의 일치 항목:",
+  "nav.bestiary": "몬스터 도감",
+  "home.portal.bestiary_desc": "난이도별 몬스터 능력치, 지옥 생명력, 면역.",
+  "home.portal.bestiary_count": "몬스터 {count}종",
+  "drop_sources.item_group_label": "{type} (아이템 레벨 {min}-{max})",
+  "common.show_more": "더 보기 ({count}개 남음)",
+  "nav.group.character": "캐릭터",
+  "nav.group.world": "월드",
+  "search.recipes_for": "레시피에서 “{query}” 검색",
+  "search.results_label": "검색 결과",
+  "common.jump_to": "바로 가기"
 }

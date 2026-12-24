@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scr
 from d2lib.repository import strip_d2_formatting
 from d2lib.services.references import ReferenceAnalyzerService
 from d2lib.services.resolver import PropertyResolverService
-from d2lib.wiki.affix_functions import affix_function_groups
+from d2lib.wiki.affix_functions import AUTOMAGIC_FUNCTIONS_SLUG, affix_function_groups
 from d2lib.wiki.comparison import affix_card_contexts
 from d2lib.wiki.generator import WikiContentBuilder
 
@@ -85,6 +85,21 @@ class TestAffixFunctions(unittest.TestCase):
         comparison = next(page for page in pages if page["slug"] == "affixes")["sections"][0]["comparison_rows"][0]
         self.assertEqual("Unchanged", comparison["status"])
         self.assertEqual(("+2-5 to Strength",), comparison["old"][0]["properties"])
+
+    def test_automagic_function_view_groups_automagic_rows_without_kind(self):
+        repo = Repository({
+            "magicprefix": [affix("Prefixed", ("str", 1, 2, ""))],
+            "automagic": [affix("Auto One", ("str", 3, 4, ""), level="5"), affix("Auto Two", ("str", 6, 9, ""), level="20")],
+            "properties": [{"code": "str", "func1": "1", "stat1": "strength", "*Tooltip": "+# to Strength"}],
+        })
+        groups = affix_function_groups(ReferenceAnalyzerService(repo), view_slug=AUTOMAGIC_FUNCTIONS_SLUG)
+        self.assertEqual(1, len(groups))
+        self.assertTrue(groups[0]["anchor"].startswith("automagic-function-"))
+        self.assertEqual(["Auto One", "Auto Two"], [row["name"] for row in groups[0]["rows"]])
+        self.assertEqual({""}, {row["kind"] for row in groups[0]["rows"]})
+        # The affix view is unchanged and never picks up automagic rows.
+        affix_rows = [row["name"] for group in affix_function_groups(ReferenceAnalyzerService(repo)) for row in group["rows"]]
+        self.assertEqual(["Prefixed"], affix_rows)
 
     def test_unknown_numbered_properties_keep_distinct_names_and_groups(self):
         groups = groups_for([

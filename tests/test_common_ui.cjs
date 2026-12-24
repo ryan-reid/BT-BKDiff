@@ -102,3 +102,110 @@ test("WikiCommon createStringsLoader caches inline bootstrap and fetched locale 
   assert.deepEqual(JSON.parse(JSON.stringify(a)), { key1: "Un" });
   assert.deepEqual(JSON.parse(JSON.stringify(b)), { key1: "Un" });
 });
+
+test("WikiCommon onSearchInput debounces text/search fields but not selects", () => {
+  const timers = [];
+  const common = loadCommon({
+    setTimeout: (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length - 1; },
+    clearTimeout: (id) => { if (timers[id]) timers[id].live = false; },
+  });
+  const field = (type) => {
+    const el = { type, listeners: [], addEventListener(name, fn) { this.listeners.push([name, fn]); } };
+    el.fire = () => el.listeners.forEach(([, fn]) => fn({ type: "input" }));
+    return el;
+  };
+  const runDue = () => timers.filter((t) => t.live).forEach((t) => { t.live = false; t.fn(); });
+
+  let searches = 0;
+  const search = field("search");
+  common.onSearchInput(search, () => { searches += 1; });
+  search.fire(); search.fire(); search.fire();
+  assert.equal(searches, 0, "nothing runs while typing");
+  runDue();
+  assert.equal(searches, 1, "one render after typing pauses");
+  assert.equal(timers[0].ms, 150);
+
+  let selects = 0;
+  const select = field("select-one");
+  common.onSearchInput(select, () => { selects += 1; });
+  select.fire();
+  assert.equal(selects, 1, "selects stay immediate");
+
+  common.onSearchInput(null, () => {});  // missing elements are ignored
+});
+
+test("WikiCommon columnLabels/labelledCell copy header text onto cells for phone cards", () => {
+  const common = loadCommon();
+  const heads = [{ textContent: " Monster " }, { textContent: 'HP "Hell"' }];
+  const table = { querySelectorAll: (sel) => (sel === "thead th" ? heads : []) };
+  const tbody = { closest: (sel) => (sel === "table" ? table : null) };
+  const labels = common.columnLabels(tbody);
+  assert.deepEqual(Array.from(labels), ["Monster", 'HP "Hell"']);
+  assert.equal(common.labelledCell(labels, 0, "name-cell"), '<td class="name-cell" data-label="Monster">');
+  assert.equal(common.labelledCell(labels, 1), '<td data-label="HP &quot;Hell&quot;">');
+  assert.equal(common.labelledCell(labels, 5), "<td>", "no label past the header");
+  assert.deepEqual(Array.from(common.columnLabels({})), [], "detached elements give no labels");
+});
+
+test("WikiCommon renderInPages builds blocks a page at a time and reveals linked blocks", () => {
+  const common = loadCommon();
+  const inserted = [];
+  const section = { hidden: true };
+  const button = { textContent: "", handlers: [], addEventListener(_, fn) { this.handlers.push(fn); } };
+  const more = {
+    hidden: false,
+    querySelector: () => button,
+    insertAdjacentHTML: (pos, html) => inserted.push(["root", html]),
+  };
+  const slot = {
+    insertAdjacentHTML: (pos, html) => inserted.push(["slot", html]),
+    closest: (sel) => (sel === "[hidden]" && section.hidden ? section : null),
+  };
+  const root = {
+    innerHTML: "",
+    querySelector: (sel) => (sel === "[data-wiki-more]" ? more : sel === '[data-slot="a"]' ? slot : null),
+  };
+  let built = 0;
+  const block = (name, slotName) => ({ slot: slotName, render: () => { built += 1; return `<${name}>`; } });
+  const blocks = [block("1", "a"), block("2", "a"), block("3"), block("4"), block("5")];
+
+  common.renderInPages(root, "<shell>", blocks, { pageSize: 2, moreLabel: (left) => `more:${left}` });
+  assert.match(root.innerHTML, /^<shell><div class="wiki-more"/);
+  assert.equal(built, 2, "only the first page is built");
+  assert.deepEqual(inserted, [["slot", "<1><2>"]], "consecutive blocks for one slot go in one insert");
+  assert.equal(section.hidden, false, "a slot's hidden section is revealed when it gets blocks");
+  assert.equal(button.textContent, "more:3");
+
+  button.handlers[0]();
+  assert.equal(built, 4);
+  assert.deepEqual(inserted[1], ["root", "<3><4>"], "unslotted blocks go before the sentinel");
+
+  button.handlers[0]();
+  assert.equal(built, 5);
+  assert.equal(more.hidden, true, "sentinel hides when everything is shown");
+
+  built = 0;
+  common.renderInPages(root, "", blocks, { pageSize: 2, revealIndex: 4 });
+  assert.equal(built, 5, "revealIndex renders through the linked block");
+});
+
+test("WikiCommon createStringsLoader fetches the default locale when the page embeds an empty pack", async () => {
+  const urls = [];
+  const common = loadCommon({
+    document: {
+      body: { dataset: { locale: "enUS" } },
+      querySelector(sel) {
+        return sel === "#references-strings" ? { textContent: "{}" } : null;
+      },
+    },
+    fetch: async (url) => {
+      urls.push(url);
+      return { ok: true, json: async () => ({ "ref:1": "Act 5" }) };
+    },
+  });
+  const loader = common.createStringsLoader("assets/locales/references/", "#references-strings");
+  const [a, b] = await Promise.all([loader("enUS"), loader("enUS")]);
+  assert.deepEqual(urls, ["assets/locales/references/enUS.json"], "one request, shared by concurrent callers");
+  assert.equal(a["ref:1"], "Act 5");
+  assert.equal(b, a);
+});

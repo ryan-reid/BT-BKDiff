@@ -85,3 +85,26 @@ test('baseline switch preserves ?lang query parameter across wiki:localechange',
   assert.equal(target.searchParams.get('q'), 'Enigma');
   assert.equal(target.hash, '#enigma');
 });
+
+test('header search ranks exact, prefix, word-start, then substring matches and builds links', () => {
+  const location = {search: '?lang=koKR', hash: '', href: 'https://example.com/wiki/items/'};
+  const context = {
+    document: {readyState: 'loading', addEventListener() {}, querySelectorAll: () => [], querySelector: () => null},
+    window: {location},
+    URL,
+    URLSearchParams,
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../scripts/d2lib/wiki_assets/site.js'), 'utf8'), context);
+  const entry = (name, url = 'items/?q=') => ({name, norm: name.toLowerCase(), kind: 'unique', url});
+  const entries = [entry('Baalbane'), entry("Ars Tor'Baalos"), entry('Baal'), entry("Baal's Eye"), entry('Lord Baal Shard')];
+  const ranked = [...context.rankSearchEntries(entries, 'baal', 10)].map((e) => e.name);
+  assert.deepEqual(ranked, ['Baal', 'Baalbane', "Baal's Eye", "Ars Tor'Baalos", 'Lord Baal Shard']);
+  assert.equal(context.rankSearchEntries(entries, 'baal', 2).length, 2);
+
+  const href = context.searchEntryHref(entry("Baal's Eye", 'misc/?q='), '../');
+  assert.equal(new URL(href).pathname, '/wiki/misc/');
+  assert.equal(new URL(href).searchParams.get('q'), "Baal's Eye");
+  assert.equal(new URL(href).searchParams.get('lang'), 'koKR');
+  assert.equal(context.searchEntryHref(entry('Frozen Orb', 'classes/sorceress/#frozen-orb'), '../'),
+    'https://example.com/wiki/classes/sorceress/?lang=koKR#frozen-orb');
+});

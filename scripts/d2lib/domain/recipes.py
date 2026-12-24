@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha1
+import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from d2lib.data.recipes import RecipesTablesRecord
@@ -88,6 +89,24 @@ class RecipesReport:
             "all": self.all_recipes,
             "raw": self.raw,
         }
+
+
+_BULLET = "\u2022"
+
+
+def clean_recipe_display_text(text: str) -> str:
+    """Strip BK's loot-filter bullet markers ("•••Ber Rune (30)•••") and doubled spaces."""
+    value = str(text or "")
+    if _BULLET not in value and "  " not in value:
+        return value
+    value = value.replace(_BULLET, "")
+    value = re.sub(r"[ \t]{2,}", " ", value)
+    return re.sub(r"\(\s+", "(", value).strip()
+
+
+def clean_recipe_strings(strings: Mapping[str, str]) -> Dict[str, str]:
+    """Apply :func:`clean_recipe_display_text` to every value of a recipe strings pack."""
+    return {key: clean_recipe_display_text(value) for key, value in strings.items()}
 
 
 def _rec_key(canonical_text: str) -> str:

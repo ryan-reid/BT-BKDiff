@@ -220,10 +220,9 @@ test("WikiRecipes renders overview, crafting, corruptions, pierce, and raw views
     "r:ring": "Rings",
   };
 
+  // The hub ("overview") now opens on the Crafting tab.
   const overviewHtml = h.window.WikiRecipes.renderRecipesView("overview", sample, strings);
-  assert.match(overviewHtml, /stat-grid/);
-  assert.match(overviewHtml, /guide-card-grid/);
-  assert.match(overviewHtml, />12</);
+  assert.match(overviewHtml, /recipe-matrix/);
 
   const craftHtml = h.window.WikiRecipes.renderRecipesView("crafting", sample, strings, { filter: "all", query: "" });
   assert.match(craftHtml, /recipe-matrix/);
@@ -242,6 +241,63 @@ test("WikiRecipes renders overview, crafting, corruptions, pierce, and raw views
 
   const rawHtml = h.window.WikiRecipes.renderRecipesView("raw", sample, strings, { filter: "all", query: "" }, "BKDiablo");
   assert.match(rawHtml, /<code>helm<\/code>/);
+});
+
+test("renderRecipesApp shows tabs with entry counts, cross-tab search hints, runes and gifts", () => {
+  const h = makeHarness(recipesScript);
+  const data = {
+    crafting: {
+      filters: [],
+      sections: [{ id: "classic-blood", filter_tags: "blood", title_key: "s:cb", rows: [
+        { item_type_key: "s:helm", variants: [{ variant_key: "s:std", ingredients_keys: ["s:tal"], fixed_properties_keys: [], output_key: "s:out" }] },
+      ] }],
+    },
+    materials: {
+      sections: [
+        { id: "holiday-gifts", title_key: "s:gifts", rows: [{ variant_key: "s:g1", description_key: "s:gd", ingredients_keys: ["s:gift"], results_keys: ["s:el"], generated_title: true }] },
+        { id: "quests", title_key: "s:q", rows: [{ description_key: "s:qd", ingredients_keys: ["s:organ"], results_keys: ["s:portal"], generated_title: true }] },
+      ],
+      rune_table: [
+        { code: "r02", label_key: "s:eld", made_from: [{ ingredients_keys: ["s:el3"], results_keys: ["s:eld"] }], breaks_into: [{ ingredients_keys: ["s:eld1", "s:gem"], results_keys: ["s:el"] }] },
+      ],
+    },
+  };
+  const strings = {
+    "s:cb": "Classic Blood", "s:helm": "Helm", "s:std": "standard", "s:tal": "Tal Rune", "s:out": "Crafted Helm",
+    "s:gifts": "Holiday Gifts", "s:g1": "Gift #1", "s:gd": "Holiday Gift - Gift #1 -> El Rune", "s:gift": "Holiday Gift", "s:el": "El Rune (1)",
+    "s:q": "Quests", "s:qd": "Organ -> Portal", "s:organ": "Organ (Qty: 3)", "s:portal": "Pandemonium Finale Portal",
+    "s:eld": "Eld Rune (2)", "s:el3": "El Rune (1) (Qty: 3)", "s:eld1": "Eld Rune (2) (Qty: 1)", "s:gem": "Standard Gem",
+  };
+  const app = h.window.WikiRecipes.renderRecipesApp;
+
+  const crafting = app(data, strings, { tab: "crafting", filters: {}, query: "" }, { rawHref: "raw/" });
+  assert.match(crafting, /data-recipe-tab="runes"/);
+  assert.match(crafting, /recipe-tab is-active"[^>]*data-recipe-tab="crafting">Crafting <span class="filter-count">1</);
+  assert.match(crafting, /href="raw\/"/);
+  assert.match(crafting, /Crafted Helm/);
+
+  // A search with no hits in the active tab points at the tabs that have hits.
+  const elsewhere = app(data, strings, { tab: "crafting", filters: {}, query: "portal" }, {});
+  assert.match(elsewhere, /recipe-search-elsewhere/);
+  assert.match(elsewhere, /data-recipe-tab="quests">Quest, Reward, and Utility <span class="filter-count">1/);
+  assert.doesNotMatch(elsewhere, /Crafted Helm/);
+
+  // Generated titles are dropped: the row leads with the result.
+  const quests = app(data, strings, { tab: "quests", filters: {}, query: "" }, {});
+  assert.match(quests, /<strong>Pandemonium Finale Portal<\/strong>/);
+  assert.doesNotMatch(quests, /Organ -&gt; Portal/);
+
+  const runes = app(data, strings, { tab: "runes", filters: {}, query: "" }, {});
+  assert.match(runes, /<strong>Eld Rune \(2\)<\/strong>/);
+  assert.match(runes, />El Rune \(1\) \(Qty: 3\)</);
+  assert.match(runes, /Eld Rune \(2\) \+ Standard Gem → El Rune \(1\)/);
+
+  const gifts = app(data, strings, { tab: "gifts", filters: {}, query: "" }, {});
+  assert.match(gifts, /<strong>Gift #1<\/strong>/);
+
+  // On the Raw page the tabs are links back into the hub.
+  const links = app(data, strings, { tab: "crafting", filters: {}, query: "" }, { linkTabs: true, hubHref: "../", rawHref: "./", rawActive: true });
+  assert.match(links, /<a class="recipe-tab" href="..\/#runes">/);
 });
 
 test("initRecipes fetches data/recipes.json once and swaps locales cleanly via wiki:localechange", async () => {
@@ -386,6 +442,24 @@ test("WikiReferences renders index, affix_functions, affix_cards, and raw covera
   assert.match(fnHtml, /id="affix-function-poison"/);
   assert.match(fnHtml, /class="affix-eligibility-rare"/);
   assert.match(fnHtml, /Excludes · Amulet \(amul\)/);
+  assert.match(fnHtml, /Suffix/);
+
+  // Automagic has its own payload, and its rows (no prefix/suffix kind) get no kind subtitle.
+  const autoSample = {
+    ...sample,
+    automagic_by_function: {
+      item_types: [],
+      sections: [{
+        anchor: "automagic-function-poison",
+        title_key: "k:pd",
+        rows: [{ level: "3", roll_range_keys: ["k:rr"], name_key: "k:venom", kind: "", can_roll_on_rares: false, item_type_codes: [], item_types: [], excludes_keys: [] }],
+      }],
+    },
+  };
+  const autoHtml = h.window.WikiReferences.renderReferencesView("affix_functions", autoSample, strings, { query: "", type: "all", affix: "all", rare: false }, { slug: "automagic-by-function" });
+  assert.match(autoHtml, /id="automagic-function-poison"/);
+  assert.doesNotMatch(autoHtml, /affix-function-poison"/);
+  assert.doesNotMatch(autoHtml, /Suffix|Prefix/);
 
   const cardsDefault = h.window.WikiReferences.renderReferencesView("affix_cards", sample, strings, { query: "", type: "all", rare: false, changes: false, disabled: false }, { slug: "affixes", oldLabel: "Retail", newLabel: "BKDiablo" });
   assert.equal(cardsDefault.visible, 1);

@@ -27,7 +27,7 @@
     data-new-label="{{ new_label|e }}"
   >
     <div class="table-wrap">
-      <table class="monster-table">
+      <table class="monster-table card-table">
         <thead>
           <tr>
             <th>{{ locale_slot(t("bestiary.th_monster"), "bestiary.th_monster") }}</th>
@@ -49,4 +49,4 @@
 </section>
 <script id="bestiary-strings" type="application/json">{{ bestiary_strings_json|default('{}')|safe }}</script>
 {% endblock %}
-{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/bestiary.js?v=20261212-best1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ asset_root|default(site_root) }}assets/bestiary.js?v=20261223-perf1" defer></script>{% endblock %}

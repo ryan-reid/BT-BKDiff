@@ -8,6 +8,16 @@ import struct
 import zlib
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlencode
+import io
+import warnings
+
+try:  # Pillow encodes the published icons as WebP; without it they stay PNG.
+    from PIL import Image as _PILImage, features as _pil_features
+
+    _WEBP_AVAILABLE = bool(_pil_features.check("webp"))
+except ImportError:  # pragma: no cover - depends on the environment
+    _PILImage = None
+    _WEBP_AVAILABLE = False
 
 from d2lib.data.areas import (
     build_ds1_index,
@@ -217,6 +227,13 @@ class AreaFarmingDataBuilder:
 
 
 class ItemIconExporter:
+    # Largest box an item icon is drawn in (site.css: .misc-item-icon / .base-item-icon,
+    # 38x50; card, set and rune icons are smaller). Icons are stored at up to
+    # ICON_DENSITY x that box; HD sprites (up to ~175x350) are box-downscaled to fit.
+    ICON_DISPLAY_BOX = (38, 50)
+    ICON_DENSITY = 2
+    WEBP_OPTIONS = {"quality": 90, "alpha_quality": 100, "method": 4}  # method 6: ~3% smaller, 60x slower
+
     def __init__(
         self,
         writer: Any, # WikiOutputWriter
@@ -226,8 +243,18 @@ class ItemIconExporter:
         repository: Optional[D2RepositoryProtocol] = None,
         emit_assets: bool = True,
         repo_icon_dir: Optional[str] = None,
+        image_format: Optional[str] = None,
     ):
         self.writer = writer
+        if image_format is None:
+            image_format = "webp" if _WEBP_AVAILABLE else "png"
+            if not _WEBP_AVAILABLE and emit_assets:
+                warnings.warn("Pillow with WebP support is not installed; item icons are written as PNG", stacklevel=2)
+        if image_format not in ("png", "webp"):
+            raise ValueError(f"Unsupported icon format {image_format!r}")
+        if image_format == "webp" and not _WEBP_AVAILABLE:
+            raise RuntimeError("WebP icons need Pillow with WebP support (pip install -r requirements.txt)")
+        self.image_format = image_format
         self.game_data_dir = game_data_dir
         self.retail_data_dir = retail_data_dir
         self.output_prefix = output_prefix
@@ -276,12 +303,17 @@ class ItemIconExporter:
         if not output_key and not item_code and not icon_key and not quality_key:
             return ""
 
-        relative_path = f"{self.output_prefix}/{self._safe_icon_name(output_key or item_code or icon_key or quality_key)}.png"
+        relative_path = (
+            f"{self.output_prefix}/{self._safe_icon_name(output_key or item_code or icon_key or quality_key)}.{self.image_format}"
+        )
         if relative_path not in self._written:
             png_bytes = self._icon_png_bytes(item_code, icon_key, quality_family, quality_key, output_key=output_key)
             if not png_bytes:
                 return ""
             if self.emit_assets:
+                png_bytes = self._fit_icon_png(png_bytes)
+                if self.image_format == "webp":
+                    png_bytes = self._png_to_webp(png_bytes)
                 self.writer.write_bytes(relative_path, png_bytes)
             self._written.add(relative_path)
 
@@ -772,6 +804,91 @@ class ItemIconExporter:
             trimmed[dest_start : dest_start + (trimmed_width * 4)] = rgba[src_start:src_end]
 
         return trimmed_width, trimmed_height, bytes(trimmed)
+
+    @classmethod
+    def _png_to_webp(cls, png_bytes: bytes) -> bytes:
+        with _PILImage.open(io.BytesIO(png_bytes)) as image:
+            image = image.convert("RGBA")
+            out = io.BytesIO()
+            image.save(out, "WEBP", **cls.WEBP_OPTIONS)
+            return out.getvalue()
+
+    @classmethod
+    def _fit_icon_png(cls, png_bytes: bytes) -> bytes:
+        """Downscale an icon by the largest whole factor that keeps ICON_DENSITY x its display size.
+
+        Only PNGs in the exporter's own format (8-bit RGBA, unfiltered rows) are decoded;
+        anything else is returned unchanged.
+        """
+        decoded = cls._decode_rgba_png(png_bytes)
+        if decoded is None:
+            return png_bytes
+        width, height, rgba = decoded
+        box_w, box_h = (side * cls.ICON_DENSITY for side in cls.ICON_DISPLAY_BOX)
+        factor = int(max(width / box_w, height / box_h))
+        if factor < 2:
+            return png_bytes
+        return cls._png_rgba(*cls._box_downscale_rgba(width, height, rgba, factor))
+
+    @staticmethod
+    def _decode_rgba_png(png_bytes: bytes) -> Optional[Tuple[int, int, bytes]]:
+        if png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        pos, width, height, idat = 8, 0, 0, []
+        try:
+            while pos + 8 <= len(png_bytes):
+                length = struct.unpack(">I", png_bytes[pos : pos + 4])[0]
+                kind = png_bytes[pos + 4 : pos + 8]
+                payload = png_bytes[pos + 8 : pos + 8 + length]
+                pos += 12 + length
+                if kind == b"IHDR":
+                    width, height, depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", payload)
+                    if (depth, color_type, interlace) != (8, 6, 0):
+                        return None
+                elif kind == b"IDAT":
+                    idat.append(payload)
+            raw = zlib.decompress(b"".join(idat))
+        except (struct.error, zlib.error):
+            return None
+        stride = width * 4
+        if not width or not height or len(raw) != height * (stride + 1):
+            return None
+        rows = []
+        for row in range(height):
+            start = row * (stride + 1)
+            if raw[start] != 0:
+                return None
+            rows.append(raw[start + 1 : start + 1 + stride])
+        return width, height, b"".join(rows)
+
+    @staticmethod
+    def _box_downscale_rgba(width: int, height: int, rgba: bytes, factor: int) -> Tuple[int, int, bytes]:
+        """Average factor x factor blocks; colour is alpha-weighted so edges don't darken."""
+        out_w, out_h = width // factor, height // factor
+        out = bytearray(out_w * out_h * 4)
+        stride = width * 4
+        cells = factor * factor
+        for oy in range(out_h):
+            rows = [rgba[(oy * factor + dy) * stride : (oy * factor + dy + 1) * stride] for dy in range(factor)]
+            for ox in range(out_w):
+                red = green = blue = alpha = 0
+                x0 = ox * factor * 4
+                for row in rows:
+                    for i in range(x0, x0 + factor * 4, 4):
+                        a = row[i + 3]
+                        if a:
+                            alpha += a
+                            red += row[i] * a
+                            green += row[i + 1] * a
+                            blue += row[i + 2] * a
+                if alpha:
+                    o = (oy * out_w + ox) * 4
+                    half = alpha // 2
+                    out[o] = (red + half) // alpha
+                    out[o + 1] = (green + half) // alpha
+                    out[o + 2] = (blue + half) // alpha
+                    out[o + 3] = (alpha + cells // 2) // cells
+        return out_w, out_h, bytes(out)
 
     @staticmethod
     def _png_rgba(width: int, height: int, rgba: bytes) -> bytes:

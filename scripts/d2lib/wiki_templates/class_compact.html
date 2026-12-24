@@ -6,7 +6,7 @@
 {% block content %}
 <p class="breadcrumb">
   <a href="{{ site_root }}">{{ locale_slot(t("nav.home"), "nav.home") }}</a><span class="sep">/</span>
-  <a href="{{ site_root }}classes/">{{ locale_slot(t("nav.skills"), "nav.skills") }}</a><span class="sep">/</span>
+  <span>{{ locale_slot(t("nav.skills"), "nav.skills") }}</span><span class="sep">/</span>
   <span>{{ locale_slot(_cls_name, "class.crumb") }}</span>
 </p>
 <section class="hero">
@@ -187,5 +187,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261213-skills1" defer></script>
+<script src="{{ asset_root|default(site_root) }}assets/skills.js?v=20261223-perf1" defer></script>
 {% endblock %}
