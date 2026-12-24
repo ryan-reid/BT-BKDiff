@@ -64,6 +64,22 @@ _PRINTF_TOKEN_RE = re.compile(r"%\+?d")
 _PLACEHOLDER_STRIP_RE = re.compile(r"%\+?d\s*[-~]\s*%\+?d|-%\+?d|%\+?d(?:%%|%)?|%s")
 
 
+# Per-level damage columns by table (D2MOO SkillsTbls / MissilesTbls loaders). The two tables
+# name their elemental columns differently: skills.txt EMinLev1..5, missiles.txt MinELev1..5.
+_SKILL_LEVEL_COLUMNS = {"MinDam": "MinLevDam", "MaxDam": "MaxLevDam", "EMin": "EMinLev", "EMax": "EMaxLev"}
+_MISSILE_LEVEL_COLUMNS = {"MinDamage": "MinLevDam", "MaxDamage": "MaxLevDam", "EMin": "MinELev", "EMax": "MaxELev"}
+
+
+def _is_missile_row(row: Dict[str, str]) -> bool:
+    return "Missile" in row and "skill" not in row
+
+
+def _level_damage_root(row: Dict[str, str], base_col: str) -> str:
+    """Return the per-level column prefix (without 1..5) for a base damage column of ``row``."""
+    table = _MISSILE_LEVEL_COLUMNS if _is_missile_row(row) else _SKILL_LEVEL_COLUMNS
+    return table.get(base_col, "")
+
+
 def _elev_len_brackets(s: Dict[str, str]) -> Tuple[int, int, int]:
     """Return per-level duration bonuses for levels 2-8, 9-16 and 17+.
 
@@ -216,16 +232,18 @@ class SkillAnalyzerService:
     def get_dam_generic(self, s, lvl, prefix):
         try:
             base = int(s.get(prefix, "0") or "0")
-            # Handles both skill columns ("MinDam"/"MaxDam") and missile columns ("MinDamage"/"MaxDamage").
-            p_root = prefix + "Lev" if prefix.startswith("E") else re.sub(r"Dam(?:age)?$", "LevDam", prefix)
-            add = sum(int(s.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl))
+            p_root = _level_damage_root(s, prefix)
+            add = sum(int(s.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl)) if p_root else 0
             return base + add
         except: return 0
 
-    def get_synergy_mult(self, s, blvl, *, with_synergies: bool = False):
+    def get_synergy_mult(self, s, blvl, *, with_synergies: bool = False, elemental: bool = True):
+        """Synergy multiplier for a skill's damage. Elemental damage uses EDmgSymPerCalc and
+        physical damage DmgSymPerCalc (D2MOO SKILLS_GetMinElemDamage / SKILLS_GetMinPhysDamage);
+        a skill with both (Magic Arrow, Blood Boil, Colossal Volcano) must not mix them."""
         if self.self_only and not with_synergies:
             return 1.0
-        calc = s.get('DmgSymPerCalc') or s.get('EDmgSymPerCalc')
+        calc = s.get('EDmgSymPerCalc') if elemental else s.get('DmgSymPerCalc')
         if not calc: return 1.0
         try:
             bonus = float(self.resolve_calc(calc, s, blvl, blvl, with_synergies=with_synergies))
@@ -265,6 +283,44 @@ class SkillAnalyzerService:
             bonus = float(self.get_skill_val(mastery, lvl, lvl, 'accr'))
             return (100.0 + bonus) / 100.0
         except: return 1.0
+
+    def missile_elem_damage(self, m, s, lvl, blvl, high: bool, *, synergy: bool, with_synergies: bool = False, mastery: bool = False) -> float:
+        """Missile elemental damage in 1/256 units, as D2MOO MISSILE_GetMin/MaxElemDamage.
+
+        (EMin/EMax + the missiles.txt MinELev/MaxELev level steps, plus the missile's
+        own EDmgSymPerCalc percentage applied before the shift) << HitShift. The
+        synergy formula is the missile's, never the describing skill's, and is
+        evaluated in the describing skill ``s``'s context. ``mastery`` adds the
+        caster's mastery for the missile's EType (skillcalc m#nm / m#xm).
+        """
+        dmg = self.get_dam_generic(m, lvl, "EMax" if high else "EMin")
+        calc = str(m.get("EDmgSymPerCalc", "") or "").strip()
+        if synergy and calc:
+            try:
+                pct = int(float(self.resolve_calc(calc, s, blvl, blvl, with_synergies=with_synergies)))
+            except (TypeError, ValueError):
+                pct = 0
+            dmg += int(dmg * pct / 100)  # DATATBLS_ApplyRatio: truncates toward zero
+        value = apply_hitshift(dmg, int(m.get("HitShift", "8") or "8"))
+        if mastery:
+            value *= self.get_mastery_mult({"EType": m.get("EType", "")}, lvl)
+        return value
+
+    def _missile_symbol(self, m, s, lvl, blvl, m_type: str, *, synergy: bool, with_synergies: bool) -> Optional[float]:
+        """Value of a skilldesc missile damage symbol (m#eo/ey, m#en/ex, m#nm/xm) for missile row ``m``.
+
+        eo/ey stay in 1/256 units (D2MOO cases 43-48); en/ex are >> 8 (cases 26-33);
+        nm/xm are en/ex plus elemental mastery (skillcalc.txt rows 121-126). None of
+        them read the missile's physical MinDamage/MaxDamage columns.
+        """
+        if m_type not in ("eo", "ey", "en", "ex", "nm", "xm"):
+            return None
+        high = m_type in ("ey", "ex", "xm")
+        value = self.missile_elem_damage(
+            m, s, lvl, blvl, high,
+            synergy=synergy, with_synergies=with_synergies, mastery=m_type in ("nm", "xm"),
+        )
+        return value if m_type in ("eo", "ey") else value / 256.0
 
     def get_skill_val(self, s, lvl, blvl, var, desc_row=None, depth=0, *, with_synergies: bool = False, missile_synergy: Optional[bool] = None):
         if depth > 15: return 0
@@ -313,7 +369,7 @@ class SkillAnalyzerService:
                     base = apply_hitshift(self.get_dam_generic(s, lvl, col), int(s.get("HitShift", "8") or "8") - 8)
                     if with_synergies:
                         if var in {"pnma", "pxma"} and s.get("DmgSymPerCalc"):
-                            base *= self.get_synergy_mult(s, blvl, with_synergies=True)
+                            base *= self.get_synergy_mult(s, blvl, with_synergies=True, elemental=False)
                         elif var in {"enma", "exma"}:
                             base *= self.get_synergy_mult(s, blvl, with_synergies=True)
                     return base
@@ -324,8 +380,8 @@ class SkillAnalyzerService:
                         base *= self.get_synergy_mult(s, blvl, with_synergies=True)
                     return base
                 if var == "mael":
-                    if with_synergies:
-                        return (self.get_synergy_mult(s, blvl, with_synergies=True) - 1.0) * 100.0
+                    # Elemental mastery is another skill: excluded in self-only views. The
+                    # missile synergy it used to stand in for is now part of m#eo/ey itself.
                     return 0.0
                 if desc_row and var.startswith("m") and len(var) == 4:
                     m_name = desc_row.get(f"descmissile{var[1]}")
@@ -333,20 +389,10 @@ class SkillAnalyzerService:
                         m = self.missiles.get(m_name.lower())
                         if m:
                             m_type = var[2:]
-                            col_map = {"nm": "MinDamage", "xm": "MaxDamage", "eo": "EMin", "ey": "EMax"}
-                            if m_type in col_map:
-                                base = apply_hitshift(self.get_dam_generic(m, lvl, col_map[m_type]), int(m.get("HitShift", "8") or "8"))
-                                apply_msyn = with_synergies if missile_synergy is None else missile_synergy
-                                if apply_msyn:
-                                    base *= self.get_synergy_mult(s, blvl, with_synergies=True)
-                                return base
-                            if m_type in ("en", "ex"):
-                                col = "EMin" if m_type == "en" else "EMax"
-                                base = apply_hitshift(self.get_dam_generic(m, lvl, col), int(m.get("HitShift", "8") or "8") - 8)
-                                apply_msyn = with_synergies if missile_synergy is None else missile_synergy
-                                if apply_msyn:
-                                    base *= self.get_synergy_mult(s, blvl, with_synergies=True)
-                                return base
+                            apply_msyn = with_synergies if missile_synergy is None else missile_synergy
+                            value = self._missile_symbol(m, s, lvl, blvl, m_type, synergy=apply_msyn, with_synergies=True)
+                            if value is not None:
+                                return value
                             if m_type == "rn":
                                 return self.resolve_calc(m.get("Range", "0") or "0", s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
             # Damage symbols follow D2MOO SKILLS_EvaluateSkillFormula: instant
@@ -372,11 +418,9 @@ class SkillAnalyzerService:
                     m = self.missiles.get(m_name.lower())
                     if m:
                         m_type = var[2:]
-                        m_cols = {"nm": "MinDamage", "xm": "MaxDamage", "eo": "EMin", "ey": "EMax"}
-                        if m_type in m_cols:
-                            return apply_hitshift(self.get_dam_generic(m, lvl, m_cols[m_type]), int(m.get("HitShift", "8") or "8"))
-                        if m_type == "en": return apply_hitshift(self.get_dam_generic(m, lvl, "EMin"), int(m.get("HitShift", "8") or "8") - 8)
-                        if m_type == "ex": return apply_hitshift(self.get_dam_generic(m, lvl, "EMax"), int(m.get("HitShift", "8") or "8") - 8)
+                        value = self._missile_symbol(m, s, lvl, blvl, m_type, synergy=True, with_synergies=with_synergies)
+                        if value is not None:
+                            return value
                         if m_type == "rn": return self.resolve_calc(m.get("Range", "0") or "0", s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
             if var.startswith("clc"):
                 clc_idx = "10" if var[3:] == "0" else var[3:]
@@ -439,12 +483,13 @@ class SkillAnalyzerService:
             m_row = self.missiles.get(m.group(1).lower(), {})
             prop_raw = m.group(2).strip()
             if prop_raw in ("edns", "edxs"):
-                col = "EMin" if prop_raw == "edns" else "EMax"
-                base = apply_hitshift(
-                    self.get_dam_generic(m_row, lvl, col),
-                    int(m_row.get("HitShift", "8") or "8"),
-                )
-                return str(base)
+                # D2MOO missile calc cases 22/23: MISSILE_GetMin/MaxElemDamage, unshifted,
+                # with the missile's own synergy (off in self-only views without synergies).
+                return str(self.missile_elem_damage(
+                    m_row, s, lvl, blvl, prop_raw == "edxs",
+                    synergy=with_synergies or not self.self_only,
+                    with_synergies=with_synergies,
+                ))
             par_m = re.fullmatch(r"par(\d+)", prop_raw)
             if par_m:
                 return str(m_row.get(f"Param{par_m.group(1)}", "0") or "0")
@@ -466,7 +511,7 @@ class SkillAnalyzerService:
             vars_to_res.extend([f"m{i}nm", f"m{i}xm", f"m{i}eo", f"m{i}ey", f"m{i}en", f"m{i}ex", f"m{i}rn"])
         vars_to_res.sort(key=lambda x: len(x.replace(r"\d+", "0")), reverse=True)
 
-        missile_synergy = with_synergies and ("mael" not in calc)
+        missile_synergy = with_synergies
         for v in vars_to_res:
             if r"\d" in v:
                 for m in set(re.findall(v, calc)):
@@ -557,8 +602,8 @@ class SkillAnalyzerService:
 
         def _vals(col: str) -> Tuple[float, List[float]]:
             b = apply_hitshift(float(row.get(col, "0") or "0"), shift)
-            p_root = col + "Lev" if col.startswith("E") else re.sub(r"Dam(?:age)?$", "LevDam", col)
-            steps = [apply_hitshift(float(row.get(f"{p_root}{k}", "0") or "0"), shift) for k in range(1, 6)]
+            p_root = _level_damage_root(row, col)
+            steps = [apply_hitshift(float(row.get(f"{p_root}{k}", "0") or "0"), shift) if p_root else 0.0 for k in range(1, 6)]
             return b, steps
 
         b_min, s_min = _vals(min_col)
@@ -684,13 +729,14 @@ class SkillAnalyzerService:
             return int(s.get(f"Param{n}", "0") or "0")
 
         def _syn_text(row: Dict[str, str], is_elem: bool) -> str:
-            raw = (row.get("EDmgSymPerCalc") or row.get("DmgSymPerCalc")) if is_elem else row.get("DmgSymPerCalc")
+            raw = row.get("EDmgSymPerCalc") if is_elem else row.get("DmgSymPerCalc")
             raw_s = str(raw or "").strip()
             if not raw_s or raw_s == "0":
                 return ""
             return self._expand_formula_expr(raw_s, row, None, depth=depth + 1, lvl_var="lvl", syn_context=False)
 
-        include_syn = ("mael" not in expr) if syn_context is None else syn_context
+        # mael is elemental mastery, not a synergy, so it no longer suppresses synergy text.
+        include_syn = True if syn_context is None else syn_context
 
         def _sklvl_sub(m: re.Match[str]) -> str:
             target_s = self.skills.get(m.group(1).strip().lower(), s)
@@ -728,7 +774,8 @@ class SkillAnalyzerService:
             prop_raw = m.group(2).strip()
             if prop_raw in ("edns", "edxs"):
                 col = "EMin" if prop_raw == "edns" else "EMax"
-                rep = self._fmt_damage_brackets(m_row, col, None, hitshift_delta=0)
+                syn_txt = _syn_text(m_row, True) if include_syn else ""
+                rep = self._fmt_damage_brackets(m_row, col, None, hitshift_delta=0, syn_expr=syn_txt)
                 return f"({rep})"
             par_m = re.fullmatch(r"par(\d+)", prop_raw)
             if par_m:
@@ -795,7 +842,10 @@ class SkillAnalyzerService:
             if sym == "edln":
                 return self._fmt_elen(s, lvl_var)
             if sym == "mael":
-                return _syn_text(s, True) or "0"
+                # Elemental mastery %, not a synergy: the missile's own synergy is already in
+                # the m#eo / miss() bracket text beside it.
+                mastery = self._mastery_skill_for_etype(str(s.get("EType", "") or ""))
+                return f"mastery('{mastery.get('skill', '')}')" if mastery else "0"
             if sym in _PASSIVE_STAT_VARS:
                 target_stats = _PASSIVE_STAT_VARS[sym]
                 for idx in range(1, 7):
@@ -840,10 +890,11 @@ class SkillAnalyzerService:
                         if m_type == "rn":
                             rng_raw = str(m_row.get("Range", "0") or "0")
                             return self._expand_formula_expr(rng_raw, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
-                        col_map = {"nm": ("MinDamage", 0), "xm": ("MaxDamage", 0), "eo": ("EMin", 0), "ey": ("EMax", 0), "en": ("EMin", -8), "ex": ("EMax", -8)}
+                        # Missile symbols are all elemental (nm/xm add mastery, see _missile_symbol).
+                        col_map = {"nm": ("EMin", -8), "xm": ("EMax", -8), "eo": ("EMin", 0), "ey": ("EMax", 0), "en": ("EMin", -8), "ex": ("EMax", -8)}
                         if m_type in col_map:
                             col, delta = col_map[m_type]
-                            syn_txt = _syn_text(s, True) if include_syn else ""
+                            syn_txt = _syn_text(m_row, True) if include_syn else ""
                             return self._fmt_damage_brackets(m_row, col, None, hitshift_delta=delta, syn_expr=syn_txt)
             clc_m = re.fullmatch(r"clc(\d+)", sym)
             if clc_m:
@@ -914,8 +965,10 @@ class SkillAnalyzerService:
         if not c1_s:
             return "—"
 
-        def _syn_text(is_elem: bool) -> str:
-            raw = (s.get("EDmgSymPerCalc") or s.get("DmgSymPerCalc")) if is_elem else s.get("DmgSymPerCalc")
+        def _syn_text(is_elem: bool, row: Optional[Dict[str, str]] = None) -> str:
+            # A missile's damage uses the missile's own synergy formula, not the skill's.
+            row = row if row is not None else s
+            raw = row.get("EDmgSymPerCalc") if is_elem else row.get("DmgSymPerCalc")
             raw_s = str(raw or "").strip()
             if not raw_s or raw_s == "0":
                 return ""
@@ -935,7 +988,7 @@ class SkillAnalyzerService:
 
             if desc_row:
                 m_pairs = (
-                    ("nm", "xm", "MinDamage", "MaxDamage", 0),
+                    ("nm", "xm", "EMin", "EMax", -8),
                     ("eo", "ey", "EMin", "EMax", 0),
                     ("en", "ex", "EMin", "EMax", -8),
                 )
@@ -947,14 +1000,14 @@ class SkillAnalyzerService:
                     for smin, smax, col_min, col_max, delta in m_pairs:
                         tmin, tmax = f"m{idx}{smin}", f"m{idx}{smax}"
                         if c1_s == tmin and c2_s == tmax:
-                            return self._fmt_damage_brackets(m_row, col_min, col_max, hitshift_delta=delta, syn_expr=_syn_text(True))
+                            return self._fmt_damage_brackets(m_row, col_min, col_max, hitshift_delta=delta, syn_expr=_syn_text(True, m_row))
 
             # Handle shared outer expressions differing only by a min/max token pair.
-            include_inner_syn = "mael" not in c1_s
+            include_inner_syn = True
             miss_m1 = re.search(r"miss\('([^']+)'\.edns\)", c1_s)
             if miss_m1 and re.sub(r"miss\('([^']+)'\.edns\)", r"miss('\1'.edxs)", c1_s) == c2_s:
                 m_row = self.missiles.get(miss_m1.group(1).strip().lower(), {})
-                combined = f"[{self._fmt_damage_brackets(m_row, 'EMin', 'EMax', hitshift_delta=0)}]"
+                combined = f"[{self._fmt_damage_brackets(m_row, 'EMin', 'EMax', hitshift_delta=0, syn_expr=_syn_text(True, m_row))}]"
                 tmpl = re.sub(r"miss\('([^']+)'\.edns\)", "__BK_DMG_PAIR__", c1_s)
                 expanded = self._expand_formula_expr(tmpl, s, desc_row, syn_context=include_inner_syn)
                 return expanded.replace("__BK_DMG_PAIR__", combined)
@@ -976,8 +1029,8 @@ class SkillAnalyzerService:
                     m_name = desc_row.get(f"descmissile{idx}")
                     m_row = self.missiles.get(m_name.lower()) if m_name else None
                     if m_row:
-                        for smin, smax, c_min, c_max, dlt in (("nm", "xm", "MinDamage", "MaxDamage", 0), ("eo", "ey", "EMin", "EMax", 0), ("en", "ex", "EMin", "EMax", -8)):
-                            token_pairs.append((f"m{idx}{smin}", f"m{idx}{smax}", m_row, c_min, c_max, dlt, _syn_text(True) if include_inner_syn else ""))
+                        for smin, smax, c_min, c_max, dlt in (("nm", "xm", "EMin", "EMax", -8), ("eo", "ey", "EMin", "EMax", 0), ("en", "ex", "EMin", "EMax", -8)):
+                            token_pairs.append((f"m{idx}{smin}", f"m{idx}{smax}", m_row, c_min, c_max, dlt, _syn_text(True, m_row) if include_inner_syn else ""))
 
             for tmin, tmax, row_obj, col_min, col_max, delta, syn_expr in token_pairs:
                 pat_min = rf"(?<!\.)\b{re.escape(tmin)}\b"
@@ -1074,8 +1127,9 @@ class SkillAnalyzerService:
                             return int(scenario_skill_levels[alias_key])
         return fallback
 
-    def get_display_synergy_bonus_mult(self, skill, scenario_skill_levels: Optional[Dict[str, int]]) -> float:
-        syn_calc = skill.get('EDmgSymPerCalc') or skill.get('DmgSymPerCalc')
+    def get_display_synergy_bonus_mult(self, skill, scenario_skill_levels: Optional[Dict[str, int]], *, elemental: bool = True) -> float:
+        # Elemental damage uses EDmgSymPerCalc, physical DmgSymPerCalc (see get_synergy_mult).
+        syn_calc = skill.get('EDmgSymPerCalc') if elemental else skill.get('DmgSymPerCalc')
         if not syn_calc or syn_calc == '0':
             return 1.0
         try:
@@ -1083,6 +1137,16 @@ class SkillAnalyzerService:
             return 1.0 + (bonus / 100.0)
         except:
             return 1.0
+
+    def _display_mastery_pct(self, etype: str, scenario_skill_levels: Optional[Dict[str, int]]) -> float:
+        """Caster's elemental mastery % for ``etype`` in a display scenario (0 when not learned)."""
+        mastery = self._mastery_skill_for_etype(str(etype or '').strip().lower())
+        if not mastery:
+            return 0.0
+        m_lvl = self.get_display_skill_level(mastery.get('skill', ''), scenario_skill_levels, 0)
+        if m_lvl <= 0:
+            return 0.0
+        return float(self.resolve_display_symbol('ln12', mastery, m_lvl, m_lvl, None, scenario_skill_levels, use_synergy=False))
 
     def get_display_elen_synergy_bonus_mult(self, skill, scenario_skill_levels: Optional[Dict[str, int]]) -> float:
         syn_calc = skill.get('ELenSymPerCalc')
@@ -1156,25 +1220,9 @@ class SkillAnalyzerService:
                 shift = int(s.get('manashift', '8') or '8')
                 return max(float(s.get('minmana', '0') or '0'), m + lm * (lvl - 1)) / (2.0 ** (8 - shift))
             if var == 'mael':
-                syn_calc = s.get('EDmgSymPerCalc') or s.get('DmgSymPerCalc')
-                eval_row = s
-                if not syn_calc and desc_row:
-                    m_name = desc_row.get('descmissile1', '')
-                    m_row = self.missiles.get(m_name.lower()) if m_name else None
-                    if m_row:
-                        syn_calc = m_row.get('EDmgSymPerCalc') or m_row.get('DmgSymPerCalc')
-                        eval_row = m_row
-                bonus = 0.0
-                if syn_calc:
-                    bonus += float(self.evaluate_display_formula(syn_calc, eval_row, 1, 1, desc_row, scenario_skill_levels, use_synergy=True))
-                etype = s.get('EType', '').strip().lower()
-                if etype:
-                    mastery = self._mastery_skill_for_etype(etype)
-                    if mastery:
-                        m_lvl = self.get_display_skill_level(mastery.get('skill', ''), scenario_skill_levels, 0)
-                        if m_lvl > 0:
-                            bonus += float(self.resolve_display_symbol('ln12', mastery, m_lvl, m_lvl, None, scenario_skill_levels, use_synergy=False))
-                return bonus
+                # Elemental mastery only. mael sits beside missile symbols (m1eo*(mael+100)/100)
+                # whose own synergy is already applied inside the missile value.
+                return self._display_mastery_pct(s.get('EType', ''), scenario_skill_levels)
             if var == 'toht':
                 th = float(s.get('ToHit', '0') or '0')
                 lth = float(s.get('LevToHit', '0') or '0')
@@ -1196,7 +1244,7 @@ class SkillAnalyzerService:
                     shift -= 8
                 res = apply_hitshift(val, shift)
                 if use_synergy:
-                    res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels)
+                    res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels, elemental=var not in ('pnma', 'pxma'))
                 return res
             if var in ['edln', 'len']:
                 res = self.get_display_raw_value(s, lvl, 'ELen')
@@ -1208,14 +1256,22 @@ class SkillAnalyzerService:
                 if m_name:
                     m = self.missiles.get(m_name.lower())
                     if m:
-                        value_map = {'nm': 'MinDamage', 'xm': 'MaxDamage', 'eo': 'EMin', 'ey': 'EMax', 'rn': 'Range'}
-                        val = self.get_display_raw_value(m, lvl, value_map.get(var[2:], ''))
-                        if var[2:] == 'rn':
-                            return val
-                        res = apply_hitshift(val, int(m.get('HitShift', '8') or '8'))
-                        if use_synergy and var[2:] in ['eo', 'ey', 'nm', 'xm']:
-                            res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels)
-                        return res
+                        m_type = var[2:]
+                        if m_type == 'rn':
+                            return self.get_display_raw_value(m, lvl, 'Range')
+                        if m_type not in ('eo', 'ey', 'en', 'ex', 'nm', 'xm'):
+                            return 0.0
+                        # Same rules as _missile_symbol: elemental columns, the missile's own
+                        # EDmgSymPerCalc before HitShift, >> 8 for en/ex/nm/xm, mastery for nm/xm.
+                        dmg = self.get_display_raw_value(m, lvl, 'EMax' if m_type in ('ey', 'ex', 'xm') else 'EMin')
+                        m_syn = str(m.get('EDmgSymPerCalc', '') or '').strip()
+                        if use_synergy and m_syn and m_syn != '0':
+                            pct = int(float(self.evaluate_display_formula(m_syn, s, lvl, blvl, desc_row, scenario_skill_levels, use_synergy=True)))
+                            dmg += int(dmg * pct / 100)
+                        res = apply_hitshift(dmg, int(m.get('HitShift', '8') or '8'))
+                        if m_type in ('nm', 'xm'):
+                            res *= 1.0 + self._display_mastery_pct(m.get('EType', ''), scenario_skill_levels) / 100.0
+                        return res if m_type in ('eo', 'ey') else res / 256.0
             return 0.0
         except:
             return 0.0
@@ -1275,7 +1331,9 @@ class SkillAnalyzerService:
 
         B = r'\b'
         symbols = [r'ln\d+', r'dm\d+', 'mps', 'usmc', 'mael', 'enma', 'exma', 'edmn', 'edmx', r'm\d[a-z]{2}', r'par\d+', r'pa\d+', 'manc', 'manv', 'edln', 'pnma', 'pxma', 'len', 'toht', 'thtc', 'enms', 'exms']
-        apply_to_this_formula = use_synergy and not any(x in calc.lower() for x in ['mael', 'skill('])
+        # mael is mastery only now; the missile synergy lives inside m#eo/ey, so mael must not
+        # switch synergy off for the rest of the formula.
+        apply_to_this_formula = use_synergy and 'skill(' not in calc.lower()
         for sym_pat in symbols:
             matches = re.findall(sym_pat, calc)
             for match in set(matches):

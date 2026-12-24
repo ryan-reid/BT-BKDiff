@@ -150,23 +150,32 @@ class TestAmazonSkillTreeService(unittest.TestCase):
         by_label_raw = {e["label"]: e["value"] for e in effects}
         # Base explosion at lvl 24 (Param8=5 was 390-396 at 3x mult -> 130-132 base -> 5x mult with Param8=10 = 650-660)
         self.assertEqual("650.00-660.00", by_label_raw["Fire Explosion Damage"])
-        # Burn dps scaled dynamically via mael formula using (20+20)*10=400% -> 5x vs baseline 3x
+        # The burn is the immolationfire missile: it uses the missile's own EDmgSymPerCalc
+        # ((20+20)*5 = +200%, 3x), so the skill's Param8 does not change it (D2MOO
+        # MISSILE_GetMinElemDamage). mael is mastery only.
         base_dps = [float(x) for x in self.match_effect_value(
             self.render_skill_effects("Immolation Arrow", 24, 20, {"Fire Arrow": 20, "Exploding Arrow": 20}),
             "Fire Damage per Second",
         ).replace(" dmg/s", "").split("-")]
         scaled_dps = [float(x) for x in by_label_raw["Average Fire Damage"].replace(" dmg/s", "").split("-")]
-        self.assertAlmostEqual(base_dps[0] * (5.0 / 3.0), scaled_dps[0], delta=1.5)
-        self.assertAlmostEqual(base_dps[1] * (5.0 / 3.0), scaled_dps[1], delta=1.5)
+        self.assertAlmostEqual(base_dps[0], scaled_dps[0], delta=1.5)
+        self.assertAlmostEqual(base_dps[1], scaled_dps[1], delta=1.5)
 
-        # Remove Exploding Arrow from EDmgSymPerCalc and confirm mael drops from 5x to 3x
+        # Changing the skill's own synergy moves the explosion only.
         imm["EDmgSymPerCalc"] = "skill('Fire Arrow'.blvl) * par8"
         svc2 = SkillAnalyzerService(_MutableSnapshotRepo(tables, self.repo.strings))
-        eff2 = svc2.get_skill_display_effects("Immolation Arrow", 24, 20, synergies)
-        by_label2_raw = {e["label"]: e["value"] for e in eff2}
+        by_label2_raw = {e["label"]: e["value"] for e in svc2.get_skill_display_effects("Immolation Arrow", 24, 20, synergies)}
         self.assertEqual("390.00-396.00", by_label2_raw["Fire Explosion Damage"])
         scaled_dps2 = [float(x) for x in by_label2_raw["Average Fire Damage"].replace(" dmg/s", "").split("-")]
         self.assertAlmostEqual(base_dps[0], scaled_dps2[0], delta=1.5)
+
+        # Changing the missile's synergy moves the burn: (20+20)*10 = +400% -> 5x instead of 3x.
+        fire = next(r for r in tables["missiles"] if r.get("Missile") == "immolationfire")
+        fire["EDmgSymPerCalc"] = "(skill('Fire Arrow'.blvl)+skill('Exploding Arrow'.blvl)) * 10"
+        svc3 = SkillAnalyzerService(_MutableSnapshotRepo(tables, self.repo.strings))
+        by_label3_raw = {e["label"]: e["value"] for e in svc3.get_skill_display_effects("Immolation Arrow", 24, 20, synergies)}
+        scaled_dps3 = [float(x) for x in by_label3_raw["Average Fire Damage"].replace(" dmg/s", "").split("-")]
+        self.assertAlmostEqual(base_dps[0] * (5.0 / 3.0), scaled_dps3[0], delta=1.5)
 
     def test_descline_13_summon_life_reads_from_monstats_and_skills(self):
         tables = self._clone_snapshot_tables()
