@@ -5,8 +5,6 @@ description, state, or summon rather than editing the original record.
 """
 from __future__ import annotations
 
-import ast
-import operator
 import re
 from collections import deque
 from typing import Dict, List, Optional
@@ -18,6 +16,7 @@ from d2lib.repository import (
     resolve_element_name,
     resolve_localized_string,
 )
+from d2lib.calc_eval import try_eval_d2_calc
 from d2lib.game_math import parse_param_pair
 from d2lib.domain.skill_damage import skill_damage_preview
 from d2lib.domain.skill_procs import classify_skill_procs
@@ -46,16 +45,6 @@ BASE_FIELDS = (
     ("EType", "Damage element"),
 )
 
-_SAFE_BINOPS = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-}
-_SAFE_UNARYOPS = {
-    ast.UAdd: operator.pos,
-    ast.USub: operator.neg,
-}
 
 
 def _extract_param_numbers(expr: str) -> List[str]:
@@ -86,30 +75,8 @@ def _extract_param_numbers(expr: str) -> List[str]:
 
 
 def _safe_eval_arith(expr: str) -> Optional[float]:
-    try:
-        node = ast.parse(expr.strip(), mode="eval")
-    except (SyntaxError, RecursionError):
-        return None
-
-    def _eval(n: ast.AST) -> float:
-        if isinstance(n, ast.Expression):
-            return _eval(n.body)
-        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
-            return float(n.value)
-        if isinstance(n, ast.BinOp) and type(n.op) in _SAFE_BINOPS:
-            left = _eval(n.left)
-            right = _eval(n.right)
-            if isinstance(n.op, ast.Div) and abs(right) < 1e-12:
-                raise ZeroDivisionError
-            return float(_SAFE_BINOPS[type(n.op)](left, right))
-        if isinstance(n, ast.UnaryOp) and type(n.op) in _SAFE_UNARYOPS:
-            return float(_SAFE_UNARYOPS[type(n.op)](_eval(n.operand)))
-        raise ValueError("Unsupported AST node")
-
-    try:
-        return _eval(node)
-    except (ValueError, ZeroDivisionError, RecursionError):
-        return None
+    # Same integer-truncating semantics as the game and SkillAnalyzerService.
+    return try_eval_d2_calc(expr)
 
 
 def _eval_synergy_calc(raw: str, skill: Dict[str, str], source: Optional["SkillSource"]) -> Optional[float]:

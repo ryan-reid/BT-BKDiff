@@ -206,7 +206,6 @@ def _normalize_groups(
             "action": c_group.get("action", ""),
             "order": c_group.get("order", 0),
             "recipe_count": len(c_group.get("recipes", ()) or ()),
-            "status_counts": dict(c_group.get("status_counts", {}) or {}),
         }
         slim_loc = None
         if isinstance(l_group, Mapping):

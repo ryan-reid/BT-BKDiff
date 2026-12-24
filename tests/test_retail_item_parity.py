@@ -64,7 +64,12 @@ class PureItemMathTests(unittest.TestCase):
     def test_requirement_ethereal_minus_ten_and_ease_clamping(self):
         self.assertEqual((100, 100), calculate_rolled_requirement(110, ethereal=True))
         self.assertEqual((0, 0), calculate_rolled_requirement(232, ease_min=-100, ease_max=-100))
-        self.assertEqual((83, 83), calculate_rolled_requirement(208, ease_min=-60, ease_max=-60))
+        # Game: 208 + trunc(208 * -60 / 100) = 208 - 124 = 84 (C truncation, not floor).
+        self.assertEqual((84, 84), calculate_rolled_requirement(208, ease_min=-60, ease_max=-60))
+        # Ease is taken from the base requirement; ethereal -10 is applied afterwards.
+        self.assertEqual((125, 125), calculate_rolled_requirement(156, ease_min=-20, ease_max=-20))
+        self.assertEqual((70, 70), calculate_rolled_requirement(100, ease_min=-20, ease_max=-20, ethereal=True))
+        self.assertEqual((70, 80), calculate_rolled_requirement(100, ease_min=-20, ease_max=-10, ethereal=True))
         self.assertEqual((0, 0), calculate_rolled_requirement(5, ethereal=True))
         self.assertEqual((0, 0), calculate_rolled_requirement(0, ease_min=-20, ease_max=-20))
 
@@ -241,7 +246,8 @@ class RetailGoldenParityTests(unittest.TestCase):
     def test_golden_sets_and_runewords(self):
         tal_armor = self.sets["Tal Rasha's Howling Wind"]
         self.assertEqual([833, 941], tal_armor["rolled_stats"]["defense"])
-        self.assertEqual([83, 83], tal_armor["rolled_stats"]["str_req"])
+        # 208 + trunc(208 * -60 / 100) = 84 (D2MOO ApplyRatio truncates toward zero)
+        self.assertEqual([84, 84], tal_armor["rolled_stats"]["str_req"])
 
         ik_maul = self.sets["Immortal King's Stone Crusher"]
         self.assertEqual({"min": [231, 231], "max": [318, 318]}, ik_maul["rolled_stats"]["two_hand_damage"])

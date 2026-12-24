@@ -243,14 +243,6 @@ def _render_secondary_locale(build, locale) -> _RenderedLocale:
 
 
 @contextmanager
-def _render_secondary_locales(build, locales, workers):
-    # Secondary overlays share canonical in-memory state and are CPU-bound Python.
-    # Running sequentially avoids GIL contention while keeping the workers API intact.
-    del workers
-    yield ((locale, _render_secondary_locale(build, locale)) for locale in locales)
-
-
-@contextmanager
 def _defer_cycle_collection():
     # The packer's temporary DOMs have no parent links. Refcounting releases
     # them while we avoid repeatedly walking the much larger canonical DOM.
@@ -300,10 +292,7 @@ def run(
     repo: Optional[D2Repository] = None,
     retail_repo: Optional[D2Repository] = None,
     bt_repo: Optional[D2Repository] = None,
-    locale_workers: int = 1,
 ):
-    if locale_workers < 1:
-        raise ValueError("Locale worker count must be positive")
     if bt_item_db_dir and not bt_data_dir:
         raise ValueError("BT data path is required when BT item database path is provided")
     bt_compare = bool(bt_data_dir)
@@ -569,7 +558,6 @@ def main() -> None:
     parser.add_argument("--bt-item-db", default=None, help="Optional legacy path to structured BT item database JSON exports")
     parser.add_argument("--bt-data", default=None, help="Path to the BTDiablo game data root (default: mods/BTDiablo/btdiablo.mpq)")
     parser.add_argument("--locale", default="enUS", help="Target string locale code (e.g. enUS, deDE, koKR)")
-    parser.add_argument("--locale-workers", type=int, default=1, help="Processes for rendering secondary wiki locales")
     parser.add_argument(
         "--locales",
         default="",
@@ -610,7 +598,6 @@ def main() -> None:
         bt_data_dir=_resolve_cli_path(args.bt_data, "mods/BTDiablo/btdiablo.mpq", repo_root) if args.compare_bt else None,
         locale=target_locales[0],
         locales=target_locales,
-        locale_workers=args.locale_workers,
     )
 
 

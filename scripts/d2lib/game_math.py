@@ -57,6 +57,12 @@ def parse_param_pair(digits: str) -> Tuple[int, int]:
     return (0, 0)
 
 
+def _c_div(numerator: int, denominator: int) -> int:
+    """Integer division truncating toward zero, as in C."""
+    q = abs(numerator) // abs(denominator)
+    return q if (numerator >= 0) == (denominator > 0) else -q
+
+
 def diminishing_return(level: int, start: int, cap: int) -> int:
     """D2 diminishing-returns formula (D2Common_11033), capped at ``cap``.
 
@@ -66,8 +72,10 @@ def diminishing_return(level: int, start: int, cap: int) -> int:
     """
     start = int(start)
     cap = int(cap)
-    inner = (110 * int(level)) // (int(level) + 6)
-    value = start + ((cap - start) * inner) // 100
+    inner = _c_div(110 * int(level), int(level) + 6)
+    value = start + _c_div((cap - start) * inner, 100)
+    # The game clamps only from above (D2Common_11033), so a decreasing curve
+    # (cap < start) evaluates to ``cap``, exactly as in game.
     return value if value <= cap else cap
 
 
@@ -166,14 +174,22 @@ def calculate_rolled_requirement(
     ease_max: int = 0,
     ethereal: bool = False,
 ) -> Tuple[int, int]:
-    """Return rolled ``(min_req, max_req)`` after ethereal (-10) and ``ease`` (% requirements)."""
-    req = int(base_req)
-    if req <= 0:
+    """Return rolled ``(min_req, max_req)`` after ``ease`` (% requirements) and ethereal.
+
+    Matches D2MOO ``ITEMS_CheckRequirements``: the % bonus is taken from the
+    *base* requirement with C (truncate-toward-zero) division, and the
+    ethereal -10 is applied afterwards. Negative results display as 0.
+    """
+    base = int(base_req)
+    if base <= 0:
         return (0, 0)
-    if ethereal:
-        req = max(0, req - 10)
-    r1 = max(0, (req * max(0, 100 + int(ease_min))) // 100)
-    r2 = max(0, (req * max(0, 100 + int(ease_max))) // 100)
+    eth_delta = -10 if ethereal else 0
+
+    def _rolled(ease: int) -> int:
+        return max(0, base + _c_div(base * int(ease), 100) + eth_delta)
+
+    r1 = _rolled(ease_min)
+    r2 = _rolled(ease_max)
     return (r1, r2) if r1 <= r2 else (r2, r1)
 
 

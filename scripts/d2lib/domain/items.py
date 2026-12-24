@@ -343,9 +343,8 @@ def _base_max_sockets(
         cap = min(cap, base.inv_width * base.inv_height)
     t_rec = item_types_by_code.get(base.type_code)
     if t_rec is not None:
-        max_cap = max(t_rec.max_sockets_1, t_rec.max_sockets_2, t_rec.max_sockets_3)
-        if max_cap > 0:
-            cap = min(cap, max_cap)
+        # The item type caps sockets even when every MaxSocketsN is 0 (D2MOO ITEMS_GetMaxSockets).
+        cap = min(cap, max(t_rec.max_sockets_1, t_rec.max_sockets_2, t_rec.max_sockets_3))
     return max(0, cap)
 
 

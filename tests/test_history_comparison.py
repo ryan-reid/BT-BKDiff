@@ -14,7 +14,7 @@ class HistoryComparisonTests(unittest.TestCase):
         self.tables = {
             'weapons': [{'code': 'ax', 'name': 'Axe', 'type': 'axe', 'mindam': '2', 'maxdam': '8',
                          '2handmindam': '4', '2handmaxdam': '12', 'minmisdam': '3', 'maxmisdam': '9'}],
-            'itemtypes': [{'Code': 'axe', 'Equiv1': 'weap'}, {'Code': 'weap'}],
+            'itemtypes': [{'Code': 'axe', 'Equiv1': 'weap', 'MaxSockets1': '4', 'MaxSockets2': '5', 'MaxSockets3': '6'}, {'Code': 'weap'}],
             'qualityitems': [],
         }
 

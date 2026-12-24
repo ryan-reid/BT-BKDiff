@@ -191,5 +191,52 @@ class TestMonstersSlice(unittest.TestCase):
         self.assertIn("냉기 야수", wikitext)
 
 
+class TestNightmareHellAreaLevels(unittest.TestCase):
+    """D2MOO MONSTER_InitializeStatsAndSkills: expansion NM/Hell regular
+    monsters use the area's MonLvlEx; bosses and noRatio keep monstats."""
+
+    def _report(self):
+        levels = [
+            {"LevelName": "Low Area", "MonLvlEx(N)": "40", "MonLvlEx(H)": "70", "nmon1": "grunt", "nmon2": "chief"},
+            {"LevelName": "High Area", "MonLvlEx(N)": "45", "MonLvlEx(H)": "85", "nmon1": "grunt", "nmon2": "fixed"},
+        ]
+        monlvl = [
+            {"Level": "1", "L-HP": "100", "L-HP(N)": "100", "L-HP(H)": "100"},
+            {"Level": "40", "L-HP": "100", "L-HP(N)": "400", "L-HP(H)": "400"},
+            {"Level": "45", "L-HP": "100", "L-HP(N)": "450", "L-HP(H)": "450"},
+            {"Level": "60", "L-HP": "100", "L-HP(N)": "600", "L-HP(H)": "600"},
+            {"Level": "70", "L-HP": "100", "L-HP(N)": "700", "L-HP(H)": "700"},
+            {"Level": "85", "L-HP": "100", "L-HP(N)": "850", "L-HP(H)": "850"},
+        ]
+        monstats = [
+            {"Id": "grunt", "NameStr": "Grunt", "Level": "1", "Level(N)": "60", "Level(H)": "60",
+             "minHP": "1", "maxHP": "2", "MinHP(N)": "10", "MaxHP(N)": "20", "MinHP(H)": "10", "MaxHP(H)": "20"},
+            {"Id": "chief", "NameStr": "Chief", "boss": "1", "Level": "1", "Level(N)": "60", "Level(H)": "60",
+             "MinHP(H)": "10", "MaxHP(H)": "10"},
+            {"Id": "fixed", "NameStr": "Fixed", "noRatio": "1", "Level": "1", "Level(N)": "60", "Level(H)": "60",
+             "MinHP(H)": "500", "MaxHP(H)": "500"},
+        ]
+        tables = {"levels": levels, "monlvl": monlvl, "monstats": monstats}
+        report = compare_monsters(load_monsters_tables(_FakeBestiaryRepo(tables)))
+        return {m["id"]: m for m in report.monsters}
+
+    def test_regular_monster_scales_by_spawn_area_level_range(self):
+        grunt = self._report()["grunt"]
+        self.assertEqual((grunt["level_nm"], grunt["level_nm_max"]), (40, 45))
+        self.assertEqual((grunt["level_hell"], grunt["level_hell_max"]), (70, 85))
+        # 10..20 HP at monlvl 400%..450% (NM) and 700%..850% (Hell), not the 600% of monstats level 60.
+        self.assertEqual(grunt["hp_nm"], {"min": 40, "max": 90})
+        self.assertEqual(grunt["hp_hell"], {"min": 70, "max": 170})
+
+    def test_boss_and_noratio_keep_monstats_level(self):
+        by_id = self._report()
+        chief = by_id["chief"]
+        self.assertEqual((chief["level_hell"], chief["level_hell_max"]), (60, 60))
+        self.assertEqual(chief["hp_hell"], {"min": 60, "max": 60})
+        fixed = by_id["fixed"]
+        self.assertEqual((fixed["level_hell"], fixed["level_hell_max"]), (60, 60))
+        self.assertEqual(fixed["hp_hell"], {"min": 500, "max": 500})
+
+
 if __name__ == "__main__":
     unittest.main()

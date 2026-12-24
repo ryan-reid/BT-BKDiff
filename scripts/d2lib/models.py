@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List, Dict, TypedDict, Optional, Any, NamedTuple, Tuple
+from typing import List, Dict, TypedDict, Optional, Any, NamedTuple, NotRequired, Tuple
 
 
 def property_identity(code: str, param: str) -> Tuple[str, str]:
@@ -155,10 +155,13 @@ class CubeRecipeDTO(TypedDict):
     id: str
     description: str
     enabled: bool
-    status: str
     inputs: List[str]
     outputs: List[str]
     raw_row: Dict[str, str]
+    # 0-based cubemain.txt data row (the game's recipe index); None for condensed cards.
+    row_index: NotRequired[Optional[int]]
+    # True for synthetic rows that merge several cubemain rows into one card.
+    condensed: NotRequired[bool]
 
 class CubeRecipeGroupDTO(TypedDict):
     id: str
@@ -166,7 +169,6 @@ class CubeRecipeGroupDTO(TypedDict):
     summary: str
     action: str
     order: int
-    status_counts: Dict[str, int]
     corruption_summaries: List[Dict[str, Any]]
     recipes: List[CubeRecipeDTO]
 

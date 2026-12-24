@@ -248,9 +248,9 @@ class TestRecipesReferencesSlice(unittest.TestCase):
         ko_repo = _FakeMultiLocaleRepo(tables, ko, en, locale="koKR")
 
         def _run(repo):
-            svc = CubeAnalyzerService(repo, repo)
+            svc = CubeAnalyzerService(repo)
             groups = svc.analyze_all_recipes()
-            raw = svc.analyze_raw_recipes(include_removed=False)
+            raw = svc.analyze_raw_recipes()
             pages = RecipePresentationBuilder(svc, raw, groups).build()
             return svc, groups, pages
 

@@ -5,7 +5,6 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from d2lib.models import CubeRecipeDTO, CubeRecipeGroupDTO
 from d2lib.repository import D2Repository, D2RepositoryProtocol, resolve_canonical_string, resolve_localized_string
-from d2lib.services.base import _status_for_row
 from d2lib.services.item_types import ItemTypeTaxonomy
 from d2lib.services.resolver import PropertyResolverService
 from d2lib.utils import slugify
@@ -115,12 +114,6 @@ class CubeAnalyzerService:
             "action": "Review remaining enabled recipes",
             "summary": "Enabled recipes that need more specific player-facing classification.",
         },
-        "Removed Baseline Recipes": {
-            "id": "removed-retail",
-            "order": 900,
-            "action": "See baseline recipes not present in BK",
-            "summary": "Recipes from the selected comparison baseline that are absent from the BK enabled recipe set.",
-        },
     }
 
     QUALIFIER_ALIASES: Dict[str, str] = {
@@ -148,9 +141,8 @@ class CubeAnalyzerService:
     )
     CORRUPTION_RARITY_ORDER: Tuple[str, ...] = ("crf", "mag", "rar", "set", "uni")
 
-    def __init__(self, repo: D2RepositoryProtocol, retail_repo: Optional[D2RepositoryProtocol] = None, resolver: Optional[PropertyResolverService] = None):
+    def __init__(self, repo: D2RepositoryProtocol, resolver: Optional[PropertyResolverService] = None):
         self.repo = repo
-        self.retail_repo = retail_repo
         self.resolver = resolver or PropertyResolverService(repo)
         self.armor = {row["code"]: row for row in repo.get_excel_table("armor") if row.get("code")}
         self.weapons = {row["code"]: row for row in repo.get_excel_table("weapons") if row.get("code")}
@@ -194,16 +186,6 @@ class CubeAnalyzerService:
 
         self._inferred_type_parents: Dict[str, List[str]] = self._infer_type2_parents()
 
-        self.retail_recipe_rows = (
-            {
-                row.get("description", "").strip().lower(): row
-                for row in retail_repo.get_excel_table("cubemain")
-                if row.get("description") and self._is_enabled_recipe_row(row)
-            }
-            if retail_repo
-            else {}
-        )
-
         # Prefixes and Suffixes use row index as ID
         prefix_data = repo.get_excel_table("magicprefix")
         self.prefixes = {str(i): row for i, row in enumerate(prefix_data)}
@@ -230,7 +212,6 @@ class CubeAnalyzerService:
             if code.lower() == "gft" or row.get("namestr", "").strip().lower() == "gft"
         }
         self._crafting_catalyst_codes: Set[str] = self._discover_crafting_catalysts()
-        self._condensed_recipe_ids: Set[str] = set()
 
     def _is_holiday_gift_row(self, raw: Dict[str, str]) -> bool:
         if not raw or not self._holiday_gift_codes:
@@ -639,52 +620,54 @@ class CubeAnalyzerService:
         stat_row = self._itemstatcost_by_id.get(param)
         stat_name = (stat_row or {}).get("Stat", "").strip()
 
-        op_symbols = {
-            "3": ">=",
-            "4": "<=",
-            "5": "!=",
-            "6": "=",
-            "7": ">",
-            "8": "<",
-            "15": ">=",
-            "16": "<=",
-            "17": "!=",
-            "18": "=",
-            "19": ">",
-            "20": "<",
-        }
-        if op in {"3", "4", "5", "6", "7", "8"}:
+        try:
+            op_num = int(op)
+        except ValueError:
+            return "", ""
+        if not 3 <= op_num <= 26:
+            # 1/2 are calendar gates, 27 excludes one item index, 28 is the quest
+            # difficulty check; none of them read like a stat requirement.
+            return "", ""
+
+        # D2MOO PlrTrade.cpp: ops 3-14 test the player and 15-26 the input item.
+        # Each block of four is >=, <=, !=, == against the stat's current value,
+        # then its base value, then its bonus value. The compared value is
+        # ``value >> ValShift`` of the stat.
+        scope = "player" if op_num <= 14 else "item"
+        offset = (op_num - 3) % 12
+        symbol = (">=", "<=", "!=", "=")[offset % 4]
+        qualifier = ("", " (base)", " (bonus)")[offset // 4]
+        try:
+            val_shift = int((stat_row or {}).get("ValShift", "") or 0)
+            value = str(int(value) >> val_shift) if val_shift > 0 else value
+        except ValueError:
+            pass
+
+        if scope == "player":
             if param == "12" or stat_name == "level":
                 # itemstatcost "level" (id 12) has no descstrpos, so these player-level
                 # conditions have no localized source string and fall back to English.
-                level_formats = {
-                    "3": f"Character Level {value}+",
-                    "4": f"Character Level <= {value}",
-                    "5": f"Character Level != {value}",
-                    "6": f"Character Level {value}",
-                    "7": f"Character Level > {value}",
-                    "8": f"Character Level < {value}",
-                }
-                return "player", level_formats[op]
+                if symbol == ">=":
+                    return "player", f"Character Level {value}+"
+                if symbol == "=":
+                    return "player", f"Character Level {value}"
+                return "player", f"Character Level {symbol} {value}"
             pos_key = (stat_row or {}).get("descstrpos", "").strip()
             stat_label = (resolve_localized_string(self.repo, pos_key) if pos_key else "") or stat_name or param
-            return "player", f"{stat_label} {op_symbols[op]} {value}".strip()
+            return "player", f"{stat_label}{qualifier} {symbol} {value}".strip()
 
-        if op in {"15", "16", "17", "18", "19", "20"}:
-            if stat_name == "corruptordesc" or param == "369":
-                return "", ""
-            if stat_name == "dyed" and op == "16" and value == "0":
-                return "item", "Not Dyed"
-            if stat_row and op == "18" and value == "1":
-                pos_key = stat_row.get("descstrpos", "").strip()
-                lbl = resolve_localized_string(self.repo, pos_key) if pos_key else ""
-                if lbl:
-                    return "item", lbl
-            pos_key = (stat_row or {}).get("descstrpos", "").strip()
-            stat_label = (resolve_localized_string(self.repo, pos_key) if pos_key else "") or stat_name or param
-            return "item", f"{stat_label} {op_symbols[op]} {value}".strip()
-
-        return "", ""
+        if stat_name == "corruptordesc" or param == "369":
+            return "", ""
+        if stat_name == "dyed" and op_num == 16 and value == "0":
+            return "item", "Not Dyed"
+        if stat_row and op_num == 18 and value == "1":
+            pos_key = stat_row.get("descstrpos", "").strip()
+            lbl = resolve_localized_string(self.repo, pos_key) if pos_key else ""
+            if lbl:
+                return "item", lbl
+        pos_key = (stat_row or {}).get("descstrpos", "").strip()
+        stat_label = (resolve_localized_string(self.repo, pos_key) if pos_key else "") or stat_name or param
+        return "item", f"{stat_label}{qualifier} {symbol} {value}".strip()
 
     @staticmethod
     def _attach_input_condition(token_text: str, cond: str) -> str:
@@ -724,7 +707,13 @@ class CubeAnalyzerService:
             res += f" ({'; '.join(extra_mods)})"
         return res
 
-    def analyze_recipe(self, row: Dict[str, str], status: Optional[str] = None) -> CubeRecipeDTO:
+    def analyze_recipe(
+        self,
+        row: Dict[str, str],
+        row_index: Optional[int] = None,
+    ) -> CubeRecipeDTO:
+        """Analyze one cubemain row. ``row_index`` is its 0-based data row in
+        cubemain.txt, the index the game uses for the recipe, and becomes its ID."""
         desc = row.get("description", "Unknown Recipe").strip()
         enabled = row.get("enabled", "1").strip() == "1"
         actual_inputs = []
@@ -749,20 +738,18 @@ class CubeAnalyzerService:
             if out and out != "0":
                 mods = self._resolve_row_output_modifiers(row, prefix=mod_prefix)
                 outputs.append(self.resolve_output(out, modifiers=mods))
-        if status is None:
-            status = _status_for_row(desc.lower(), row, self.retail_recipe_rows) if self.retail_repo else "unchanged"
         return {
-            "id": desc,
+            "id": str(row_index) if row_index is not None else desc,
+            "row_index": row_index,
             "description": desc,
             "enabled": enabled,
-            "status": status,
             "inputs": actual_inputs,
             "outputs": outputs,
             "raw_row": row,
         }
 
     def analyze_all_recipes(self) -> List[CubeRecipeGroupDTO]:
-        all_recipes = self.analyze_raw_recipes(include_removed=True)
+        all_recipes = self.analyze_raw_recipes()
         groups: Dict[str, List[CubeRecipeDTO]] = {}
 
         for r in all_recipes:
@@ -776,7 +763,6 @@ class CubeAnalyzerService:
                 "summary": meta["summary"],
                 "action": meta["action"],
                 "order": meta["order"],
-                "status_counts": self._recipe_status_counts(recipes),
                 "corruption_summaries": self._corruption_summaries(recipes) if name == "Corruption Recipes" else [],
                 "recipes": sorted(self._display_recipes(name, recipes), key=self._recipe_sort_key),
             }
@@ -837,7 +823,7 @@ class CubeAnalyzerService:
             for index in range(2, 8)
             if raw.get(f"input {index}", "").strip() and raw.get(f"input {index}", "").strip() != "0"
         )
-        return (recipe.get("status", "unchanged"), output, extra_inputs, modifiers)
+        return (output, extra_inputs, modifiers)
 
     def _classic_craft_display_recipe(self, rows: List[CubeRecipeDTO]) -> CubeRecipeDTO:
         first = rows[0]
@@ -855,16 +841,15 @@ class CubeAnalyzerService:
 
         base_names = self._classic_craft_base_names(rows)
         display_description = f"{family} {base_names[0]} Craft" if len(base_names) == 1 else f"{family} Craft"
-        self._condensed_recipe_ids.add(display_description)
 
         return {
             "id": display_description,
             "description": display_description,
             "enabled": True,
-            "status": first.get("status", "unchanged"),
             "inputs": inputs,
             "outputs": outputs,
             "raw_row": raw,
+            "condensed": True,
         }
 
     def _craft_family_name(
@@ -981,7 +966,7 @@ class CubeAnalyzerService:
             for index in range(1, 6)
             if raw.get(f"mod {index}", "").strip()
         )
-        return (recipe.get("status", "unchanged"), raw.get("output", "").strip().lower(), extra_inputs, modifiers)
+        return (raw.get("output", "").strip().lower(), extra_inputs, modifiers)
 
     def _item_upgrade_display_recipe(self, rows: List[CubeRecipeDTO]) -> CubeRecipeDTO:
         first = rows[0]
@@ -998,16 +983,15 @@ class CubeAnalyzerService:
 
         extra_inputs = [self.resolve_token(token) for token in self._classic_craft_extra_inputs(raw)]
         display_id = f"{from_tier} -> {to_tier} {quality_label} ({base_label})".strip()
-        self._condensed_recipe_ids.add(display_id)
 
         return {
             "id": display_id,
             "description": display_id,
             "enabled": True,
-            "status": first.get("status", "unchanged"),
             "inputs": [subject] + extra_inputs,
             "outputs": [f"{to_tier} ({self.get_item_name('useitem')})"],
             "raw_row": raw,
+            "condensed": True,
         }
 
     def _condense_socketing_recipes(self, recipes: List[CubeRecipeDTO]) -> List[CubeRecipeDTO]:
@@ -1044,7 +1028,6 @@ class CubeAnalyzerService:
             for c, p, mn, mx, ch in self._slot_mods(raw)
         )
         return (
-            recipe.get("status", "unchanged"),
             raw.get("output", "").strip().lower(),
             raw.get("output b", "").strip().lower(),
             raw.get("output c", "").strip().lower(),
@@ -1079,16 +1062,15 @@ class CubeAnalyzerService:
         output_mods = [sock_lbl] + extra_mods
         catalyst_lbl = self.resolve_token(raw.get("input 2", ""))
         display_id = f"{sock_lbl}: {base_label} (+ {catalyst_lbl})" if base_label else sock_lbl
-        self._condensed_recipe_ids.add(display_id)
 
         return {
             "id": display_id,
             "description": display_id,
             "enabled": True,
-            "status": first.get("status", "unchanged"),
             "inputs": [item_label, catalyst_lbl],
             "outputs": [f"{self.get_item_name('useitem')} ({'; '.join(output_mods)})"],
             "raw_row": raw,
+            "condensed": True,
         }
 
     @staticmethod
@@ -1308,9 +1290,6 @@ class CubeAnalyzerService:
         return bool(cat_base) and refund_base == cat_base and not self._row_mod_codes(raw)
 
     def _recipe_group_name(self, recipe: CubeRecipeDTO) -> str:
-        if recipe.get("status") == "removed":
-            return "Removed Baseline Recipes"
-
         raw = recipe.get("raw_row", {})
         if not raw:
             return "General Recipes"
@@ -1397,7 +1376,7 @@ class CubeAnalyzerService:
 
     def display_title(self, recipe: CubeRecipeDTO) -> str:
         """Generates a localized player-facing recipe title from resolved inputs, outputs, and modifiers."""
-        if recipe.get("id") in self._condensed_recipe_ids:
+        if recipe.get("condensed"):
             return recipe.get("description", "")
 
         inputs = [str(inp).strip() for inp in recipe.get("inputs", []) if str(inp).strip()]
@@ -1661,7 +1640,6 @@ class CubeAnalyzerService:
                     "detail": self._corruption_outcome_detail(recipe),
                     "chance": self._format_corruption_percent(span),
                     "range": str(cursor) if cursor == threshold else f"{cursor}-{threshold}",
-                    "status": recipe.get("status", "unchanged"),
                 }
             )
             cursor = threshold + 1
@@ -1677,7 +1655,6 @@ class CubeAnalyzerService:
                         "detail": "Falls through to the general corruption result for this item type.",
                         "chance": self._format_corruption_percent(gap),
                         "range": str(cursor) if gap == 1 else f"{cursor}-{val - 1}",
-                        "status": "unchanged",
                     }
                 )
             for idx, recipe in enumerate(exact_by_val[val]):
@@ -1696,7 +1673,6 @@ class CubeAnalyzerService:
                         "detail": detail,
                         "chance": chance,
                         "range": str(val),
-                        "status": recipe.get("status", "unchanged"),
                     }
                 )
             cursor = val + 1
@@ -1709,7 +1685,6 @@ class CubeAnalyzerService:
                     "detail": "Falls through to the general corruption result for this item type.",
                     "chance": self._format_corruption_percent(rem),
                     "range": str(cursor) if rem == 1 else f"{cursor}-1000",
-                    "status": "unchanged",
                 }
             )
         return outcomes
@@ -1820,43 +1795,21 @@ class CubeAnalyzerService:
         )
         return has_input and has_output
 
-    @staticmethod
-    def _recipe_status_counts(recipes: List[CubeRecipeDTO]) -> Dict[str, int]:
-        counts = {"added": 0, "modified": 0, "removed": 0, "unchanged": 0}
-        for recipe in recipes:
-            status = recipe.get("status", "unchanged")
-            counts[status] = counts.get(status, 0) + 1
-        return counts
-
-    def _recipe_sort_key(self, recipe: CubeRecipeDTO) -> Tuple[int, str, str]:
-        status_order = {"added": 0, "modified": 1, "unchanged": 2, "removed": 3}
+    def _recipe_sort_key(self, recipe: CubeRecipeDTO) -> Tuple[str, str]:
         raw = recipe.get("raw_row") or {}
         if raw:
             gift_info = self._holiday_gift_info(raw)
             if gift_info is not None:
-                return (status_order.get(recipe.get("status", "unchanged"), 2), f"{gift_info[0]:04d}", str(recipe.get("id", "")))
+                return (f"{gift_info[0]:04d}", str(recipe.get("id", "")))
         raw_desc = str(raw.get("description") or recipe.get("description", ""))
-        return (status_order.get(recipe.get("status", "unchanged"), 2), raw_desc.lower(), str(recipe.get("id", "")))
+        return (raw_desc.lower(), str(recipe.get("id", "")))
 
-    def analyze_raw_recipes(self, include_removed: bool = False) -> List[CubeRecipeDTO]:
-        recipes_data = self.repo.get_excel_table("cubemain")
-        recipes = [
-            self.analyze_recipe(row)
-            for row in recipes_data
+    def analyze_raw_recipes(self) -> List[CubeRecipeDTO]:
+        return [
+            self.analyze_recipe(row, row_index=index)
+            for index, row in enumerate(self.repo.get_excel_table("cubemain"))
             if self._is_enabled_recipe_row(row)
         ]
-
-        if include_removed and self.retail_repo:
-            bk_recipe_keys = {
-                row.get("description", "").strip().lower()
-                for row in recipes_data
-                if row.get("description") and self._is_enabled_recipe_row(row)
-            }
-            retail_analyzer = CubeAnalyzerService(self.retail_repo)
-            for key, row in self.retail_recipe_rows.items():
-                if key not in bk_recipe_keys and self._is_enabled_recipe_row(row):
-                    recipes.append(retail_analyzer.analyze_recipe(row, status="removed"))
-        return recipes
 
 
 class RecipePresentationBuilder:
@@ -1964,7 +1917,7 @@ class RecipePresentationBuilder:
             )
         )
         counts = {
-            "raw_enabled_rows": len([recipe for recipe in self.raw_recipes if recipe.get("status") != "removed"]),
+            "raw_enabled_rows": len(self.raw_recipes),
             "display_groups": len(self.groups),
             "craft_rows": sum(len(section["rows"]) for section in crafting["sections"]),
             "corruption_cards": corruption_cards,
@@ -1990,8 +1943,7 @@ class RecipePresentationBuilder:
         craft_recipes = [
             recipe
             for recipe in self.raw_recipes
-            if recipe.get("status") != "removed"
-            and self.analyzer._is_craft_row(recipe.get("raw_row", {}))
+            if self.analyzer._is_craft_row(recipe.get("raw_row", {}))
             and "mag" in self._token_parts(recipe.get("raw_row", {}).get("input 1", ""))
         ]
         grouped: Dict[Tuple[str, str, str], List[CubeRecipeDTO]] = {}
@@ -2651,8 +2603,7 @@ class RecipePresentationBuilder:
     def pierce_page(self) -> Dict[str, Any]:
         pierce_recipes = [
             recipe for recipe in self.raw_recipes
-            if recipe.get("status") != "removed"
-            and self.analyzer._is_pierce_row(recipe.get("raw_row", {}))
+            if self.analyzer._is_pierce_row(recipe.get("raw_row", {}))
         ]
         grouped: Dict[Tuple[Any, ...], List[Tuple[CubeRecipeDTO, str, str]]] = {}
         for recipe in pierce_recipes:
@@ -2891,14 +2842,12 @@ class RecipePresentationBuilder:
 
     def raw_page(self) -> Dict[str, Any]:
         rows = []
-        enabled_recipes = [recipe for recipe in self.raw_recipes if recipe.get("status") != "removed"]
-        for index, recipe in enumerate(enabled_recipes, start=1):
+        for recipe in self.raw_recipes:
             raw = recipe.get("raw_row", {})
             rows.append(
                 {
-                    "row": index,
+                    "row": recipe.get("row_index"),
                     "description": recipe["description"],
-                    "status": recipe.get("status", "unchanged"),
                     "inputs": recipe["inputs"],
                     "outputs": recipe["outputs"],
                     "raw_inputs": [raw.get(f"input {i}", "").strip() for i in range(1, 8) if raw.get(f"input {i}", "").strip()],
@@ -2914,15 +2863,12 @@ class RecipePresentationBuilder:
             "description": title,
             "ingredients": recipe.get("inputs", []),
             "results": recipe.get("outputs", []),
-            "status": recipe.get("status", "unchanged"),
             "search_text": " ".join([title, " ".join(recipe.get("inputs", [])), " ".join(recipe.get("outputs", []))]),
         }
 
     def _augment_rows(self) -> List[Dict[str, Any]]:
         grouped: Dict[Tuple[Tuple[str, ...], Tuple[Tuple[str, str, str], ...]], List[CubeRecipeDTO]] = {}
         for recipe in self.raw_recipes:
-            if recipe.get("status") == "removed":
-                continue
             raw = recipe.get("raw_row", {})
             if not self.analyzer._is_augment_row(raw):
                 continue
@@ -2954,8 +2900,7 @@ class RecipePresentationBuilder:
                     "_canon_sort": (canon_desc, tuple(c.casefold() for c in sorted_codes), mods, rest),
                     "ingredients": ingredients,
                     "results": fixed_props,
-                    "status": first.get("status", "unchanged"),
-                    "search_text": " ".join([title, " ".join(item_types), " ".join(ingredients), " ".join(fixed_props)]),
+                            "search_text": " ".join([title, " ".join(item_types), " ".join(ingredients), " ".join(fixed_props)]),
                 }
             )
         return [

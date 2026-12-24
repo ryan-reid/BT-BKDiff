@@ -15,11 +15,14 @@ def remove_stale_markdown_reports(report_dir: str) -> None:
 
 def get_key_column(filename: str) -> str:
     mapping = {
-        'armor.txt': 'name', 'automagic.txt': 'Name', 'charstats.txt': 'class', 'cubemain.txt': 'description',
+        'armor.txt': 'code', 'automagic.txt': 'Name', 'charstats.txt': 'class', 'cubemain.txt': 'description',
         'difficultylevels.txt': 'Name', 'experience.txt': 'Level', 'gamble.txt': 'name', 'gems.txt': 'name',
         'itemstatcost.txt': 'Stat', 'itemtypes.txt': 'ItemType', 'levels.txt': 'Name', 'missiles.txt': 'Missile',
-        'monstats.txt': 'Id', 'properties.txt': 'code', 'skills.txt': 'skill', 'uniqueitems.txt': 'index'
+        'monstats.txt': 'Id', 'properties.txt': 'code', 'skills.txt': 'skill', 'uniqueitems.txt': 'index',
+        'lvlmaze.txt': 'Level', 'monpreset.txt': 'Place', 'shrines.txt': 'Code',
     }
+    # Tables without a mapping use ``code`` when present, otherwise their first
+    # column (see ExcelComparisonService.resolve_key_column).
     return mapping.get(filename, 'code')
 
 def run(new_dir: str, old_dir: str, out_dir: str, old_label: str = "BTDiablo", new_label: str = "BKDiablo"):

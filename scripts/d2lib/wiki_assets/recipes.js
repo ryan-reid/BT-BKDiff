@@ -9,7 +9,6 @@
     tUi,
     activeLocaleCode,
     resolveString: resolveCommonString,
-    statusBadgeLabel,
     createStringsLoader: createCommonStringsLoader,
   } = globalThis.WikiCommon;
 
@@ -302,7 +301,7 @@
     return `${filterHtml}${body}`;
   }
 
-  function renderSectionedRecipes(pageObj, kind, stringsMap, state, newLabel) {
+  function renderSectionedRecipes(pageObj, kind, stringsMap, state) {
     const uiPrefix = kind === "reforge_upgrade" ? "recipes.reforge.section." : "recipes.materials.section.";
     const filtersAria = tUi(
       kind === "reforge_upgrade" ? "recipes.reforge_filters_aria" : "recipes.materials_filters_aria",
@@ -331,12 +330,9 @@
         const notes = resolveList(stringsMap, row.details_keys || row.notes_keys);
         const hay = [secTitle, desc, ingredients.join(" "), results.join(" "), notes.join(" ")].join(" ");
         if (!matchesFilterAndQuery(filterTag, state.filter, hay, state.query)) return "";
-        const badge = row.status && row.status !== "unchanged"
-          ? ` <span class="badge">${escapeHtml(statusBadgeLabel(row.status, newLabel))}</span>`
-          : "";
         return `
           <tr data-filter-tags="${escapeHtml(filterTag)}">
-            <td data-label="${escapeHtml(thRecipe)}"><strong>${escapeHtml(desc)}</strong>${badge}</td>
+            <td data-label="${escapeHtml(thRecipe)}"><strong>${escapeHtml(desc)}</strong></td>
             <td data-label="${escapeHtml(thIng)}">${escapeHtml(ingredients.join(" + "))}</td>
             <td data-label="${escapeHtml(thResult)}">${results.map((r) => `<div>${escapeHtml(r)}</div>`).join("")}</td>
             <td data-label="${escapeHtml(thNotes)}">${notes.map((n) => `<div>${escapeHtml(n)}</div>`).join("")}</td>
@@ -433,7 +429,7 @@
     return `${filterHtml}${body}`;
   }
 
-  function renderRawRecipes(data, stringsMap, state, newLabel) {
+  function renderRawRecipes(data, stringsMap, state) {
     const rawObj = data.raw || {};
     const thDesc = tUi("recipes.th_description", "Description");
     const thIn = tUi("recipes.th_inputs", "Inputs");
@@ -444,15 +440,12 @@
       const outputs = resolveList(stringsMap, row.outputs_keys);
       const rawIn = (row.raw_inputs || []).join(" + ");
       const rawOut = (row.raw_outputs || []).join(", ");
-      const hay = [String(row.row || ""), row.status || "", desc, inputs.join(" "), outputs.join(" "), rawIn, rawOut].join(" ");
+      const hay = [String(row.row ?? ""), desc, inputs.join(" "), outputs.join(" "), rawIn, rawOut].join(" ");
       if (state.query && !normalizeText(hay).includes(state.query)) return "";
-      const badge = row.status && row.status !== "unchanged"
-        ? ` <span class="badge">${escapeHtml(statusBadgeLabel(row.status, newLabel))}</span>`
-        : "";
       return `
         <tr>
           <td data-label="#">${escapeHtml(String(row.row ?? ""))}</td>
-          <td data-label="${escapeHtml(thDesc)}"><strong>${escapeHtml(desc)}</strong>${badge}</td>
+          <td data-label="${escapeHtml(thDesc)}"><strong>${escapeHtml(desc)}</strong></td>
           <td data-label="${escapeHtml(thIn)}">${escapeHtml(inputs.join(" + "))}${rawIn ? `<div class="muted"><code>${escapeHtml(rawIn)}</code></div>` : ""}</td>
           <td data-label="${escapeHtml(thOut)}">${outputs.map((o) => `<div>${escapeHtml(o)}</div>`).join("")}${rawOut ? `<div class="muted"><code>${escapeHtml(rawOut)}</code></div>` : ""}</td>
         </tr>
@@ -485,16 +478,16 @@
       : `<p class="search-empty">${escapeHtml(tUi("search.no_matching_entries", "No matching entries."))}</p>`;
   }
 
-  function renderRecipesView(pageKind, data, stringsMap, state = { filter: "all", query: "" }, newLabel = "BKDiablo") {
+  function renderRecipesView(pageKind, data, stringsMap, state = { filter: "all", query: "" }) {
     if (pageKind === "overview") return renderOverview(data, stringsMap);
     if (pageKind === "crafting") return renderCrafting(data, stringsMap, state);
     if (pageKind === "corruptions") return renderCorruptions(data, stringsMap, state);
     if (pageKind === "pierce") return renderPierce(data, stringsMap, state);
     if (pageKind === "reforge_upgrade" || pageKind === "materials") {
-      return renderSectionedRecipes(data[pageKind] || {}, pageKind, stringsMap, state, newLabel);
+      return renderSectionedRecipes(data[pageKind] || {}, pageKind, stringsMap, state);
     }
     if (pageKind === "all") return renderAllRecipes(data, stringsMap, state);
-    if (pageKind === "raw") return renderRawRecipes(data, stringsMap, state, newLabel);
+    if (pageKind === "raw") return renderRawRecipes(data, stringsMap, state);
     return "";
   }
 
@@ -505,7 +498,6 @@
     if (!dataUrl || typeof fetch !== "function") return;
     const pageKind = root.dataset.recipesPage || "overview";
     const stringsRoot = root.dataset.recipesStringsRoot || "";
-    const newLabel = root.dataset.newLabel || "BKDiablo";
     const loadStrings = createStringsLoader(stringsRoot);
     const searchInput = document.querySelector("#recipes-search");
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
@@ -523,7 +515,7 @@
 
     async function renderNow(localeCode) {
       const stringsMap = await loadStrings(localeCode || activeLocaleCode());
-      root.innerHTML = renderRecipesView(pageKind, data, stringsMap, state, newLabel);
+      root.innerHTML = renderRecipesView(pageKind, data, stringsMap, state);
       root.querySelectorAll("[data-recipe-filter]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.filter = String(btn.dataset.recipeFilter || "all");

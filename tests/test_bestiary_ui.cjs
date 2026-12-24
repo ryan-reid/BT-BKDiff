@@ -161,7 +161,9 @@ test("bestiary.js renders rows from locale-neutral JSON, filters live, and swaps
         is_boss: false,
         level_norm: 12,
         level_nm: 48,
-        level_hell: 85,
+        level_nm_max: 48,
+        level_hell: 80,
+        level_hell_max: 85,
         hp_hell: { min: 900, max: 900 },
         resists_hell: { physical: 100 },
         immunities_hell: ["physical"],
@@ -179,6 +181,8 @@ test("bestiary.js renders rows from locale-neutral JSON, filters live, and swaps
   assert.match(htmlEn, /Cold Beast/);
   assert.match(htmlEn, /400-480/);
   assert.match(htmlEn, />900</);
+  assert.match(htmlEn, /10 \/ 45 \/ 75/);
+  assert.match(htmlEn, /12 \/ 48 \/ 80-85/);
   assert.match(htmlEn, /Immune to Cold/);
   assert.match(htmlEn, /Boss/);
   assert.match(htmlEn, /BKDiablo Only/);
