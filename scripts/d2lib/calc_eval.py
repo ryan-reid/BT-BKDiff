@@ -253,6 +253,24 @@ def _run(program: List[Tuple[int, object]]) -> Number:
     return 0
 
 
+def const_text(value: object) -> str:
+    """Text for a value substituted into a formula before :func:`eval_d2_calc`.
+
+    In the game an identifier is one token, so a negative value is written "[-4]"
+    to stay one constant (``max(ln12, 5)`` with ln12 = -4 is 5, not a compile
+    error), and floats are written without an exponent but with their decimal point.
+    """
+    if isinstance(value, float):
+        # Keep the decimal point: a float must stay a float (no integer division).
+        text = format(value, ".6f").rstrip("0")
+        text = text + "0" if text.endswith(".") else text
+    else:
+        text = str(value).strip()
+    if text.startswith("-") and text[1:].replace(".", "", 1).isdigit():
+        return f"[{text}]"
+    return text
+
+
 def effective_formula(text: str) -> str:
     """The part of a formula with unclosed brackets that the game evaluates.
 
@@ -295,8 +313,9 @@ def eval_d2_calc(expr: str) -> Number:
 
 
 def try_eval_d2_calc(expr: str) -> Optional[float]:
-    """:func:`eval_d2_calc` as a float, or ``None`` when the expression can't be evaluated."""
+    """:func:`eval_d2_calc` as a float, or ``None`` when the expression can't be read or
+    does not compile (the game would show 0; callers use None to show nothing)."""
     try:
-        return float(eval_d2_calc(expr))
-    except (ValueError, TypeError, RecursionError):
+        return float(_run(_compile(str(expr))))
+    except (_CompileError, ValueError, TypeError, RecursionError):
         return None

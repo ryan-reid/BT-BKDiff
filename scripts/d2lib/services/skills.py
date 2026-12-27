@@ -11,7 +11,7 @@ from d2lib.repository import (
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
 from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, diminishing_return, parse_param_pair
-from d2lib.calc_eval import effective_formula, eval_d2_calc as _eval_d2_calc_expr
+from d2lib.calc_eval import const_text, effective_formula, eval_d2_calc as _eval_d2_calc_expr
 from d2lib.skill_engine import LEVEL_BRACKETS
 from d2lib.utils import slugify, strip_markdown
 
@@ -174,10 +174,7 @@ def _atom(value: Any) -> str:
     """Text for a value substituted into a calc string. In the game an identifier is one
     token, so a negative value must not become a separate "-": eval_d2_calc reads
     "[-4]" as one constant (``max(ln12, 5)`` with ln12 = -4 is 5, not a compile error)."""
-    text = str(value).strip()
-    if text.startswith("-") and text[1:].replace(".", "", 1).isdigit():
-        return f"[{text}]"
-    return text
+    return const_text(value)
 
 
 class SkillAnalyzerService:
@@ -248,7 +245,10 @@ class SkillAnalyzerService:
         Range 7 / LevRange 2 data gives when LevRange counts each level beyond 1. The
         miss('x'.rang) values the game shows (Blaze, the Sigils) use the skill's level."""
         mlvl = max(int(lvl) - 1, 0) if desc_symbol else int(lvl)
-        value = int(float(self.resolve_calc(m.get("Range", "0") or "0", s, mlvl, mlvl, desc_row, depth + 1, with_synergies=with_synergies) or 0))
+        try:
+            value = int(float(self.resolve_calc(m.get("Range", "0") or "0", s, mlvl, mlvl, desc_row, depth + 1, with_synergies=with_synergies) or 0))
+        except (TypeError, ValueError):
+            value = 0
         lev_range = str(m.get("LevRange", "") or "").strip()
         if lev_range.lstrip("-").isdigit():
             value += int(lev_range) * mlvl
