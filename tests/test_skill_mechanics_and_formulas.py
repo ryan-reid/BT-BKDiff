@@ -214,7 +214,8 @@ class TestLiveFormulasAndMechanics(unittest.TestCase):
         self.assertEqual("3.00s", fw["Duration"]["l1"])
         self.assertEqual("(7+68) / 25", fw["Duration"]["formula"])
         fwall = {e["label"]: e for e in by_class_skill["Fire Wall"]}
-        self.assertEqual("6.00y", fwall["Range"]["l1"])
+        # m1rn reads the missile's Range formula one level lower: 7 frames -> 4.67 yards at 1 (#205).
+        self.assertEqual("4.67y", fwall["Range"]["l1"])
 
     def test_hidden_mechanics_across_classes(self):
         mechs = {}

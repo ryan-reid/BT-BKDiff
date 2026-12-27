@@ -136,6 +136,30 @@ _PASSIVE_STAT_VARS = {
 }
 
 
+# skillcalc math / madm / macr (D2MOO cases 23-25): the passivecalc of these stats.
+_MASTERY_PASSIVE_STATS = {
+    "math": ("passive_mastery_melee_th", "passive_mastery_throw_th"),
+    "madm": ("passive_mastery_melee_dmg", "passive_mastery_throw_dmg"),
+    "macr": ("passive_mastery_melee_crit", "passive_mastery_throw_crit"),
+}
+
+# Damage symbols -> (column, ">> 8", with mastery). D2MOO cases 17/18 (edmn/edmx), 38/39
+# (edns/edxs), 49/50 (enma/exma), 52/53 (enms/exms); pnma..pxms are D2R's physical ones.
+_DAMAGE_SYMBOLS = {
+    "edmn": ("EMin", True, False), "edmx": ("EMax", True, False),
+    "edns": ("EMin", False, False), "edxs": ("EMax", False, False),
+    "enma": ("EMin", True, True), "exma": ("EMax", True, True),
+    "enms": ("EMin", False, True), "exms": ("EMax", False, True),
+    "pnma": ("MinDam", True, False), "pxma": ("MaxDam", True, False),
+    "pnms": ("MinDam", False, False), "pxms": ("MaxDam", False, False),
+}
+
+
+def _apply_ratio(value: int, pct: int) -> int:
+    """DATATBLS_ApplyRatio(value, pct, 100): integer, truncating toward zero."""
+    return int(value * pct / 100)
+
+
 def _atom(value: Any) -> str:
     """Text for a value substituted into a calc string. In the game an identifier is one
     token, so a negative value must not become a separate "-": eval_d2_calc reads
@@ -165,6 +189,60 @@ class SkillAnalyzerService:
             add = sum(int(s.get(f"{p_root}{_level_bracket(i)}", "0") or "0") for i in range(1, lvl)) if p_root else 0
             return base + add
         except: return 0
+
+    def _calc_int(self, calc: str, s, lvl, blvl, *, with_synergies: bool) -> int:
+        try:
+            return int(float(self.resolve_calc(calc, s, lvl, blvl, with_synergies=with_synergies)))
+        except (TypeError, ValueError):
+            return 0
+
+    def skill_damage(self, s, lvl, blvl, col: str, *, with_synergies: bool = False, mastery: bool = False) -> int:
+        """A skill's damage in 1/256 units, as D2MOO SKILLS_GetMin/MaxElemDamage (EMin/EMax)
+        and SKILLS_GetMin/MaxPhysDamage (MinDam/MaxDam), without weapon damage.
+
+        The synergy formula (EDmgSymPerCalc, or DmgSymPerCalc for physical damage) is
+        evaluated at the skill's total level and is always applied: in self-only views the
+        other skills it names count as 0 unless ``with_synergies``, so a formula that only
+        scales with the skill's own level (Magic Arrow) still counts. Elemental minimum
+        damage only gets it when it is above 1 or grows with level (min 1 lightning stays 1).
+        """
+        hit_shift = int(s.get("HitShift", "8") or "8")
+        raw = int(self.get_dam_generic(s, lvl, col))
+        if col in ("EMin", "EMax"):
+            dmg = raw << hit_shift if hit_shift >= 0 else raw >> -hit_shift
+            calc = str(s.get("EDmgSymPerCalc", "") or "").strip()
+            first_step = str(s.get(f"{_level_damage_root(s, col)}1", "") or "").strip()
+            if calc and (col == "EMax" or dmg > 256 or first_step not in ("", "0")):
+                dmg += _apply_ratio(dmg, self._calc_int(calc, s, lvl, blvl, with_synergies=with_synergies))
+            if mastery:
+                dmg = int(dmg * self.get_mastery_mult(s, lvl))
+            return dmg
+        calc = str(s.get("DmgSymPerCalc", "") or "").strip()
+        if calc:
+            raw += _apply_ratio(raw, self._calc_int(calc, s, lvl, blvl, with_synergies=with_synergies))
+        return raw << hit_shift if hit_shift >= 0 else raw >> -hit_shift
+
+    def skill_elem_length(self, s, lvl, blvl, *, with_synergies: bool = False) -> int:
+        """D2MOO SKILLS_GetElementalLength: ELen + level steps, plus ELenSymPerCalc %."""
+        length = int(self.get_elen_generic(s, lvl))
+        calc = str(s.get("ELenSymPerCalc", "") or "").strip()
+        if calc:
+            length += _apply_ratio(length, self._calc_int(calc, s, lvl, blvl, with_synergies=with_synergies))
+        return length
+
+    def missile_range(self, m, s, lvl, blvl, desc_row=None, depth: int = 0, *, with_synergies: bool = False, desc_symbol: bool = False) -> int:
+        """A missile's Range in frames (misscalc "rang"; skilldesc m#rn with ``desc_symbol``).
+
+        For m#rn the game reads the Range formula one level lower than the skill: Fire
+        Wall's "7 + (lvl * 2)" is 7 frames (4.6 yards) at level 1 in game, as the older
+        Range 7 / LevRange 2 data gives when LevRange counts each level beyond 1. The
+        miss('x'.rang) values the game shows (Blaze, the Sigils) use the skill's level."""
+        mlvl = max(int(lvl) - 1, 0) if desc_symbol else int(lvl)
+        value = int(float(self.resolve_calc(m.get("Range", "0") or "0", s, mlvl, mlvl, desc_row, depth + 1, with_synergies=with_synergies) or 0))
+        lev_range = str(m.get("LevRange", "") or "").strip()
+        if lev_range.lstrip("-").isdigit():
+            value += int(lev_range) * mlvl
+        return value
 
     def get_synergy_mult(self, s, blvl, *, with_synergies: bool = False, elemental: bool = True):
         """Synergy multiplier for a skill's damage. Elemental damage uses EDmgSymPerCalc and
@@ -286,28 +364,26 @@ class SkillAnalyzerService:
                 if aura_range:
                     return self.resolve_calc(aura_range, s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
                 return 0
-            if var in ["macr","madm","math"]:
-                off = 1 if var=="macr" else (3 if var=="madm" else 5)
-                return p(off) + (lvl - 1) * p(off+1)
+            if var in _MASTERY_PASSIVE_STATS:
+                # D2MOO D2Common_11032 (skillcalc math/madm/macr = cases 23/24/25): the passivecalc
+                # whose passivestat is the melee or throw mastery stat of that kind.
+                for idx in range(1, 7):
+                    if str(s.get(f"passivestat{idx}", "") or "").strip().lower() in _MASTERY_PASSIVE_STATS[var]:
+                        return self.resolve_calc(s.get(f"passivecalc{idx}", "0"), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+                return 0
             if var == "edln":
-                return self.get_elen_generic(s, lvl)
-            if var == "toht": return int(s.get("ToHit", "0") or "0") + int(s.get("LevToHit", "0") or "0") * (lvl - 1)
+                return self.skill_elem_length(s, lvl, blvl, with_synergies=with_synergies)
+            if var == "toht":
+                # D2MOO case 20: ToHitCalc replaces ToHit / LevToHit when it is set.
+                to_hit_calc = str(s.get("ToHitCalc", "") or "").strip()
+                if to_hit_calc:
+                    return self.resolve_calc(to_hit_calc, s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+                return int(s.get("ToHit", "0") or "0") + int(s.get("LevToHit", "0") or "0") * (lvl - 1)
+            if var in _DAMAGE_SYMBOLS:
+                col, shifted, mastery = _DAMAGE_SYMBOLS[var]
+                raw = self.skill_damage(s, lvl, blvl, col, with_synergies=with_synergies, mastery=mastery and not self.self_only)
+                return raw >> 8 if shifted else raw
             if self.self_only:
-                if var in ["pnma", "pxma", "edmn", "edmx", "enma", "exma"]:
-                    col = "MinDam" if var == "pnma" else ("MaxDam" if var == "pxma" else ("EMin" if var in ["edmn", "enma"] else "EMax"))
-                    base = apply_hitshift(self.get_dam_generic(s, lvl, col), int(s.get("HitShift", "8") or "8") - 8)
-                    if with_synergies:
-                        if var in {"pnma", "pxma"} and s.get("DmgSymPerCalc"):
-                            base *= self.get_synergy_mult(s, blvl, with_synergies=True, elemental=False)
-                        elif var in {"enma", "exma"}:
-                            base *= self.get_synergy_mult(s, blvl, with_synergies=True)
-                    return base
-                if var in ["enms", "exms", "edns", "edxs"]:
-                    col = "EMin" if var in ["enms", "edns"] else "EMax"
-                    base = apply_hitshift(self.get_dam_generic(s, lvl, col), int(s.get("HitShift", "8") or "8"))
-                    if with_synergies and var in {"enms", "exms"}:
-                        base *= self.get_synergy_mult(s, blvl, with_synergies=True)
-                    return base
                 if var == "mael":
                     # Elemental mastery is another skill: excluded in self-only views. The
                     # missile synergy it used to stand in for is now part of m#eo/ey itself.
@@ -323,23 +399,7 @@ class SkillAnalyzerService:
                             if value is not None:
                                 return value
                             if m_type == "rn":
-                                return self.resolve_calc(m.get("Range", "0") or "0", s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
-            # Damage symbols follow D2MOO SKILLS_EvaluateSkillFormula: instant
-            # damage (cases 17/18) is (raw << HitShift) >> 8, and the per-frame
-            # symbols (cases 38/39) stay raw << HitShift in 1/256 units for the
-            # calc string to divide. Same scaling as the self_only path above.
-            hit_shift = int(s.get("HitShift", "8") or "8")
-            if var in ("pnma", "pxma", "edmn", "edmx", "enma", "exma"):
-                col = "MinDam" if var == "pnma" else ("MaxDam" if var == "pxma" else ("EMin" if var in ("edmn", "enma") else "EMax"))
-                base = apply_hitshift(self.get_dam_generic(s, lvl, col), hit_shift - 8)
-                if var in ("enma", "exma"):
-                    return base * self.get_synergy_mult(s, blvl) * self.get_mastery_mult(s, lvl)
-                return base
-            if var in ["enms", "exms", "edns", "edxs"]:
-                base = apply_hitshift(self.get_dam_generic(s, lvl, "EMin" if var in ["enms","edns"] else "EMax"), hit_shift)
-                if var in ("enms", "exms"):
-                    return base * self.get_synergy_mult(s, blvl) * self.get_mastery_mult(s, lvl)
-                return base
+                                return self.missile_range(m, s, lvl, blvl, desc_row, depth, with_synergies=with_synergies, desc_symbol=True)
             if var == "mael": return (self.get_mastery_mult(s, lvl) - 1.0) * 100.0
             if desc_row and var.startswith("m") and len(var)==4:
                 m_name = desc_row.get(f"descmissile{var[1]}")
@@ -350,7 +410,7 @@ class SkillAnalyzerService:
                         value = self._missile_symbol(m, s, lvl, blvl, m_type, synergy=True, with_synergies=with_synergies)
                         if value is not None:
                             return value
-                        if m_type == "rn": return self.resolve_calc(m.get("Range", "0") or "0", s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+                        if m_type == "rn": return self.missile_range(m, s, lvl, blvl, desc_row, depth, with_synergies=with_synergies, desc_symbol=True)
             if var.startswith("clc"):
                 clc_idx = "10" if var[3:] == "0" else var[3:]
                 return self.resolve_calc(s.get(f"calc{clc_idx}", s.get(f"cltcalc{clc_idx}", "0")), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
@@ -398,12 +458,20 @@ class SkillAnalyzerService:
             prop = m.group(2)
             if self.self_only:
                 self_name = str(s.get("skill", "") or "").strip().lower()
-                if target_name.strip().lower() != self_name and prop.strip().lower() in {"blvl", "lvl"}:
+                if target_name.strip().lower() != self_name:
+                    # skill('X'.id) is X's identifier at the caster's level in X (BBE guide;
+                    # #206): 0 points without synergies, X's maximum with them. Params are
+                    # constants whatever the level (D2MOO cases 8-15).
+                    target_row = self.skills.get(target_name.strip().lower())
+                    if re.fullmatch(r"par?\d+", prop.strip().lower()):
+                        return _atom(self.get_skill_val(target_row or s, 1, 1, prop.strip().lower(), None, depth + 1))
                     if not with_synergies:
                         return "0"
-                    target_row = self.skills.get(target_name.strip().lower())
                     cap_raw = str((target_row or {}).get("maxlvl", "") or "").strip()
-                    return cap_raw if cap_raw else "20"
+                    cap = int(cap_raw) if cap_raw.isdigit() else 20
+                    if prop.strip().lower() in {"blvl", "lvl"}:
+                        return str(cap)
+                    return _atom(self.get_skill_val(target_row or s, cap, cap, prop, None, depth + 1, with_synergies=with_synergies))
             return _atom(self.get_skill_val(self.skills.get(target_name.lower(), s), lvl, blvl, prop, None, depth + 1, with_synergies=with_synergies))
 
         calc = re.sub(r"skill\('(.*?)'\.(.*?)\)", _skill_ref, calc)
@@ -422,18 +490,17 @@ class SkillAnalyzerService:
             par_m = re.fullmatch(r"par(\d+)", prop_raw)
             if par_m:
                 return _atom(m_row.get(f"Param{par_m.group(1)}", "0") or "0")
-            prop = "Range" if prop_raw == "rang" else prop_raw
-            res = self.resolve_calc(m_row.get(prop, "0"), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
-            try:
-                return _atom(float(res) / 25.0) if prop_raw == "rang" else _atom(res)
-            except:
-                return "0"
+            if prop_raw == "rang":
+                # misscalc "rang" is the Range field, in frames.
+                return _atom(self.missile_range(m_row, s, lvl, blvl, desc_row, depth, with_synergies=with_synergies))
+            res = self.resolve_calc(m_row.get(prop_raw, "0"), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
+            return _atom(res)
 
         calc = re.sub(r"miss\('(.*?)'\.(.*?)\)", missile_sub, calc)
         calc = re.sub(r"stat\('(.*?)'\.(.*?)\)", "0", calc)
 
         B = r"\b"
-        vars_to_res = [r"ln\d+", r"dm\d+", "edln", "mps", "usmc", "toht", "macr", "madm", "math", "pnma", "pxma", "edmn", "edmx", "enma", "exma", "enms", "exms", "edns", "edxs", "mael", "accr", "clc0", "manc", "mapi", "mair", "len", "rng"]
+        vars_to_res = [r"ln\d+", r"dm\d+", "edln", "mps", "usmc", "toht", "macr", "madm", "math", "pnma", "pxma", "pnms", "pxms", "edmn", "edmx", "enma", "exma", "enms", "exms", "edns", "edxs", "mael", "accr", "clc0", "manc", "mapi", "mair", "len", "rng"]
         for i in range(1, 21):
             vars_to_res.extend([f"clc{i}", f"pst{i}", f"ps{i}", f"ast{i}", f"pa{i}"])
         for i in range(1, 4):
@@ -1661,12 +1728,10 @@ class SkillAnalyzerService:
                             cb_num = 0.0
                         c1_low = str(c1 or "").lower()
                         skip_mana = cb_num == 256.0 and any(tok in c1_low for tok in ("usmc", "mps", "manc", "manv"))
-                        skip_rang = cb_num == 25.0 and bool(re.fullmatch(r"\s*miss\('[^']+'\.rang\)\s*", c1_low))
-                        if cb_num > 0 and not skip_mana and not skip_rang:
-                            c1_base = c1
-                            if cb_num == 25.0 and ".rang)" in c1_low:
-                                c1_base = re.sub(r"(miss\('[^']+'\.rang\))", r"(\1*25)", c1)
-                            c1_eval = f"({c1_base})/({float(cb_raw)})"
+                        # miss('x'.rang) is in frames, like the game's identifier, so a
+                        # divisor of 25 turns it into seconds like any other value.
+                        if cb_num > 0 and not skip_mana:
+                            c1_eval = f"({c1})/({float(cb_raw)})"
                             applied_divisor = cb_raw
                 sc, cap = self.analyze_scaling(c1_eval, s, unit, dr)
                 raw_values = [self.resolve_calc(c1_eval, s, l, bl, dr, with_synergies=ws) for l, bl, ws in pts]
