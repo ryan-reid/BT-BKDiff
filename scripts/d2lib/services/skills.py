@@ -114,8 +114,10 @@ def _resolve_shared_symbol(s: Dict[str, str], lvl: int, var: str) -> Tuple[Any, 
         p2 = int(s.get(f"Param{p2_idx}", "0") or "0")
         return diminishing_return(lvl, p1, p2), True
     if var == "mps":
-        # Mana per second (D2MOO case 22): ((25*Mana + (lvl-1)*LevelMana)/2) << ManaShift >> 8
-        val = ((25 * int(s.get("mana", "0") or "0")) + int(s.get("lvlmana", "0") or "0") * (lvl - 1)) // 2
+        # Mana per second: ((Mana + (lvl-1)*LevelMana) * 25 / 2) << ManaShift >> 8. D2MOO's
+        # case 22 (1.10) multiplies only Mana by 25; the D2R tooltip scales the whole cost
+        # (Inferno 7 at 13 and 8 at 20, Bind Demon 12 at 17 and 13 at 20) (#200).
+        val = ((int(s.get("mana", "0") or "0") + int(s.get("lvlmana", "0") or "0") * (lvl - 1)) * 25) // 2
         shift = int(s.get("manashift", "8") or "8")
         return apply_hitshift(float(val), shift - 8), True
     if var == "usmc":
@@ -243,6 +245,20 @@ class SkillAnalyzerService:
         if lev_range.lstrip("-").isdigit():
             value += int(lev_range) * mlvl
         return value
+
+    def summon_base_life(self, s) -> Optional[int]:
+        """Normal-difficulty life of the monster a skill summons: the average of monstats
+        minHP / maxHP. Skilldesc line 13 shows it raised by calc A % plus calc B (D2R data
+        guide; Valkyrie 440 x (1 + calc%) matches the game at every level measured)."""
+        mon = self.monstats.get(str(s.get("summon", "") or "").strip().lower())
+        if not mon:
+            return None
+        try:
+            low = int(mon.get("minHP", "0") or "0")
+            high = int(mon.get("maxHP", "0") or "0") or low
+        except ValueError:
+            return None
+        return (low + high) // 2 if high > 0 else None
 
     def get_synergy_mult(self, s, blvl, *, with_synergies: bool = False, elemental: bool = True):
         """Synergy multiplier for a skill's damage. Elemental damage uses EDmgSymPerCalc and
@@ -817,23 +833,34 @@ class SkillAnalyzerService:
                 if lvlmana == 0:
                     core = f"(25*{mana}) / 2"
                 elif lvlmana > 0:
-                    core = f"(25*{mana} + {lvlmana}*({lvl_var} - 1)) / 2"
+                    core = f"25*({mana} + {lvlmana}*({lvl_var} - 1)) / 2"
                 else:
-                    core = f"(25*{mana} - {abs(lvlmana)}*({lvl_var} - 1)) / 2"
+                    core = f"25*({mana} - {abs(lvlmana)}*({lvl_var} - 1)) / 2"
                 if shift > 8:
                     core = f"({core}) * {2 ** (shift - 8)}"
                 elif shift < 8:
                     core = f"({core}) / {2 ** (8 - shift)}"
                 return core
             if sym == "toht":
+                to_hit_calc = str(s.get("ToHitCalc", "") or "").strip()
+                if to_hit_calc:
+                    return self._expand_formula_expr(to_hit_calc, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
                 return self._fmt_linear(int(s.get("ToHit", "0") or "0"), int(s.get("LevToHit", "0") or "0"), lvl_var)
-            if sym in ("macr", "madm", "math"):
-                off = 1 if sym == "macr" else (3 if sym == "madm" else 5)
-                return self._fmt_linear(_p(off), _p(off + 1), lvl_var)
+            if sym in _MASTERY_PASSIVE_STATS:
+                for idx in range(1, 7):
+                    if str(s.get(f"passivestat{idx}", "") or "").strip().lower() in _MASTERY_PASSIVE_STATS[sym]:
+                        pcalc = str(s.get(f"passivecalc{idx}", "0") or "0")
+                        return self._expand_formula_expr(pcalc, s, desc_row, depth=depth + 1, lvl_var=lvl_var) or "0"
+                return "0"
             if sym == "accr":
                 return self._fmt_linear(_p(1), _p(2), lvl_var)
             if sym == "edln":
-                return self._fmt_elen(s, lvl_var)
+                elen = self._fmt_elen(s, lvl_var)
+                len_syn = str(s.get("ELenSymPerCalc", "") or "").strip()
+                if include_syn and len_syn:
+                    syn = self._expand_formula_expr(len_syn, s, None, depth=depth + 1, lvl_var="lvl", syn_context=False)
+                    return f"({elen}) × (1 + ({syn})/100)"
+                return elen
             if sym == "mael":
                 # Elemental mastery %, not a synergy: the missile's own synergy is already in
                 # the m#eo / miss() bracket text beside it.
@@ -1719,6 +1746,10 @@ class SkillAnalyzerService:
             else:
                 c1_eval = c1
                 applied_divisor = ""
+                summon_life = self.summon_base_life(s) if line_id == "13" and c1 else None
+                if summon_life is not None:
+                    # Line 13 is the summon's life: its base life raised by calc A %, plus calc B.
+                    c1_eval = f"{summon_life}*(100+({c1}))/100" + (f"+({c2})" if str(c2 or "").strip() else "")
                 if self.self_only and line_id in {"12", "31", "36"}:
                     cb_raw = str(c2 or "").strip()
                     if cb_raw:
@@ -1739,6 +1770,8 @@ class SkillAnalyzerService:
                 show_formula = sc == "Complex"
                 v = [self.format_effect_value(c1_eval, s, l, bl, dr, unit, pref, show_formula, with_synergies=ws) for l, bl, ws in pts]
                 formula_str = self.format_effect_formula(c1, c2, s, dr, is_range=False, divisor=applied_divisor)
+                if summon_life is not None:
+                    formula_str = f"{summon_life} × (1 + ({formula_str})/100) (Normal)"
                 effects.append({
                     "line_idx": i,
                     "raw_text_key": raw_text_key,
