@@ -136,85 +136,14 @@ _PASSIVE_STAT_VARS = {
 }
 
 
-def _convert_ternaries(expr: str) -> str:
-    """Convert C-style ``cond ? a : b`` ternaries (including nested/parenthesized) to Python syntax."""
-    if "?" not in expr or ":" not in expr:
-        return expr
-
-    def _split_top_level(s: str, sep: str) -> List[str]:
-        parts: List[str] = []
-        depth = 0
-        start = 0
-        for idx, ch in enumerate(s):
-            if ch == "(":
-                depth += 1
-            elif ch == ")" and depth > 0:
-                depth -= 1
-            elif ch == sep and depth == 0:
-                parts.append(s[start:idx])
-                start = idx + 1
-        parts.append(s[start:])
-        return parts
-
-    comma_parts = _split_top_level(expr, ",")
-    if len(comma_parts) > 1:
-        return ", ".join(_convert_ternaries(part.strip()) for part in comma_parts)
-
-    depth = 0
-    q_idx = -1
-    for idx, ch in enumerate(expr):
-        if ch == "(":
-            depth += 1
-        elif ch == ")" and depth > 0:
-            depth -= 1
-        elif ch == "?" and depth == 0:
-            q_idx = idx
-            break
-
-    if q_idx != -1:
-        t_depth = 1
-        c_idx = -1
-        depth = 0
-        for idx in range(q_idx + 1, len(expr)):
-            ch = expr[idx]
-            if ch == "(":
-                depth += 1
-            elif ch == ")" and depth > 0:
-                depth -= 1
-            elif depth == 0:
-                if ch == "?":
-                    t_depth += 1
-                elif ch == ":":
-                    t_depth -= 1
-                    if t_depth == 0:
-                        c_idx = idx
-                        break
-        if c_idx != -1:
-            cond = _convert_ternaries(expr[:q_idx].strip())
-            true_br = _convert_ternaries(expr[q_idx + 1 : c_idx].strip())
-            false_br = _convert_ternaries(expr[c_idx + 1 :].strip())
-            return f"({true_br} if ({cond}) else {false_br})"
-
-    out: List[str] = []
-    i = 0
-    n = len(expr)
-    while i < n:
-        if expr[i] == "(":
-            depth = 1
-            j = i + 1
-            while j < n and depth > 0:
-                if expr[j] == "(":
-                    depth += 1
-                elif expr[j] == ")":
-                    depth -= 1
-                j += 1
-            if depth == 0:
-                out.append("(" + _convert_ternaries(expr[i + 1 : j - 1]) + ")")
-                i = j
-                continue
-        out.append(expr[i])
-        i += 1
-    return "".join(out)
+def _atom(value: Any) -> str:
+    """Text for a value substituted into a calc string. In the game an identifier is one
+    token, so a negative value must not become a separate "-": eval_d2_calc reads
+    "[-4]" as one constant (``max(ln12, 5)`` with ln12 = -4 is 5, not a compile error)."""
+    text = str(value).strip()
+    if text.startswith("-") and text[1:].replace(".", "", 1).isdigit():
+        return f"[{text}]"
+    return text
 
 
 class SkillAnalyzerService:
@@ -437,8 +366,8 @@ class SkillAnalyzerService:
         if not calc or depth > 15: return "0"
         calc = str(calc).replace('"', '').strip()
         calc = re.sub(r"\bIn(\d+)\b", r"ln\1", calc)
-        if calc.count('(') > calc.count(')'):
-            calc += ')' * (calc.count('(') - calc.count(')'))
+        # Unbalanced brackets are left as they are: eval_d2_calc reads them the way
+        # the game's compiler does (Leap Attack, Fire Ball).
 
         def _sklvl_sub(m):
             target_s = self.skills.get(m.group(1).lower(), s)
@@ -452,8 +381,8 @@ class SkillAnalyzerService:
                 target_lvl = int(float(self.resolve_calc(lvl_expr, s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)))
             target_blvl = blvl if lvl_expr == "blvl" else target_lvl
             if prop == "lvl":
-                return str(target_lvl)
-            return str(self.get_skill_val(
+                return _atom(target_lvl)
+            return _atom(self.get_skill_val(
                 target_s,
                 target_lvl,
                 target_blvl,
@@ -475,7 +404,7 @@ class SkillAnalyzerService:
                     target_row = self.skills.get(target_name.strip().lower())
                     cap_raw = str((target_row or {}).get("maxlvl", "") or "").strip()
                     return cap_raw if cap_raw else "20"
-            return str(self.get_skill_val(self.skills.get(target_name.lower(), s), lvl, blvl, prop, None, depth + 1, with_synergies=with_synergies))
+            return _atom(self.get_skill_val(self.skills.get(target_name.lower(), s), lvl, blvl, prop, None, depth + 1, with_synergies=with_synergies))
 
         calc = re.sub(r"skill\('(.*?)'\.(.*?)\)", _skill_ref, calc)
 
@@ -485,18 +414,18 @@ class SkillAnalyzerService:
             if prop_raw in ("edns", "edxs"):
                 # D2MOO missile calc cases 22/23: MISSILE_GetMin/MaxElemDamage, unshifted,
                 # with the missile's own synergy (off in self-only views without synergies).
-                return str(self.missile_elem_damage(
+                return _atom(self.missile_elem_damage(
                     m_row, s, lvl, blvl, prop_raw == "edxs",
                     synergy=with_synergies or not self.self_only,
                     with_synergies=with_synergies,
                 ))
             par_m = re.fullmatch(r"par(\d+)", prop_raw)
             if par_m:
-                return str(m_row.get(f"Param{par_m.group(1)}", "0") or "0")
+                return _atom(m_row.get(f"Param{par_m.group(1)}", "0") or "0")
             prop = "Range" if prop_raw == "rang" else prop_raw
             res = self.resolve_calc(m_row.get(prop, "0"), s, lvl, blvl, desc_row, depth + 1, with_synergies=with_synergies)
             try:
-                return str(float(res) / 25.0) if prop_raw == "rang" else str(res)
+                return _atom(float(res) / 25.0) if prop_raw == "rang" else _atom(res)
             except:
                 return "0"
 
@@ -515,16 +444,13 @@ class SkillAnalyzerService:
         for v in vars_to_res:
             if r"\d" in v:
                 for m in set(re.findall(v, calc)):
-                    calc = re.sub(B + m + B, str(self.get_skill_val(s, lvl, blvl, m, desc_row, depth + 1, with_synergies=with_synergies, missile_synergy=missile_synergy)), calc)
+                    calc = re.sub(B + m + B, _atom(self.get_skill_val(s, lvl, blvl, m, desc_row, depth + 1, with_synergies=with_synergies, missile_synergy=missile_synergy)), calc)
             elif v in calc:
-                calc = re.sub(B + v + B, str(self.get_skill_val(s, lvl, blvl, v, desc_row, depth + 1, with_synergies=with_synergies, missile_synergy=missile_synergy)), calc)
+                calc = re.sub(B + v + B, _atom(self.get_skill_val(s, lvl, blvl, v, desc_row, depth + 1, with_synergies=with_synergies, missile_synergy=missile_synergy)), calc)
 
         for i in range(20, 0, -1):
             if f"par{i}" in calc:
-                calc = re.sub(B + "par" + str(i) + B, s.get(f"Param{i}", "0") or "0", calc)
-
-        if "?" in calc and ":" in calc:
-            calc = _convert_ternaries(calc)
+                calc = re.sub(B + "par" + str(i) + B, _atom(s.get(f"Param{i}", "0") or "0"), calc)
 
         calc = calc.replace("blvl", str(blvl)).replace("lvl", str(lvl))
         return calc
@@ -533,7 +459,7 @@ class SkillAnalyzerService:
         if not calc or depth > 15: return "0"
         calc = self.expand_calc(calc, s, lvl, blvl, desc_row, depth, with_synergies=with_synergies)
         try:
-            if re.sub(r"[\d\+\-\*\/,\(\)\.\s\?::\<\>\=\!ifels]+", "", calc.replace("min","").replace("max","").replace("lvl","").replace("blvl","")):
+            if re.sub(r"[\d\+\-\*\/,\(\)\[\]\.\s\?::\<\>\=\!ifels]+", "", calc.replace("min","").replace("max","").replace("lvl","").replace("blvl","")):
                 return calc
             res = _eval_d2_calc_expr(calc)
             return f"{res:.2f}" if isinstance(res, float) else str(res)
@@ -1609,7 +1535,7 @@ class SkillAnalyzerService:
             return f"{prefix}{value}{unit}"
 
         expanded = self.expand_calc(calc, s, lvl, blvl, desc_row, with_synergies=with_synergies)
-        expanded = re.sub(r"\s+", " ", expanded).strip()
+        expanded = re.sub(r"\s+", " ", expanded.replace("[", "").replace("]", "")).strip()
         if expanded == value:
             return f"{prefix}{value}{unit}"
         return f"{expanded} = {prefix}{value}{unit}"

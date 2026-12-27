@@ -8,29 +8,43 @@ sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
 from d2lib.repository import D2Repository
 from d2lib.domain.skill_mechanics import extract_skill_mechanics
-from d2lib.services.skills import SkillAnalyzerService, _convert_ternaries
+from d2lib.calc_eval import eval_d2_calc
+from d2lib.services.skills import SkillAnalyzerService
 from d2lib.wiki.comparison import skill_classic_context
 from d2lib.wiki.routes import WikiRoutes
 
 
 class TestTernaryAndRouteHelpers(unittest.TestCase):
-    def test_convert_ternaries_handles_nested_divisors_min_and_additive(self):
+    def test_calc_evaluator_follows_the_games_compiler(self):
+        # D2MOO Fog/src/Calc.cpp: precedence table, unclosed brackets, compile errors.
         cases = [
             ("(lvl >= 10)?7:((lvl>=5)?6:5)", 1, 5),
             ("(lvl >= 10)?7:((lvl>=5)?6:5)", 5, 6),
             ("(lvl >= 10)?7:((lvl>=5)?6:5)", 12, 7),
             ("((lvl < 5) ? 0 : ((lvl-4) * 10))+0*12", 1, 0),
             ("((lvl < 5) ? 0 : ((lvl-4) * 10))+0*12", 20, 160),
-            ("((1 < 1) ? 1 : 1)/(2)", 1, 0.5),
-            ("min(lvl > 5 ? 10 : 5, 8)", 3, 5),
-            ("min(lvl > 5 ? 10 : 5, 8)", 10, 8),
+            ("((1 < 1) ? 1 : 1)/(2)", 1, 0),
             ("((lvl > 4)?2:1)+((lvl > 4)?3:0)", 2, 1),
             ("((lvl > 4)?2:1)+((lvl > 4)?3:0)", 5, 5),
+            # "? :" is resolved before a following "+": Cleave's arc is 30 * 12 = 360 at 20.
+            ("(lvl >= 20) ? 20 : lvl +10", 20, 30),
+            ("(lvl >= 20) ? 20 : lvl +10", 1, 11),
+            # "?" binds before an unbracketed comparison: lvl > (5 ? 10 : 5).
+            ("min(lvl > 5 ? 10 : 5, 8)", 3, 0),
+            # Unclosed "(": evaluation stops at it (Leap Attack keeps only Leap's part).
+            ("220+(lvl*20", 20, 400),
+            # Unclosed function: min is never applied (Fire Ball is not capped at 5).
+            ("min(5,1+lvl/5", 17, 4),
+            ("min(5,1+lvl/5", 25, 6),
+            ("min(5,1+lvl/5)", 25, 5),
+            # A ")" with nothing open does not compile: the game reads 0.
+            ("lvl+2)", 3, 0),
+            ("lvl/0", 3, 0),
+            ("-lvl/2", 7, -3),
         ]
         for expr, lvl, expected in cases:
-            py_expr = _convert_ternaries(expr)
-            val = eval(py_expr, {"__builtins__": None}, {"lvl": lvl, "min": min, "max": max})
-            self.assertEqual(expected, val, f"{expr} @ lvl={lvl} -> {py_expr}")
+            val = eval_d2_calc(expr.replace("lvl", str(lvl)))
+            self.assertEqual(expected, val, f"{expr} @ lvl={lvl}")
 
     def test_blank_elevlen_brackets_add_nothing(self):
         # D2MOO SKILLS_GetElementalLength reads blank ELevLen2/3 as 0, so a
@@ -101,9 +115,8 @@ class TestTernaryAndRouteHelpers(unittest.TestCase):
     def test_synthetic_mechanics_are_data_driven_not_hardcoded(self):
         class _MiniAnalyzer:
             def resolve_calc(self, expr, row, lvl, blvl, with_synergies=False):
-                py_expr = _convert_ternaries(expr)
-                env = {"lvl": lvl, "blvl": blvl, "min": min, "max": max}
-                return eval(py_expr, {"__builtins__": None}, env)
+                text = re.sub(r"\bblvl\b", str(blvl), str(expr))
+                return eval_d2_calc(re.sub(r"\blvl\b", str(lvl), text))
 
         mini = _MiniAnalyzer()
 
