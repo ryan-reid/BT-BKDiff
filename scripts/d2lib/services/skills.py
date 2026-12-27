@@ -11,7 +11,7 @@ from d2lib.repository import (
 )
 from d2lib.models import SkillTreeDTO, SkillDTO, SkillEffectDTO, SkillSynergyDTO
 from d2lib.game_math import FRAMES_PER_SECOND, apply_hitshift, calculate_poison_damage_total, diminishing_return, parse_param_pair
-from d2lib.calc_eval import eval_d2_calc as _eval_d2_calc_expr
+from d2lib.calc_eval import effective_formula, eval_d2_calc as _eval_d2_calc_expr
 from d2lib.skill_engine import LEVEL_BRACKETS
 from d2lib.utils import slugify, strip_markdown
 
@@ -160,6 +160,14 @@ _DAMAGE_SYMBOLS = {
 def _apply_ratio(value: int, pct: int) -> int:
     """DATATBLS_ApplyRatio(value, pct, 100): integer, truncating toward zero."""
     return int(value * pct / 100)
+
+
+def _num_atom(value: Any) -> str:
+    """:func:`_atom` for computed numbers: whole floats as integers, so the game's integer
+    division applies (Fire Ball's 1 + 17/5 is 4, not 4.4)."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return _atom(value)
 
 
 def _atom(value: Any) -> str:
@@ -729,8 +737,8 @@ class SkillAnalyzerService:
             return ""
         expr = str(calc).replace('"', "").strip()
         expr = re.sub(r"\bIn(\d+)\b", r"ln\1", expr)
-        if expr.count("(") > expr.count(")"):
-            expr += ")" * (expr.count("(") - expr.count(")"))
+        # Show what the game evaluates when a bracket is never closed (Leap Attack, Fire Ball).
+        expr = effective_formula(expr)
         if not expr:
             return ""
 
@@ -1263,8 +1271,19 @@ class SkillAnalyzerService:
                     # (enms/exms) stay raw; their calc string divides by /256.
                     shift -= 8
                 res = apply_hitshift(val, shift)
-                if use_synergy:
-                    res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels, elemental=var not in ('pnma', 'pxma'))
+                elemental = var not in ('pnma', 'pxma')
+                # SKILLS_GetMinElemDamage only adds the synergy to a minimum above 1 or one
+                # that grows with level (#207).
+                min_gate = (
+                    var not in ('enma', 'edmn', 'enms')
+                    or apply_hitshift(val, int(s.get('HitShift', '8') or '8')) > 256
+                    or str(s.get(f"{_level_damage_root(s, 'EMin')}1", "") or "").strip() not in ("", "0")
+                )
+                if use_synergy and min_gate:
+                    res *= self.get_display_synergy_bonus_mult(s, scenario_skill_levels, elemental=elemental)
+                if var in ('enma', 'exma', 'enms', 'exms'):
+                    # Cases 49/50/52/53 add the caster's elemental mastery (#194).
+                    res *= 1.0 + self._display_mastery_pct(s.get('EType', ''), scenario_skill_levels) / 100.0
                 return res
             if var in ['edln', 'len']:
                 res = self.get_display_raw_value(s, lvl, 'ELen')
@@ -1303,7 +1322,7 @@ class SkillAnalyzerService:
 
         calc = re.sub(
             r"sklvl\('(.*?)'\.(.*?)\.(.*?)\)",
-            lambda m: str(
+            lambda m: _num_atom(
                 self.resolve_display_symbol(
                     m.group(2),
                     self.skills.get(m.group(1).lower(), skill),
@@ -1318,7 +1337,7 @@ class SkillAnalyzerService:
         )
         calc = re.sub(
             r"skill\('(.*?)'\.(.*?)\)",
-            lambda m: str(
+            lambda m: _num_atom(
                 self.resolve_display_symbol(
                     m.group(2),
                     self.skills.get(m.group(1).lower(), skill),
@@ -1333,7 +1352,7 @@ class SkillAnalyzerService:
         )
         calc = re.sub(
             r"miss\('(.*?)'\.(.*?)\)",
-            lambda m: str(
+            lambda m: _num_atom(
                 self.resolve_display_symbol(
                     'm1' + ('rn' if m.group(2) == 'rang' else m.group(2)),
                     skill,
@@ -1346,8 +1365,6 @@ class SkillAnalyzerService:
             ),
             calc
         )
-        if '?' in calc:
-            calc = re.sub(r"(.*?)\?(.*?):(.*?)$", r"(\2 if \1 else \3)", calc)
 
         B = r'\b'
         symbols = [r'ln\d+', r'dm\d+', 'mps', 'usmc', 'mael', 'enma', 'exma', 'edmn', 'edmx', r'm\d[a-z]{2}', r'par\d+', r'pa\d+', 'manc', 'manv', 'edln', 'pnma', 'pxma', 'len', 'toht', 'thtc', 'enms', 'exms']
@@ -1357,7 +1374,7 @@ class SkillAnalyzerService:
         for sym_pat in symbols:
             matches = re.findall(sym_pat, calc)
             for match in set(matches):
-                calc = re.sub(B + match + B, str(self.resolve_display_symbol(match, skill, lvl, blvl, desc_row, scenario_skill_levels, apply_to_this_formula)), calc)
+                calc = re.sub(B + match + B, _num_atom(self.resolve_display_symbol(match, skill, lvl, blvl, desc_row, scenario_skill_levels, apply_to_this_formula)), calc)
         calc = re.sub(B + 'lvl' + B, str(lvl), calc)
         calc = re.sub(B + 'blvl' + B, str(blvl), calc)
         try:

@@ -253,6 +253,33 @@ def _run(program: List[Tuple[int, object]]) -> Number:
     return 0
 
 
+def effective_formula(text: str) -> str:
+    """The part of a formula with unclosed brackets that the game evaluates.
+
+    Evaluation stops at the last unclosed bracket and returns the value after it
+    (for an unclosed function call, its last argument), so
+    ``ln34+(skill('Leap'.blvl)*par8`` is ``skill('Leap'.blvl)*par8`` and
+    ``min(5,1+x/5`` is ``1+x/5``. Balanced formulas are returned unchanged.
+    """
+    expr = str(text or "")
+    open_stack: List[Tuple[int, int]] = []  # (index after the bracket, index after its last comma)
+    quoted = False
+    for i, ch in enumerate(expr):
+        if ch == "'":
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch == "(":
+            open_stack.append((i + 1, i + 1))
+        elif ch == ")" and open_stack:
+            open_stack.pop()
+        elif ch == "," and open_stack:
+            open_stack[-1] = (open_stack[-1][0], i + 1)
+    if not open_stack:
+        return expr
+    return expr[open_stack[-1][1]:].strip()
+
+
 def eval_d2_calc(expr: str) -> Number:
     """Evaluate a D2 calc expression the way the game does.
 
