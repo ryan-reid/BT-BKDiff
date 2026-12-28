@@ -76,6 +76,17 @@ def load_property_groups(
     return []
 
 
+# Property functions that roll a value between min and max (D2MOO ItemMods.cpp,
+# ITEMMODS_PropertyFunc01 and the skill tab / single skill functions): reversed
+# bounds are swapped and an empty bound is 0. Funcs 11 and 19 (on-event skills,
+# charges) use min and max as chance or charges and level instead.
+_MIN_MAX_ROLL_FUNCS = frozenset({"1", "10", "22"})
+# Functions whose par names a skill: on-event skills (11), charges (19), single skills (22).
+_SKILL_PARAM_FUNCS = frozenset({"11", "19", "22"})
+# Functions whose value is stored in their single stat: the rolled value (1, 2) or par (17).
+_SAVED_VALUE_FUNCS = frozenset({"1", "2", "17"})
+
+
 class PropertyResolverService:
     def __init__(self, repo: D2RepositoryProtocol, property_groups: Optional[List[Dict[str, str]]] = None):
         self.repo = repo
@@ -237,6 +248,9 @@ class PropertyResolverService:
             abs_max = max_val.lstrip("-")
             lo, hi = (abs_min, abs_max) if abs(n_min) <= abs(n_max) else (abs_max, abs_min)
             return f"-({lo}-{hi})"
+        if n_min < 0 <= n_max:
+            # "-50-50" reads as one negative range; the game's roll spans both signs (#211).
+            return f"{min_val} to +{max_val}"
         return f"{min_val}-{max_val}"
 
     @staticmethod
@@ -396,6 +410,68 @@ class PropertyResolverService:
             return str(lo) if lo == hi else f"{lo}-{hi}"
         return clean_max or str(min_val or "").strip() or "1"
 
+    def _item_proc_text(self, skill_name_or_id: str, level_text: str) -> str:
+        """D2R's own item text for a skill with ``item proc text`` in skilldesc.txt (Mark of
+        the Bear, Mark of the Wolf), which the game shows instead of "N% chance to cast".
+
+        The string's ``%s`` are filled with the skill's first ``item proc descline count``
+        desc lines, and the lines are shown bottom to top as the game draws item text:
+        "Werebear strikes grant Mark for 180 seconds" then "Mark of the Bear: +25% Attack
+        Speed, Physical Damage Received Reduced by 20%" (#211).
+        """
+        skill = self._resolve_skill_row(skill_name_or_id)
+        if not skill:
+            return ""
+        desc = self.skill_desc.get(str(skill.get("skilldesc", "") or "").strip().lower(), {})
+        template = self.repo.get_string(str(desc.get("item proc text", "") or "").strip()) or ""
+        if not template:
+            return ""
+        try:
+            count = int(str(desc.get("item proc descline count", "") or "0").strip() or "0")
+            level = int(str(level_text or "1").split("-")[0])
+        except ValueError:
+            return ""
+        from d2lib.calc_eval import try_eval_d2_calc
+
+        def value(calc: str) -> Optional[float]:
+            expr = re.sub(r"\bpar(\d+)\b", lambda m: str(skill.get(f"Param{m.group(1)}", "") or "0").strip() or "0", calc)
+            expr = re.sub(r"\blvl\b", str(level), expr)
+            expr = re.sub(r"\blen\b", f"({skill.get('auralencalc', '') or '0'})", expr)
+            return try_eval_d2_calc(expr)
+
+        parts: List[str] = []
+        for index in range(1, count + 1):
+            line, calc = str(desc.get(f"descline{index}", "") or "").strip(), str(desc.get(f"desccalca{index}", "") or "").strip()
+            amount = value(calc) if calc else None
+            if amount is None:
+                return ""
+            if line == "12":
+                # Descline 12 is a duration in frames.
+                parts.append(f"{amount / 25:g} seconds")
+                continue
+            fmt = self.repo.get_string(str(desc.get(f"desctexta{index}", "") or "").strip()) or ""
+            whole = int(amount)
+            text = re.sub(r"%\+d", f"{whole:+d}", fmt)
+            text = text.replace("%d", str(whole)).replace("%%", "%")
+            parts.append(text)
+        filled = template
+        for part in parts:
+            filled = filled.replace("%s", part, 1)
+        lines = [line.strip() for line in filled.split("\n") if line.strip()]
+        if not lines:
+            return ""
+        lines.reverse()
+        # Join a heading that ends in ":" with the lines after it.
+        out: List[str] = []
+        for line in lines:
+            if out and out[-1].endswith(":"):
+                out[-1] = f"{out[-1]} {line}"
+            elif out and ":" in out[-1] and not out[-1].endswith(":") and len(out) > 1:
+                out[-1] = f"{out[-1]}, {line}"
+            else:
+                out.append(line)
+        return ". ".join(out)
+
     def _resolve_skill_row(self, skill_name_or_id: str) -> Optional[Dict[str, str]]:
         clean = str(skill_name_or_id).strip()
         if not clean or clean == "0":
@@ -435,6 +511,30 @@ class PropertyResolverService:
             return ""
         cc = skill.get("charclass", "").strip().casefold()
         return self.class_only_qualifiers.get(cc, "")
+
+    def saved_range(self, stat: str) -> Optional[Tuple[int, int]]:
+        """The values a stat's save field holds: ``-Save Add`` to ``2**Save Bits - 1 - Save Add``."""
+        row = self.stats.get(str(stat or "").strip().lower())
+        if not row:
+            return None
+        try:
+            bits = int(str(row.get("Save Bits", "") or "").strip())
+            add = int(str(row.get("Save Add", "") or "0").strip() or "0")
+        except ValueError:
+            return None
+        if bits <= 0:
+            return None
+        return -add, (1 << bits) - 1 - add
+
+    def saved_value(self, stat: str, value: int) -> int:
+        """The value an item keeps for ``stat``: the game stores a value outside the save
+        field as the largest value the field holds, below or above it (measured: The Grim
+        Reaper's -50 life becomes +479, Arcanna's Head 85% mana becomes 63%; #209)."""
+        bounds = self.saved_range(stat)
+        if bounds is None:
+            return value
+        low, high = bounds
+        return value if low <= value <= high else high
 
     def _stat_meta(self, prop: Dict[str, str]) -> List[str]:
         return [
@@ -547,6 +647,9 @@ class PropertyResolverService:
             skill_name = self.resolve_skill_name(param)
             chance = self._ctc_chance_text(min_val)
             level = self._ctc_level_text(param, min_val, max_val)
+            proc_text = self._item_proc_text(param, level)
+            if proc_text:
+                return proc_text, self.label_from_template(proc_text, protected_names=[skill_name]), self._parse_numeric_values(chance, level), self.canonical_skill_key(param)
             pos_text = self._substitute_positional(fmt_string, (chance, level, skill_name))
             if pos_text is not None:
                 text = pos_text
@@ -1403,10 +1506,40 @@ class PropertyResolverService:
         actual_min, actual_max = min_val, max_val
         if func1 == "17" and param.strip() not in ("", "0"):
             actual_min, actual_max = param, param
-        elif (func1 == "14" or code_lower == "dmg-ac") and not actual_min and param:
+        elif func1 == "14" and not actual_min and param:
             actual_min, actual_max = param, param
-        range_str = self._range_text(actual_min, actual_max)
         stats = self._stat_meta(prop)
+        if func1 in _SKILL_PARAM_FUNCS and param.strip() and not param.strip().isdigit() and self._resolve_skill_row(param) is None:
+            # A skill name that skills.txt does not have is saved as skill 0: no line (Darkforge Spawn; #210).
+            return self._make_dto(code_orig, param, min_val, max_val, "", canonical_code=code_lower, stats=stats)
+        if func1 in _MIN_MAX_ROLL_FUNCS:
+            try:
+                low, high = int(actual_min.strip() or "0"), int(actual_max.strip() or "0")
+            except ValueError:
+                low = high = None
+            if low is not None:
+                if func1 == "1" and low == high == 0:
+                    # The roll is 0, so the item gets nothing (Guardian Angel's dmg-ac with only
+                    # par, Messerschmidt's Reaver's noheal 0-0; #210).
+                    return self._make_dto(code_orig, param, min_val, max_val, "", canonical_code=code_lower, stats=stats)
+                if low > high or not actual_min.strip() or not actual_max.strip():
+                    # Yang's mana-kill min 20, no max rolls 0-20; Spellsteel's 100 to 10 rolls 10-100.
+                    low, high = sorted((low, high))
+                    actual_min, actual_max = min_val, max_val = str(low), str(high)
+        if func1 in _SAVED_VALUE_FUNCS and len(stats) == 1:
+            try:
+                low, high = int(actual_min), int(actual_max)
+            except ValueError:
+                low = high = None
+            if low is not None:
+                saved_low, saved_high = sorted((self.saved_value(stats[0], low), self.saved_value(stats[0], high)))
+                if (saved_low, saved_high) != tuple(sorted((low, high))):
+                    actual_min, actual_max = str(saved_low), str(saved_high)
+                    if func1 != "17":
+                        min_val, max_val = actual_min, actual_max
+                    else:
+                        param = actual_min
+        range_str = self._range_text(actual_min, actual_max)
 
         # 2. Engine-native properties & specialized localization keys
         native_dto = self._resolve_engine_native(
@@ -1534,6 +1667,8 @@ class PropertyResolverService:
             return None
         if low == high == 0:
             return None
+        # A length beyond the 8-bit coldlength field is kept as 255 frames (#209).
+        low, high = sorted((self.saved_value("coldlength", low), self.saved_value("coldlength", high)))
         return low, high, definition.get(f"set{slot}") == "1"
 
     def _format_frame_duration(self, min_val: str, max_val: str) -> str:
