@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -80,7 +81,7 @@ def load_property_groups(
 # ITEMMODS_PropertyFunc01 and the skill tab / single skill functions): reversed
 # bounds are swapped and an empty bound is 0. Funcs 11 and 19 (on-event skills,
 # charges) use min and max as chance or charges and level instead.
-_MIN_MAX_ROLL_FUNCS = frozenset({"1", "10", "22"})
+_MIN_MAX_ROLL_FUNCS = frozenset({"1", "2", "10", "22"})
 # Functions whose par names a skill: on-event skills (11), charges (19), single skills (22).
 _SKILL_PARAM_FUNCS = frozenset({"11", "19", "22"})
 # Functions whose value is stored in their single stat: the rolled value (1, 2) or par (17).
@@ -248,7 +249,7 @@ class PropertyResolverService:
             abs_max = max_val.lstrip("-")
             lo, hi = (abs_min, abs_max) if abs(n_min) <= abs(n_max) else (abs_max, abs_min)
             return f"-({lo}-{hi})"
-        if n_min < 0 <= n_max:
+        if n_min < 0 < n_max:
             # "-50-50" reads as one negative range; the game's roll spans both signs (#211).
             return f"{min_val} to +{max_val}"
         return f"{min_val}-{max_val}"
@@ -512,6 +513,19 @@ class PropertyResolverService:
         cc = skill.get("charclass", "").strip().casefold()
         return self.class_only_qualifiers.get(cc, "")
 
+    @contextlib.contextmanager
+    def saved_item_values(self):
+        """Within this block, values are limited to their stat's save field (see
+        :meth:`saved_value`). Use it for stats the game saves on the item: uniques, sets,
+        runewords and magic affixes. A socketed gem or rune's bonus comes from gems.txt
+        when the item is loaded, so it is not limited."""
+        previous = getattr(self, "_limit_saved_values", False)
+        self._limit_saved_values = True
+        try:
+            yield self
+        finally:
+            self._limit_saved_values = previous
+
     def saved_range(self, stat: str) -> Optional[Tuple[int, int]]:
         """The values a stat's save field holds: ``-Save Add`` to ``2**Save Bits - 1 - Save Add``."""
         row = self.stats.get(str(stat or "").strip().lower())
@@ -530,7 +544,7 @@ class PropertyResolverService:
         """The value an item keeps for ``stat``: the game stores a value outside the save
         field as the largest value the field holds, below or above it (measured: The Grim
         Reaper's -50 life becomes +479, Arcanna's Head 85% mana becomes 63%; #209)."""
-        bounds = self.saved_range(stat)
+        bounds = self.saved_range(stat) if getattr(self, "_limit_saved_values", False) else None
         if bounds is None:
             return value
         low, high = bounds
@@ -1509,7 +1523,10 @@ class PropertyResolverService:
         elif func1 == "14" and not actual_min and param:
             actual_min, actual_max = param, param
         stats = self._stat_meta(prop)
-        if func1 in _SKILL_PARAM_FUNCS and param.strip() and not param.strip().isdigit() and self._resolve_skill_row(param) is None:
+        if (
+            func1 in _SKILL_PARAM_FUNCS and self.skills and param.strip() and not param.strip().isdigit()
+            and self._resolve_skill_row(param) is None
+        ):
             # A skill name that skills.txt does not have is saved as skill 0: no line (Darkforge Spawn; #210).
             return self._make_dto(code_orig, param, min_val, max_val, "", canonical_code=code_lower, stats=stats)
         if func1 in _MIN_MAX_ROLL_FUNCS:
@@ -1518,9 +1535,10 @@ class PropertyResolverService:
             except ValueError:
                 low = high = None
             if low is not None:
-                if func1 == "1" and low == high == 0:
-                    # The roll is 0, so the item gets nothing (Guardian Angel's dmg-ac with only
-                    # par, Messerschmidt's Reaver's noheal 0-0; #210).
+                if low == high == 0:
+                    # The roll is 0, so the item gets nothing (ITEMMODS_AddPropertyToItemStatList
+                    # skips a 0 value): Guardian Angel's dmg-ac with only par, Messerschmidt's
+                    # Reaver's noheal 0-0 (#210).
                     return self._make_dto(code_orig, param, min_val, max_val, "", canonical_code=code_lower, stats=stats)
                 if low > high or not actual_min.strip() or not actual_max.strip():
                     # Yang's mana-kill min 20, no max rolls 0-20; Spellsteel's 100 to 10 rolls 10-100.

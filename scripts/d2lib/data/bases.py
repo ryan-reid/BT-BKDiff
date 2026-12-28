@@ -326,8 +326,12 @@ def load_bases_tables(repo: Optional[D2RepositoryProtocol]) -> BaseTablesRecord:
         group = str(row.get("group", "") or "").strip()
         # Automagic is a magic affix: the game stops at the first empty column.
         mods = _read_mods(row, 3, stop_at_empty=True)
-        included = leading_values(row, "itype{i}", 7)[0]
+        included, ignored_types = leading_values(row, "itype{i}", 7)
         excluded = leading_values(row, "etype{i}", 5)[0]
+        if not included and ignored_types:
+            # itype1 is empty, so the game gives this row no item type: it applies to nothing
+            # (an empty list would read as "every type").
+            continue
         automagic.append(
             AutomagicRawRecord(
                 group=group,

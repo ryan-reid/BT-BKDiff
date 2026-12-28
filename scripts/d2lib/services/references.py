@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from collections import Counter
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
@@ -649,7 +650,10 @@ class ReferenceAnalyzerService:
 
     def _properties(self, row: Dict[str, str], mode: str) -> List[Dict[str, str]]:
         if mode == "mod":
-            return self._property_series(row, "mod", "code", "param", "min", "max", 6)
+            # Affix stats are saved on the item, so they keep within their save fields.
+            limit = getattr(self.resolver, "saved_item_values", None)
+            with (limit() if callable(limit) else contextlib.nullcontext()):
+                return self._property_series(row, "mod", "code", "param", "min", "max", 6)
         if mode == "prop":
             return self._monster_property_series(row)
         return []

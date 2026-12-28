@@ -1,4 +1,5 @@
 from __future__ import annotations
+import contextlib
 from typing import List, Dict, Optional, Any, Sequence, Tuple, Union
 from d2lib.data.bases import load_bases_tables, parse_base_item_row
 from d2lib.domain.bases import (
@@ -18,7 +19,7 @@ from d2lib.models import AnalyzedItemDTO, PartialSetBonusDTO, PropertyDTO, Runew
 from d2lib.services.base import socket_slot_labels
 from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
 from d2lib.services.item_types import ItemTypeTaxonomy
-from d2lib.services.slots import iter_property_slots
+from d2lib.services.slots import iter_property_slots, leading_values
 
 
 class ItemAnalyzerService:
@@ -99,10 +100,10 @@ class ItemAnalyzerService:
         """Resolved properties of an item the game makes, without the rows it ignores: an
         unknown property code (Death's Touch's ``attskill``) or a row that gives nothing
         (a skill that does not exist, a 0 value). The game shows no line for them (#210)."""
-        return [
-            prop for prop in resolve_property_sequence(self.resolver, raw_props)
-            if prop.get("resolved_text") and not prop.get("is_unknown")
-        ]
+        limit = getattr(self.resolver, "saved_item_values", None)
+        with (limit() if callable(limit) else contextlib.nullcontext()):
+            resolved = resolve_property_sequence(self.resolver, raw_props)
+        return [prop for prop in resolved if prop.get("resolved_text") and not prop.get("is_unknown")]
 
     def analyze_unique(self, row: Dict[str, str]) -> AnalyzedItemDTO:
         idx = row.get('index', '').strip()
@@ -138,10 +139,8 @@ class ItemAnalyzerService:
 
         base_type_codes: List[str] = []
         base_items: List[str] = []
-        for index in range(1, 7):
-            base_type = row.get(f'itype{index}', '').strip()
-            if not base_type or base_type == 'xxx':
-                continue
+        # The game reads a runeword's item types up to the first empty column.
+        for base_type in leading_values(row, "itype{i}", 6)[0]:
             base_type_codes.append(base_type)
             base_items.append(self._runeword_base_item_label(base_type))
         rune_properties = self._resolve_runeword_rune_properties(row, base_type_codes)
