@@ -12,7 +12,7 @@ from d2lib.repository import (
 )
 from d2lib.models import PropertySignature
 from d2lib.services.resolver import PropertyResolverService, collapse_raw_properties, resolve_property_sequence
-from d2lib.services.slots import iter_property_slots
+from d2lib.services.slots import iter_property_slots, leading_values
 
 
 class AffixTier(NamedTuple):
@@ -358,11 +358,18 @@ class ReferenceAnalyzerService:
             identity = {field: row.get(field, "") for field in (
                 "version", "group", "level", "levelreq", "class", "spawnable",
             )}
-            identity["properties"] = sorted({row.get(f"mod{i}code", "") for i in range(1, 4)} - {""})
+            mod_codes, ignored_mods = leading_values(row, "mod{i}code", 3)
+            identity["properties"] = sorted(set(mod_codes))
             type_labels: Dict[str, str] = {}
             excludes_labels: Dict[str, str] = {}
+            ignored: List[str] = [f"property {code}" for code in ignored_mods]
+            read_types: Dict[str, Tuple[str, ...]] = {}
             for prefix, count, label in (("itype", 7, "Item types"), ("etype", 5, "Excludes")):
-                codes = sorted({row.get(f"{prefix}{i}", "") for i in range(1, count + 1)} - {""})
+                # The game reads item types and excluded types up to the first empty column (#213).
+                read, skipped = leading_values(row, prefix + "{i}", count)
+                read_types[prefix] = read
+                ignored.extend(f"{label.lower()} {code}" for code in skipped)
+                codes = sorted(set(read))
                 identity[prefix] = codes
                 names = {code: f"{item_types[code]} ({code})" if code in item_types else code for code in codes}
                 if prefix == "itype":
@@ -371,12 +378,17 @@ class ReferenceAnalyzerService:
                     excludes_labels = names
                 if names:
                     add_setting(prefix, f"{label} · {', '.join(names.values())}", ",".join(codes))
+            if ignored:
+                add_setting("ignored", f"Ignored by the game (after an empty column) · {', '.join(ignored)}", ",".join(ignored))
             spawn = row.get("spawnable", "").strip()
             version = row.get("version", "").strip()
             spawn_label = {"1": "Spawnable", "0": "Disabled", "": "Disabled"}.get(spawn, f"Spawn flag {spawn}")
             spawn_canon = "spawnable"
             if spawn != "1":
                 spawn_canon = f"disabled:{spawn}"
+            elif not read_types["itype"] and table != "automagic":
+                spawn_label = "Disabled (first item type column empty)"
+                spawn_canon = "disabled_no_item_type"
             elif version == "0":
                 spawn_label = "Disabled (Classic legacy)"
                 spawn_canon = "disabled_classic_legacy"
@@ -724,6 +736,9 @@ class ReferenceAnalyzerService:
             f"{prefix}{{i}}{max_suffix}",
             count,
             skip=(),
+            # Only the affix tables use this series; the game stops at their first empty
+            # property, so a property after a gap does nothing (#212).
+            stop_at_empty=True,
         ))
         properties: List[Dict[str, Any]] = []
         cold_duration = None
