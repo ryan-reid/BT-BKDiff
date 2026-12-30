@@ -464,7 +464,7 @@ class _SkillsAndRefsSlicesMixin:
         coverage_page = {
             "slug": "raw-coverage",
             "title": "Raw Coverage",
-            "description": "Every raw Excel txt table detected in the mod data and whether it is mapped into a generated wiki surface.",
+            "description": "Which txt files the wiki uses, and which it doesn't.",
             "sections": [
                 {
                     "title": "Raw Tables",

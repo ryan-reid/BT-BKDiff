@@ -51,7 +51,7 @@ REFERENCE_GROUPS = [
     {
         "slug": "monster-specials",
         "title": "Monster Specials",
-        "description": "Superuniques, monster level tables, animations, unique modifiers, and monster property hooks.",
+        "description": "Superuniques, monster levels, animations, unique modifiers and monster properties.",
         "tables": [
             {"name": "superuniques", "title": "Superuniques", "fields": ["Name", "Class", "Mod1", "Mod2", "Mod3", "TC(H)", "TC(H) Desecrated"]},
             {"name": "monprop", "title": "Monster Properties", "fields": [
@@ -90,7 +90,7 @@ REFERENCE_GROUPS = [
     {
         "slug": "area-structure",
         "title": "Area Structure",
-        "description": "Maze rules, presets, warps, monster presets, and object rows that support area route pages.",
+        "description": "Maze rules, presets, warps, monster presets and objects.",
         "tables": [
             {"name": "lvlmaze", "title": "Maze Levels", "fields": ["Name", "Level", "Rooms", "Rooms(N)", "Rooms(H)", "SizeX", "SizeY", "Merge"]},
             {"name": "lvlprest", "title": "Level Presets", "fields": ["Name", "Def", "LevelId", "Populate", "Logicals", "Outdoors", "Animate", "KillEdge"]},
@@ -102,7 +102,7 @@ REFERENCE_GROUPS = [
     {
         "slug": "skill-support",
         "title": "Skill Support Tables",
-        "description": "Raw skill, skill description, missile, and monster sequence rows that explain advanced skill behavior.",
+        "description": "Skill, skill description, missile and monster sequence rows.",
         "tables": [
             {"name": "skills", "title": "Skills", "fields": ["skill", "charclass", "skilldesc", "srvstfunc", "srvdofunc", "cltstfunc", "cltdofunc", "aurastate", "passivestate", "Param1", "calc1"]},
             {"name": "skilldesc", "title": "Skill Descriptions", "fields": ["skilldesc", "str name", "desctexta1", "desccalca1", "desctexta2", "desccalca2"]},
