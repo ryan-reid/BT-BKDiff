@@ -18,7 +18,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from d2lib.data.skills import SKILL_TABLE_KEYS, SkillClassRecord, SkillsTablesRecord
-from d2lib.calc_eval import try_eval_d2_calc
+from d2lib.calc_eval import const_text, try_eval_d2_calc
 from d2lib.game_math import parse_param_pair
 from d2lib.domain.skill_damage import ELEMENTS as DAMAGE_ELEMENTS, skill_damage_preview
 from d2lib.domain.skill_mechanics import extract_skill_mechanics
@@ -219,19 +219,19 @@ def _eval_synergy_calc(
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         if token == "edmn":
             val = _val(target_row, "EMin")
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         if token == "edmx":
             val = _val(target_row, "EMax")
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         ln_m = re.fullmatch(r"ln(\d+)", token)
         if ln_m:
             p1, _p2 = parse_param_pair(ln_m.group(1))
@@ -239,7 +239,7 @@ def _eval_synergy_calc(
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         missing_token = True
         return match.group(0)
 
@@ -254,7 +254,7 @@ def _eval_synergy_calc(
         if not val:
             missing_token = True
             return match.group(0)
-        return val
+        return const_text(val)
 
     expr = re.sub(r"\bpar(\d+)\b|\bpa(\d+)\b", _sub_local_param, expr, flags=re.I)
     if missing_token:
