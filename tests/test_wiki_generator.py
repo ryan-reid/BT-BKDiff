@@ -1449,7 +1449,7 @@ class TestWikiGenerator(unittest.TestCase):
 
         with open(os.path.join(self.output, "recipes", "index.html"), "r", encoding="utf-8") as f:
             recipes_page = f.read()
-        self.assertIn("Player-facing cube systems", recipes_page)
+        self.assertIn("Cube recipes, grouped by what they do.", recipes_page)
         self.assertIn('id="recipes-root"', recipes_page)
         self.assertIn('data-recipes-url="../data/recipes.json"', recipes_page)
         self.assertIn("assets/recipes.js", recipes_page)
@@ -1733,13 +1733,14 @@ class TestWikiGenerator(unittest.TestCase):
     def test_affixes_compare_both_baselines_and_keep_duplicate_tiers(self):
         bt_data = os.path.join(self.root, "bt")
         fields = [
-            "Name", "spawnable", "level", "itype1", "itype7", "etype5", "group", "version", "mod1code", "mod1param", "mod1min", "mod1max",
+            "Name", "spawnable", "level", "itype1", "itype2", "etype1", "group", "version", "mod1code", "mod1param", "mod1min", "mod1max",
             "mod2code", "mod2min", "mod2max", "frequency", "rare",
         ]
 
         def tier(name, damage, *, param="", duration="", level="5"):
             return {
-                "Name": name, "spawnable": "1", "level": level, "itype7": "test", "etype5": "amul",
+                # The game reads item types up to the first empty column, so they start at itype1.
+                "Name": name, "spawnable": "1", "level": level, "itype1": "test", "etype1": "amul",
                 "group": "333", "version": "100", "frequency": "2", "mod1code": "dmg-pois",
                 "mod1param": param, "mod1min": damage, "mod1max": damage,
                 "mod2code": "pois-len" if duration else "", "mod2min": duration, "mod2max": duration,
@@ -1763,7 +1764,7 @@ class TestWikiGenerator(unittest.TestCase):
                 {"code": "amu", "name": "Amulet", "type": "amul", "auto prefix": "333"},
             ])
             if root != self.game_data:
-                rows[1]["itype1"] = "old"
+                rows[1]["itype2"] = "old"
                 if root == self.retail_data:
                     rows[-1]["rare"] = "1"
             else:

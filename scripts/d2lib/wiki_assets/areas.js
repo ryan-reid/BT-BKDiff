@@ -188,9 +188,9 @@
       return `<span class="muted">${escapeHtml(tUi("common.no", "No"))}</span>`;
     }
     const sparklyLabel = escapeHtml(tUi("areas.sparkly_chest", "Sparkly Chest"));
-    const sparklyTitle = escapeHtml(tUi("areas.sparkly_chest_title", "Sparkly golden chest — can roll Unique, Set, Rare, or Magic drops"));
+    const sparklyTitle = escapeHtml(tUi("areas.sparkly_chest_title", "Sparkly chest: can drop unique, set, rare or magic items"));
     const superLabel = escapeHtml(tUi("areas.super_chest", "Super Chest"));
-    const superTitle = escapeHtml(tUi("areas.super_chest_title", "Super chest — multi-drop Magic/Rare burst (5% Rare / 95% Magic)"));
+    const superTitle = escapeHtml(tUi("areas.super_chest_title", "Super chest: drops several items (5% rare, 95% magic)"));
     return item.chestKinds
       .map((kind) => (
         kind === "sparkly"

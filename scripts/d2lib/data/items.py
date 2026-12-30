@@ -14,6 +14,7 @@ import json
 import os
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from d2lib.columns import leading_values
 from d2lib.data.bases import load_charstats_block_factors
 from d2lib.data.strings import resolve_string_keys, safe_excel_table
 from d2lib.repository import D2RepositoryProtocol, resolve_localized_string
@@ -246,10 +247,15 @@ def _read_prop_slots(
     return tuple(slots)
 
 
-def _read_pair_slots(row: Dict[str, str], prefix_c: str, prefix_p: str, prefix_mn: str, prefix_mx: str, count: int) -> Tuple[ItemPropSlotRaw, ...]:
+def _read_pair_slots(
+    row: Dict[str, str], prefix_c: str, prefix_p: str, prefix_mn: str, prefix_mx: str, count: int,
+    *, stop_at_empty: bool = False,
+) -> Tuple[ItemPropSlotRaw, ...]:
     slots: List[ItemPropSlotRaw] = []
     for idx in range(1, count + 1):
         code = str(row.get(f"{prefix_c}{idx}", "") or "").strip()
+        if not code and stop_at_empty:
+            break
         if not code or code == "xxx":
             continue
         slots.append(
@@ -512,17 +518,10 @@ def load_items_tables(repo: Optional[D2RepositoryProtocol]) -> ItemsTablesRecord
             for i in range(1, 7)
             if (v := str(row.get(f"Rune{i}", "") or "").strip()) and v != "xxx"
         )
-        itypes = tuple(
-            v
-            for i in range(1, 7)
-            if (v := str(row.get(f"itype{i}", "") or "").strip()) and v != "xxx"
-        )
-        etypes = tuple(
-            v
-            for i in range(1, 4)
-            if (v := str(row.get(f"etype{i}", "") or "").strip()) and v != "xxx"
-        )
-        raw_props = _read_pair_slots(row, "T1Code", "T1Param", "T1Min", "T1Max", 7)
+        # The game reads a runeword's types and properties up to the first empty column.
+        itypes = leading_values(row, "itype{i}", 6)[0]
+        etypes = leading_values(row, "etype{i}", 3)[0]
+        raw_props = _read_pair_slots(row, "T1Code", "T1Param", "T1Min", "T1Max", 7, stop_at_empty=True)
         runewords.append(
             RunewordRawRecord(
                 name_key=rw_key,

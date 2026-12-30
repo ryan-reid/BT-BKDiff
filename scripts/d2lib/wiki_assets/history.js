@@ -162,7 +162,7 @@
   const REASON_FALLBACKS = {
     'history.reason.absent': 'This item is not present in this source revision.',
     'history.reason.duplicate': 'This revision contains duplicate item identities.',
-    'history.reason.misc_unsurfaced': 'This misc item is not surfaced in the comparison.',
+    'history.reason.misc_unsurfaced': "This item isn't compared.",
     'history.reason.reconstruct_failed': 'Stats cannot be reconstructed for this revision: {error}',
     'history.reason.not_analyzed': 'Not analyzed.',
   };

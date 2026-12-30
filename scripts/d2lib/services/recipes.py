@@ -56,13 +56,13 @@ class CubeAnalyzerService:
             "id": "ascended-crafting",
             "order": 50,
             "action": "Use ascended gems and endgame components",
-            "summary": "Ascended gem recipes and high-tier crafting conversions.",
+            "summary": "Ascended gem recipes.",
         },
         "Corruption Recipes": {
             "id": "corruption",
             "order": 60,
             "action": "Corrupt or modify items",
-            "summary": "Risk/reward item mutation recipes and corruption support recipes.",
+            "summary": "Corruption recipes and the recipes that help with them.",
         },
         "Rune Transmutation": {
             "id": "runes",
@@ -122,7 +122,7 @@ class CubeAnalyzerService:
             "id": "general",
             "order": 800,
             "action": "Review remaining enabled recipes",
-            "summary": "Enabled recipes that need more specific player-facing classification.",
+            "summary": "Recipes that don't fit another group.",
         },
     }
 
@@ -1831,7 +1831,7 @@ class RecipePresentationBuilder:
             "id": "crafting",
             "title": "Crafting",
             "href": "crafting/",
-            "summary": "Blood, Caster, Safety, and Hit Power crafts as item-type matrices.",
+            "summary": "Blood, Caster, Safety and Hit Power crafts by item type.",
             "action": "Compare craft families",
         },
         {
@@ -1866,14 +1866,14 @@ class RecipePresentationBuilder:
             "id": "all",
             "title": "All Recipes",
             "href": "all/",
-            "summary": "Every player-facing cube recipe in one searchable table.",
+            "summary": "All cube recipes.",
             "action": "Search everything",
         },
         {
             "id": "raw",
             "title": "Technical Raw Rows",
             "href": "raw/",
-            "summary": "Exact enabled cubemain rows for technical drilldown.",
+            "summary": "Rows straight from cubemain.txt.",
             "action": "Inspect source rows",
         },
     ]
@@ -2998,11 +2998,11 @@ class RecipePresentationBuilder:
 
     def _craft_summary(self, source: str, family: str) -> str:
         source_text = {
-            "Classic": "Classic jewel, rune, and perfect gem recipe.",
-            "Tablet": "Tablet shortcut recipe using the matching crafting tablet.",
-            "Ascended": "Ascended gem recipe with stronger endgame materials.",
-        }.get(source, "Crafting recipe.")
-        return f"{source_text} Shows fixed {family} properties by item type."
+            "Classic": "Uses a jewel, a rune and a perfect gem.",
+            "Tablet": "Uses a crafting tablet.",
+            "Ascended": "Uses ascended gems.",
+        }
+        return source_text.get(source, f"{family} crafts.")
 
     def _ingredient_labels(self, raw: Dict[str, str], start: int = 1) -> List[str]:
         return [

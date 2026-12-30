@@ -78,7 +78,7 @@
     }).filter(Boolean);
 
     const rawTitle = tUi("references.raw_coverage_title", "Raw Coverage");
-    const rawDesc = tUi("references.raw_coverage_desc", "Audit every raw Excel txt table detected in the mod data and whether it is mapped to a wiki surface.");
+    const rawDesc = tUi("references.raw_coverage_desc", "Which txt files the wiki uses, and which it doesn't.");
     const rawHay = `${rawTitle} ${rawDesc} raw coverage all txt tables`;
     if (!query || normalizeText(rawHay).includes(query)) {
       cards.push(`

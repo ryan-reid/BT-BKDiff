@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from d2lib.columns import leading_values
 from d2lib.data.strings import resolve_string_keys, safe_excel_table
 from d2lib.repository import (
     D2RepositoryProtocol,
@@ -165,10 +166,12 @@ def _opt_int(row: Dict[str, str], col: str) -> Optional[int]:
     return _to_int(raw)
 
 
-def _read_mods(row: Dict[str, str], max_slots: int) -> Tuple[BaseModRaw, ...]:
+def _read_mods(row: Dict[str, str], max_slots: int, *, stop_at_empty: bool = False) -> Tuple[BaseModRaw, ...]:
     mods: List[BaseModRaw] = []
     for i in range(1, max_slots + 1):
         code = str(row.get(f"mod{i}code", "") or "").strip()
+        if not code and stop_at_empty:
+            break
         if not code or code == "xxx":
             continue
         mods.append(
@@ -321,9 +324,14 @@ def load_bases_tables(repo: Optional[D2RepositoryProtocol]) -> BaseTablesRecord:
     automagic: List[AutomagicRawRecord] = []
     for row in safe_excel_table(repo, "automagic"):
         group = str(row.get("group", "") or "").strip()
-        mods = _read_mods(row, 3)
-        included = tuple(v for i in range(1, 8) if (v := str(row.get(f"itype{i}", "") or "").strip()))
-        excluded = tuple(v for i in range(1, 6) if (v := str(row.get(f"etype{i}", "") or "").strip()))
+        # Automagic is a magic affix: the game stops at the first empty column.
+        mods = _read_mods(row, 3, stop_at_empty=True)
+        included, ignored_types = leading_values(row, "itype{i}", 7)
+        excluded = leading_values(row, "etype{i}", 5)[0]
+        if not included and ignored_types:
+            # itype1 is empty, so the game gives this row no item type: it applies to nothing
+            # (an empty list would read as "every type").
+            continue
         automagic.append(
             AutomagicRawRecord(
                 group=group,

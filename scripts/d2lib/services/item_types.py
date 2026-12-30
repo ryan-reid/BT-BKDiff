@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence, Set, Union
 
+from d2lib.columns import leading_values
 from d2lib.repository import resolve_canonical_string, resolve_localized_string
 
 # Built-in Diablo II root type codes corresponding to armor.txt, weapons.txt, and misc.txt.
@@ -446,11 +447,13 @@ class ItemTypeTaxonomy:
 
     @staticmethod
     def rules(row, prefix):
-        return [
-            value.strip()
-            for key, value in row.items()
-            if key.startswith(prefix) and key[len(prefix):].isdigit() and value.strip() not in ('', 'xxx')
-        ]
+        """A runeword's item types (``itype``) or excluded types (``etype``), read up to the
+        first empty column as the game does."""
+        count = max(
+            (int(key[len(prefix):]) for key in row if key.startswith(prefix) and key[len(prefix):].isdigit()),
+            default=0,
+        )
+        return list(leading_values(row, prefix + "{i}", count)[0])
 
     def accepts(self, runeword, base):
         chain = set(self.chain(base.get('type'), base.get('type2')))

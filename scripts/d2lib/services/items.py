@@ -1,4 +1,5 @@
 from __future__ import annotations
+import contextlib
 from typing import List, Dict, Optional, Any, Sequence, Tuple, Union
 from d2lib.data.bases import load_bases_tables, parse_base_item_row
 from d2lib.domain.bases import (
@@ -14,11 +15,11 @@ from d2lib.repository import (
     resolve_canonical_string,
     resolve_localized_string,
 )
-from d2lib.models import AnalyzedItemDTO, PartialSetBonusDTO, RunewordDTO, BaseItemDTO, BaseItemFamilyDTO
+from d2lib.models import AnalyzedItemDTO, PartialSetBonusDTO, PropertyDTO, RunewordDTO, BaseItemDTO, BaseItemFamilyDTO
 from d2lib.services.base import socket_slot_labels
 from d2lib.services.resolver import PropertyResolverService, resolve_property_sequence
 from d2lib.services.item_types import ItemTypeTaxonomy
-from d2lib.services.slots import iter_property_slots
+from d2lib.services.slots import iter_property_slots, leading_values
 
 
 class ItemAnalyzerService:
@@ -95,11 +96,20 @@ class ItemAnalyzerService:
             return "other", "other", "Other"
         return self.taxonomy.runeword_export_bucket(itype1), itype1.lower(), self.taxonomy.label(itype1)
 
+    def _game_properties(self, raw_props: Sequence[Tuple[str, str, str, str]]) -> List[PropertyDTO]:
+        """Resolved properties of an item the game makes, without the rows it ignores: an
+        unknown property code (Death's Touch's ``attskill``) or a row that gives nothing
+        (a skill that does not exist, a 0 value). The game shows no line for them (#210)."""
+        limit = getattr(self.resolver, "saved_item_values", None)
+        with (limit() if callable(limit) else contextlib.nullcontext()):
+            resolved = resolve_property_sequence(self.resolver, raw_props)
+        return [prop for prop in resolved if prop.get("resolved_text") and not prop.get("is_unknown")]
+
     def analyze_unique(self, row: Dict[str, str]) -> AnalyzedItemDTO:
         idx = row.get('index', '').strip()
         item_code = row.get('code', '').strip()
         raw_props = list(iter_property_slots(row, "prop{i}", "par{i}", "min{i}", "max{i}", 12))
-        props = resolve_property_sequence(self.resolver, raw_props)
+        props = self._game_properties(raw_props)
         return {
             "id": idx, "display_name": self.repo.get_string(idx),
             "canonical_name": resolve_canonical_string(self.repo, idx) or idx,
@@ -124,15 +134,13 @@ class ItemAnalyzerService:
                     rune_levels.append(int(self.misc.get(r_code, {}).get("levelreq", "") or 0))
                 except ValueError:
                     pass
-        raw_props = list(iter_property_slots(row, "T1Code{i}", "T1Param{i}", "T1Min{i}", "T1Max{i}", 7))
-        props = resolve_property_sequence(self.resolver, raw_props)
+        raw_props = list(iter_property_slots(row, "T1Code{i}", "T1Param{i}", "T1Min{i}", "T1Max{i}", 7, stop_at_empty=True))
+        props = self._game_properties(raw_props)
 
         base_type_codes: List[str] = []
         base_items: List[str] = []
-        for index in range(1, 7):
-            base_type = row.get(f'itype{index}', '').strip()
-            if not base_type or base_type == 'xxx':
-                continue
+        # The game reads a runeword's item types up to the first empty column.
+        for base_type in leading_values(row, "itype{i}", 6)[0]:
             base_type_codes.append(base_type)
             base_items.append(self._runeword_base_item_label(base_type))
         rune_properties = self._resolve_runeword_rune_properties(row, base_type_codes)
@@ -185,6 +193,7 @@ class ItemAnalyzerService:
                     f"{socket_group}Mod" + "{i}" + "Min",
                     f"{socket_group}Mod" + "{i}" + "Max",
                     3,
+                    stop_at_empty=True,
                 ))
                 properties = resolve_property_sequence(self.resolver, raw_rune_props)
 
@@ -252,7 +261,7 @@ class ItemAnalyzerService:
             for i in range(1, 10)
             if row.get(f'prop{i}', '').strip() and row.get(f'prop{i}', '').strip() != 'xxx'
         ]
-        props = resolve_property_sequence(self.resolver, raw_props)
+        props = self._game_properties(raw_props)
 
         # Partial Set Bonuses (on the item itself) driven by add func:
         # 0 / empty = always active on item; 1 = specific partner items; 2 = equipped piece count.
@@ -275,7 +284,7 @@ class ItemAnalyzerService:
                 if row.get(f'aprop{i}{suffix}', '').strip()
                 and row.get(f'aprop{i}{suffix}', '').strip() not in ('xxx', '0')
             ]
-            piece_properties = resolve_property_sequence(self.resolver, raw_piece_props)
+            piece_properties = self._game_properties(raw_piece_props)
             if not piece_properties:
                 continue
             if add_func in ('', '0'):
