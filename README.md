@@ -77,14 +77,19 @@ branch before the links work. Keep GitHub Issues enabled in the repository setti
 Rebuild and deploy the wiki to publish changes to the buttons.
 
 The wiki is built and deployed by the **Publish Wiki** workflow
-(`.github/workflows/publish-wiki.yml`). It runs on relevant pushes to `main`, on
-manual dispatch, and once daily at 10:00 UTC as a fallback; every run rebuilds
-against the latest commits of the configured mod branches and publishes
-`source-revisions.json` with the site. Upstream change detection happens outside
-GitHub Actions: the homelab monitor in [`scripts/homelab/`](scripts/homelab/README.md)
-checks every 15 minutes and dispatches the workflow only when the live
-`source-revisions.json` differs from the current revisions. Deployments are
-serialized so a dispatched run cannot interrupt a running deployment.
+(`.github/workflows/publish-wiki.yml`). To keep GitHub Actions use low, it runs only:
+
+- when BKDiablo has a new commit: the homelab monitor in
+  [`scripts/homelab/`](scripts/homelab/README.md) checks every 15 minutes and starts it;
+- when you start it, to deploy merged changes of this repository or a BTDiablo update:
+  `gh workflow run publish-wiki.yml -f reason="manual deploy"`.
+
+Merging to `main` does not deploy. Every run builds `main` against the latest commits of the
+configured mod branches and publishes `source-revisions.json` with the site.
+
+The **Python Tests** workflow runs once a week and by hand (`gh workflow run tests.yml`, with
+`--ref <branch>` for a branch). Pull requests and publishing do not run it, so run the suite
+locally before merging: `python -m unittest discover -s tests` and `node --test tests/test_*.cjs`.
 
 ## Architecture & Script Layout
 

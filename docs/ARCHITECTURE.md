@@ -98,6 +98,7 @@ Before approving or merging any PR, reviewers and agents must verify:
 - **Browser Rendering (`scripts/d2lib/wiki_assets/`):** Shared formatting, i18n lookup (`tUi`, `resolveString`), comparison highlighting, and cached locale pack loading live in `scripts/d2lib/wiki_assets/common.js` (`WikiCommon`), loaded via `base.html` across all domain JS renderers.
 
 ### Permanent CI & Regression Gates (`.github/workflows/tests.yml`)
+These run weekly and by hand in GitHub Actions, not on each pull request: run them locally before merging.
 - **Boundary Enforcement (`tests/test_architecture_boundaries.py`):** AST checks across `data/`, `domain/`, `wiki/` (including `wiki/slices/` via `rglob("*.py")`), and `services/` enforce zero `data -> domain/services/wiki`, zero `domain -> services/wiki/D2Repository/locale`, `WIKI_EXCEL_TABLE_ALLOWLIST == frozenset()`, and forbid active `generator.py`, `history.py`, and `slices/*.py` modules from importing legacy `wiki.comparison` or `wiki.item_helpers`.
 - **1-Pass Call-Counter & I18n Gates (`tests/test_multilocale_wiki_build.py`, `tests/test_wiki_ui_i18n.py`):** Guarantee single-pass analyzer execution and full 13-locale UI/domain pack coverage.
 - **D2MOO & Retail Parity Suites (`tests/test_retail_item_parity.py`, `tests/test_retail_domain_audit.py`):** Lock rolled armor/weapon/requirement/block math, elemental/all-stats folding, dynamic CTC & charged-skill ranges, runeword rune totals, drop-weight filtering, 47/47 raw table coverage, and multi-locale skill tab cleanup.

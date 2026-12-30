@@ -1,20 +1,16 @@
 # Homelab wiki monitor
 
 Ryan Server runs `wiki-monitor.timer` every 15 minutes, with up to 30 seconds
-of jitter. GitHub Actions builds and deploys the site through `publish-wiki.yml`
-(Publish Wiki), restored from the last successful deployment at `1b6ccc9`.
-Its fallback schedule runs once daily at 10:00 UTC.
-
-The Python standard-library script reads the live `source-revisions.json`, gets
-the current repository commit, reads `.gitmodules` at that commit, and resolves
-the configured upstream branches. It dispatches only when a revision differs
-and no Publish Wiki workflow for the current repository revision is active.
-Dispatches send only `ref=main`; the workflow always builds and deploys.
-Change detection happens entirely in the homelab monitor; the daily Actions run
-is a dumb fallback.
+of jitter. The Python standard-library script reads the live
+`source-revisions.json` and the newest commit of the BKDiablo branch named in
+`.gitmodules`, and starts the `publish-wiki.yml` workflow (Publish Wiki) when they
+differ. Nothing else deploys by itself: changes of this repository and of BTDiablo
+go out with the next BKDiablo update or a manual run.
 
 The monitor has no local success marker. Only a successful deployment updates
-the live marker; failed builds and network errors are retried at the next check.
+the live marker. While a run of the last 24 hours is active, or if the newest one
+did not succeed, the monitor waits, so a broken build is tried once a day and not
+every 15 minutes. Start the workflow by hand after fixing it.
 Malformed markers and API failures fail the check rather than forcing builds.
 Systemd prevents overlapping local checks, catches up once after downtime, and
 records stdout/stderr in the journal. There are no inbound ports or dependencies
@@ -52,5 +48,5 @@ sudo systemctl start wiki-monitor.service
 Rotate the credential before its expiration; systemd loads it anew for each
 invocation. HTTP 401/403 errors require checking token validity, permissions,
 and rate limits. Errors are logged locally; this service does not send alerts.
-Disable with `sudo systemctl disable --now wiki-monitor.timer`; the GitHub
-schedule remains available. Back up existing installed files before updates.
+Disable with `sudo systemctl disable --now wiki-monitor.timer`; the wiki is then
+published only by hand. Back up existing installed files before updates.

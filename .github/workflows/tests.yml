@@ -1,22 +1,11 @@
 name: Python Tests
 
+# Once a week and by hand, to keep Actions use low. Run the suite locally before merging:
+#   python -m unittest discover -s tests
+#   node --test tests/test_*.cjs
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "data/**"
-      - "scripts/**"
-      - "tests/**"
-      - "requirements.txt"
-      - ".github/workflows/tests.yml"
-  pull_request:
-    paths:
-      - "data/**"
-      - "scripts/**"
-      - "tests/**"
-      - "requirements.txt"
-      - ".github/workflows/tests.yml"
+  schedule:
+    - cron: "0 9 * * 1"
   workflow_dispatch:
 
 concurrency:
