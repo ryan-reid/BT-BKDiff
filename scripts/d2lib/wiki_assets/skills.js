@@ -186,7 +186,7 @@
         let bodyHtml = "";
         if (desc) bodyHtml += `<p class="skill-desc">${escapeHtml(desc)}</p>`;
         if (sk.work_in_progress) {
-          bodyHtml += `<p class="wip-note">${escapeHtml(tUi("skills.wip_body", "Scaling data for this skill is still being compiled and may be incomplete."))}</p>`;
+          bodyHtml += `<p class="wip-note">${escapeHtml(tUi("skills.wip_body", "Numbers for this skill may be incomplete."))}</p>`;
         }
         if (effects.length) {
           const effRowsHtml = effects.map((eff) => {

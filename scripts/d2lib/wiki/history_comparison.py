@@ -431,7 +431,7 @@ def _analyze_revision(matches, identity, get_services, t=None, *, include_hist_m
             if entry is None:
                 res = {
                     "status": "unavailable",
-                    "reason": tr("history.reason.misc_unsurfaced", "This misc item is not surfaced in the comparison."),
+                    "reason": tr("history.reason.misc_unsurfaced", "This item isn't compared."),
                 }
                 if include_hist_meta:
                     res["reason_key"] = "history.reason.misc_unsurfaced"

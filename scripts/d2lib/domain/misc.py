@@ -34,15 +34,15 @@ CATEGORY_META: Dict[str, Dict[str, Any]] = {
     },
     "crafting": {
         "order": 30,
-        "summary": "Core crafting inputs such as tablets, stones, sigils, herbs, and special crafting materials.",
+        "summary": "Tablets, stones, sigils and herbs.",
     },
     "terrt": {
         "order": 40,
-        "summary": "Directional tokens and shards used by crafting and endgame recipe families.",
+        "summary": "Worldstone Shards.",
     },
     "absol": {
         "order": 50,
-        "summary": "Token and essence materials used for respec and boss-derived progression recipes.",
+        "summary": "Token of Absolution and the essences that make it.",
     },
     "uberm": {
         "order": 60,
@@ -62,23 +62,23 @@ CATEGORY_META: Dict[str, Dict[str, Any]] = {
     },
     "charm": {
         "order": 100,
-        "summary": "Charms surfaced in miscellaneous item data.",
+        "summary": "Charms.",
     },
     "jewel": {
         "order": 102,
-        "summary": "Jewels surfaced in miscellaneous item data.",
+        "summary": "Jewels.",
     },
     "amule": {
         "order": 104,
-        "summary": "Amulets surfaced in miscellaneous item data.",
+        "summary": "Amulets.",
     },
     "rings": {
         "order": 106,
-        "summary": "Rings surfaced in miscellaneous item data.",
+        "summary": "Rings.",
     },
     "body": {
         "order": 110,
-        "summary": "Body-part style drops used as recipe ingredients or progression materials.",
+        "summary": "Monster parts used in recipes.",
     },
     "ammo": {
         "order": 120,

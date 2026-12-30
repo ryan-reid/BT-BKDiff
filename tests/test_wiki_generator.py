@@ -1449,7 +1449,7 @@ class TestWikiGenerator(unittest.TestCase):
 
         with open(os.path.join(self.output, "recipes", "index.html"), "r", encoding="utf-8") as f:
             recipes_page = f.read()
-        self.assertIn("Player-facing cube systems", recipes_page)
+        self.assertIn("Cube recipes, grouped by what they do.", recipes_page)
         self.assertIn('id="recipes-root"', recipes_page)
         self.assertIn('data-recipes-url="../data/recipes.json"', recipes_page)
         self.assertIn("assets/recipes.js", recipes_page)

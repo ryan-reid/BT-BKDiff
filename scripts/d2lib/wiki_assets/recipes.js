@@ -20,7 +20,7 @@
   const PAGE_I18N = {
     all: {
       heading: ["recipes.all_group_heading", "Searchable Recipes"],
-      desc: ["recipes.all_group_desc", "Flattened from the player recipe pages. Use Raw Cube Rows only when you need exact cubemain row detail."],
+      desc: ["recipes.all_group_desc", "Same recipes as the other tabs, in one list."],
     },
     raw: {
       heading: ["recipes.raw_group_heading", "All Recipes"],
@@ -247,7 +247,7 @@
       `;
     }).filter(Boolean);
 
-    const heading = tUi("recipes.pierce_matrix_heading", "Pierce Matrix");
+    const heading = tUi("recipes.pierce_matrix_heading", "Pierce Recipes");
     const desc = tUi("recipes.pierce_matrix_desc", "One row per pierce family and ingredient pattern.");
     const countText = tUi("common.rows_count", "{count} rows", { count: rowsHtml.length });
     const body = rowsHtml.length
