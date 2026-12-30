@@ -21,9 +21,11 @@ class CalcEvalTests(unittest.TestCase):
         self.assertEqual(-1, eval_d2_calc("-(2==2)"))
 
     def test_try_eval_returns_none_on_bad_input(self):
-        self.assertIsNone(try_eval_d2_calc("1/0"))
         self.assertIsNone(try_eval_d2_calc("__import__('os')"))
         self.assertIsNone(try_eval_d2_calc("1 +"))
+        # The game divides by zero as 0 and reads a formula that does not compile as 0.
+        self.assertEqual(0.0, try_eval_d2_calc("1/0"))
+        self.assertEqual(0, eval_d2_calc("1 +"))
 
     def test_all_formula_engines_share_semantics(self):
         for expr in ("(14+12)/25", "(6>5)*10+7/2"):

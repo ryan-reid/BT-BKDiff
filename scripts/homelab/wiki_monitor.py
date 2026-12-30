@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Compare published revisions and conditionally dispatch the GitHub Pages build."""
+"""Dispatch the GitHub Pages build when BKDiablo has a commit that is not published yet."""
 
 import argparse
 import configparser
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 from pathlib import Path
@@ -18,6 +19,10 @@ BRANCH = "main"
 WORKFLOW = "publish-wiki.yml"
 MARKER = "https://ryan-reid.github.io/BT-BKDiff/source-revisions.json"
 API = "https://api.github.com"
+SOURCE = "BKDiablo"
+SUBMODULE = 'submodule "bkdiablo.mpq"'
+# After a failed or stuck run, wait this long before starting another one.
+RETRY_AFTER = timedelta(hours=24)
 LOG = logging.getLogger("wiki-monitor")
 
 
@@ -56,23 +61,19 @@ def valid_sha(value):
     return value
 
 
-def current_revisions(client):
-    revision = valid_sha(client.api(f"{REPOSITORY}/commits/{BRANCH}")["sha"])
-    # Read the configuration at the exact repository revision being compared.
-    modules = client.api(f"{REPOSITORY}/contents/.gitmodules?ref={revision}", raw=True)
+def upstream_revision(client):
+    """The newest BKDiablo commit on the branch that .gitmodules on main names."""
+    modules = client.api(f"{REPOSITORY}/contents/.gitmodules?ref={BRANCH}", raw=True)
     config = configparser.ConfigParser(interpolation=None)
     config.read_string(modules)
-    revisions = {"repository": revision}
-    for name, section in (("BKDiablo", 'submodule "bkdiablo.mpq"'), ("BTDiablo", 'submodule "BTDiablo"')):
-        url = urlparse(config[section]["url"])
-        if url.scheme != "https" or url.netloc != "github.com":
-            raise ValueError("Expected a GitHub HTTPS submodule URL")
-        repository = url.path.strip("/").removesuffix(".git")
-        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
-            raise ValueError("Invalid upstream repository")
-        branch = quote(config[section]["branch"], safe="")
-        revisions[name] = valid_sha(client.api(f"{repository}/commits/{branch}")["sha"])
-    return revisions
+    url = urlparse(config[SUBMODULE]["url"])
+    if url.scheme != "https" or url.netloc != "github.com":
+        raise ValueError("Expected a GitHub HTTPS submodule URL")
+    repository = url.path.strip("/").removesuffix(".git")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+        raise ValueError("Invalid upstream repository")
+    branch = quote(config[SUBMODULE]["branch"], safe="")
+    return valid_sha(client.api(f"{repository}/commits/{branch}")["sha"])
 
 
 def check(client, *, dry_run=False):
@@ -80,27 +81,27 @@ def check(client, *, dry_run=False):
     if deployed is not None:
         if not isinstance(deployed, dict):
             raise ValueError("Invalid deployed revision marker")
-        for key in ("repository", "BKDiablo", "BTDiablo"):
-            valid_sha(deployed.get(key))
-    revisions = current_revisions(client)
-    changed = [key for key, value in revisions.items() if deployed is None or deployed[key] != value]
-    if not changed:
-        LOG.info("Live wiki is current; no build needed")
+        valid_sha(deployed.get(SOURCE))
+    if deployed is not None and deployed[SOURCE] == upstream_revision(client):
+        LOG.info("Published %s is current; no build needed", SOURCE)
         return "current"
 
-    # Query each active state explicitly so older waiting runs cannot be missed.
-    for status in ("queued", "in_progress", "waiting", "pending", "requested"):
-        runs = client.api(f"{REPOSITORY}/actions/workflows/{WORKFLOW}/runs?branch={BRANCH}&head_sha={revisions['repository']}&status={status}&per_page=1")
-        if runs["total_count"]:
-            LOG.info("Pages workflow already %s; check again next tick", status)
-            return "busy"
-    LOG.info("Changed sources: %s", ", ".join(changed))
+    # Newest first. Older runs are ignored, so a run that GitHub never starts cannot block updates for good.
+    since = (datetime.now(timezone.utc) - RETRY_AFTER).strftime("%Y-%m-%dT%H:%M:%SZ")
+    runs = client.api(f"{REPOSITORY}/actions/workflows/{WORKFLOW}/runs"
+                      f"?branch={BRANCH}&created={quote('>=' + since)}&per_page=100")["workflow_runs"]
+    if any(run["status"] != "completed" for run in runs):
+        LOG.info("A publish run is already active; check again next tick")
+        return "busy"
+    if runs and runs[0]["conclusion"] != "success":
+        LOG.warning("The last publish run ended as %s; not retrying until it is %s old", runs[0]["conclusion"], RETRY_AFTER)
+        return "waiting"
     if dry_run:
-        LOG.info("Dry run: would dispatch conditional Pages build")
+        LOG.info("Dry run: would publish the new %s revision", SOURCE)
         return "dry-run"
     client.api(f"{REPOSITORY}/actions/workflows/{WORKFLOW}/dispatches",
-               payload={"ref": BRANCH})
-    LOG.info("Dispatched conditional Pages build; published marker remains the source of truth")
+               payload={"ref": BRANCH, "inputs": {"reason": "BKDiablo update"}})
+    LOG.info("Started a publish run for the new %s revision", SOURCE)
     return "dispatched"
 
 

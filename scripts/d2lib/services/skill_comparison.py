@@ -16,7 +16,7 @@ from d2lib.repository import (
     resolve_element_name,
     resolve_localized_string,
 )
-from d2lib.calc_eval import try_eval_d2_calc
+from d2lib.calc_eval import const_text, try_eval_d2_calc
 from d2lib.game_math import parse_param_pair
 from d2lib.domain.skill_damage import skill_damage_preview
 from d2lib.domain.skill_procs import classify_skill_procs
@@ -105,19 +105,19 @@ def _eval_synergy_calc(raw: str, skill: Dict[str, str], source: Optional["SkillS
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         if token == "edmn":
             val = value(target_row, "EMin")
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         if token == "edmx":
             val = value(target_row, "EMax")
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         ln_m = re.fullmatch(r"ln(\d+)", token)
         if ln_m:
             p1, _p2 = parse_param_pair(ln_m.group(1))
@@ -125,7 +125,7 @@ def _eval_synergy_calc(raw: str, skill: Dict[str, str], source: Optional["SkillS
             if not val:
                 missing_token = True
                 return match.group(0)
-            return val
+            return const_text(val)
         missing_token = True
         return match.group(0)
 
@@ -140,7 +140,7 @@ def _eval_synergy_calc(raw: str, skill: Dict[str, str], source: Optional["SkillS
         if not val:
             missing_token = True
             return match.group(0)
-        return val
+        return const_text(val)
 
     expr = re.sub(r"\bpar(\d+)\b|\bpa(\d+)\b", _sub_local_param, expr, flags=re.I)
     if missing_token:
