@@ -11,9 +11,9 @@ REVISIONS = {"repository": "a" * 40, "BKDiablo": "b" * 40, "BTDiablo": "c" * 40}
 
 
 class FakeClient:
-    def __init__(self, deployed=REVISIONS, busy=None):
+    def __init__(self, deployed=REVISIONS, runs=()):
         self.deployed = deployed
-        self.busy = busy
+        self.runs = [{"status": status, "conclusion": conclusion} for status, conclusion in runs]
         self.dispatches = []
 
     def request(self, url, **kwargs):
@@ -24,10 +24,11 @@ class FakeClient:
             return ('[submodule "bkdiablo.mpq"]\nurl=https://github.com/example/bk\nbranch=bk/main\n'
                     '[submodule "BTDiablo"]\nurl=https://github.com/example/bt.git\nbranch=bt\n')
         if "/commits/" in path:
-            source = "BKDiablo" if path.startswith("example/bk/") else "BTDiablo" if path.startswith("example/bt/") else "repository"
-            return {"sha": REVISIONS[source]}
+            if not path.startswith("example/bk/"):
+                raise AssertionError(path)
+            return {"sha": REVISIONS["BKDiablo"]}
         if "/runs?" in path:
-            return {"total_count": int(self.busy is not None and f"status={self.busy}&" in path)}
+            return {"workflow_runs": self.runs}
         if path.endswith("/dispatches"):
             self.dispatches.append(kwargs["payload"])
             return None
@@ -40,26 +41,41 @@ class TestWikiMonitor(unittest.TestCase):
         self.assertEqual("current", monitor.check(client))
         self.assertEqual([], client.dispatches)
 
-    def test_each_changed_source_dispatches_and_remains_retryable(self):
-        for source in REVISIONS:
+    def test_a_new_bkdiablo_commit_dispatches(self):
+        client = FakeClient({**REVISIONS, "BKDiablo": "d" * 40}, runs=[("completed", "success")])
+        self.assertEqual("dispatched", monitor.check(client))
+        self.assertEqual([{"ref": "main", "inputs": {"reason": "BKDiablo update"}}], client.dispatches)
+
+    def test_other_changes_wait_for_a_manual_deploy(self):
+        for source in ("repository", "BTDiablo"):
             with self.subTest(source=source):
                 client = FakeClient({**REVISIONS, source: "d" * 40})
-                self.assertEqual("dispatched", monitor.check(client))
-                self.assertEqual({"ref": "main"}, client.dispatches[0])
-                self.assertEqual("dispatched", monitor.check(client))
+                self.assertEqual("current", monitor.check(client))
+                self.assertEqual([], client.dispatches)
 
     def test_active_runs_prevent_duplicate_dispatches(self):
         for status in ("queued", "in_progress", "waiting", "pending", "requested"):
             with self.subTest(status=status):
-                client = FakeClient(None, busy=status)
+                client = FakeClient(None, runs=[("completed", "success"), (status, None)])
                 self.assertEqual("busy", monitor.check(client))
                 self.assertEqual([], client.dispatches)
+
+    def test_a_failed_run_is_not_repeated_every_tick(self):
+        for conclusion in ("failure", "cancelled", "timed_out"):
+            with self.subTest(conclusion=conclusion):
+                client = FakeClient(None, runs=[("completed", conclusion), ("completed", "success")])
+                self.assertEqual("waiting", monitor.check(client))
+                self.assertEqual([], client.dispatches)
+
+    def test_the_reason_is_an_option_of_the_workflow(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows" / monitor.WORKFLOW
+        self.assertIn('- "BKDiablo update"', workflow.read_text(encoding="utf-8"))
 
     def test_missing_marker_bootstraps(self):
         self.assertEqual("dispatched", monitor.check(FakeClient(None)))
 
     def test_bad_marker_does_not_dispatch(self):
-        for marker in ([], {}, {**REVISIONS, "repository": "invalid"}):
+        for marker in ([], {}, {**REVISIONS, "BKDiablo": "invalid"}):
             client = FakeClient(marker)
             with self.assertRaises(ValueError):
                 monitor.check(client)
