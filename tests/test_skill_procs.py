@@ -257,7 +257,8 @@ class TestSkillProcLiveDataComparisonAndRendering(unittest.TestCase):
         translator = WikiTranslator("enUS")
         classic = skill_classic_context("bar", analyzer, t=translator.t)
         classic_skills = classic["skills"]
-        self.assertEqual(26, len(classic_skills))
+        barbarian_skills = [r for r in self.service.current.repo.get_excel_table('skills') if r.get('charclass') == 'bar']
+        self.assertEqual(len(barbarian_skills), len(classic_skills))
         self.assertEqual(3, len(classic["groups"]))
 
         by_name = {s["name"]: s for s in classic_skills}
